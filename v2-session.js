@@ -1,4 +1,4 @@
-// The V2 pilot supports module-scoped OAuth sessions only.
+// The V2 pilot supports module-scoped sign-in.
 (() => {
  const moduleName=window.SCSSportContext?.appModule || 'shared';
  const originalFetch=window.fetch.bind(window);
@@ -22,7 +22,7 @@
     return originalFetch(WORKER_URL+'/v2'+dest,{...options,body:JSON.stringify(b)});
    }
   }
-  if(url.origin===WORKER_URL && !/^\/(health|v2\/roster|v2\/clubs\/(search|create|join|verify)|v2\/sub\/(verify|purchase-request|purchase-status|purchase-cancel)|auth\/(google|line)\/(start|device|handoff\/(create|status))|v2\/session\/(login|check|logout))$/.test(url.pathname)){
+  if(url.origin===WORKER_URL && !/^\/(health|v2\/password\/(login|signup|send|reset|provider)|v2\/roster|v2\/clubs\/(search|create|join|verify)|v2\/sub\/(verify|purchase-request|purchase-status|purchase-cancel)|auth\/(google|line)\/(start|device|handoff\/(create|status))|v2\/session\/(login|check|logout))$/.test(url.pathname)){
    return Promise.resolve(Response.json({error:'This feature is unavailable in V2 staging.'},{status:503}));
   }
   return originalFetch(input,options);
@@ -134,13 +134,13 @@
   if(q.get('order')==='name.asc')rows.sort((a,b)=>a.name.localeCompare(b.name));
   return q.has('limit')?rows.slice(0,Number(q.get('limit'))):rows;
  };
- async function login(ticket){
+ async function login(ticket,issued){
   try {
-   const data=await session('login',{ticket});
+   const data=issued||await session('login',{ticket});
    if(!data.accountId||!data.sessionToken||!(data.expiresAt>Date.now()))throw Error();
    clubsCache=null;
    rememberClubs(data,data.accountId,data.sessionToken);
-   const user={id:data.accountId,nickname:'SCS Member',membershipCount:data.membershipCount,v2Expires:data.expiresAt};
+   const user={id:data.accountId,nickname:data.snapshot?.profile?.nickname||'SCS Member',gender:data.snapshot?.profile?.gender,membershipCount:data.membershipCount,v2Expires:data.expiresAt};
    clearSubscription();
    _setLocalToken(data.sessionToken);
    _authUser=user;
@@ -163,38 +163,128 @@
   if(sessionToken)await session('logout',{accountId,sessionToken});
  };
  // Complete the handoff in the original window. No credentials in the URL.
- // Keep the original welcome screen. Never collect passwords while the
- // pilot supports only provider-issued tickets.
  const welcome=document.querySelector('#authWelcome .auth-welcome-btns');
  const info=document.createElement('small');
  info.id='v2-info';
  info.setAttribute('role','status');
  info.style.textAlign='center';
  const showInfo=message=>{ info.textContent=message; if(!info.isConnected)welcome.prepend(info); };
- for(const id of ['authLogin','authSignup','authForgot','authClaim']){
-  const form=document.querySelector('#'+id+' .auth-form');
-  if(!form)continue;
-  form.querySelectorAll('input,select,textarea,button').forEach(control=>control.disabled=true);
-  const notice=document.createElement('div');
-  notice.setAttribute('role','status');
-  notice.textContent='Password accounts are unavailable in V2. Continue with Google or LINE to sign in or create an account.';
-  const choices=document.createElement('div');
-  choices.style.cssText='display:grid;gap:8px;margin-top:10px';
-  for(const provider of ['google','line']){
-   const button=welcome.querySelector('.auth-btn-'+provider).cloneNode(true);
-   for(const attr of ['hidden','aria-hidden','tabindex','style','onclick'])button.removeAttribute(attr);
-   button.onclick=()=>{authShowScreen('welcome');start(provider)};
-   choices.append(button);
-  }
-  notice.append(choices);
-  form.prepend(notice);
+ const field=id=>document.getElementById(id);
+ async function passwordApi(action,body){
+  try{
+   const res=await fetch(WORKER_URL+'/v2/password/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-SCS-App':moduleName},body:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
+   const data=await res.json();
+   return res.ok?data:{error:data.error||'Unable to complete sign-in.'};
+  }catch{return {error:'Connection unavailable. Please retry.'};}
  }
+ authLogin=async(id,password)=>{
+  const data=await passwordApi('login',{id,password});
+  if(data.error)return data;
+  field('loginPassword').value='';
+  return login(null,data);
+ };
+ authSignUp=async(id,password,nickname,gender,code)=>{
+  const result=await passwordApi('signup',{id,password,nickname,gender,code});
+  if(result.ok)for(const key of ['signupPassword','signupConfirm','signupRecoveryWord'])field(key).value='';
+  return result;
+ };
+ let verifiedTicket=null;
+ authResetPassword=async(id,code,password)=>{
+  const result=verifiedTicket?await passwordApi('provider',{ticket:verifiedTicket,password}):await passwordApi('reset',{id,code,password});
+  verifiedTicket=null;
+  field('verifiedAccount').textContent='';
+  if(result.ok){
+   field('loginEmail').value=id;
+   for(const key of ['forgotNewPw','forgotConfirmPw','forgotRecoveryWord'])field(key).value='';
+  }
+  return result;
+ };
+ const line=welcome.querySelector('.auth-btn-line');
+ for(const attr of ['hidden','aria-hidden','tabindex','style'])line.removeAttribute(attr);
+ const loginForm=field('authLogin').querySelector('.auth-form');
+ const choices=document.createElement('div');
+ choices.style.cssText='display:grid;gap:8px';
+ for(const provider of ['google','line']){
+  const button=welcome.querySelector('.auth-btn-'+provider).cloneNode(true);
+  button.removeAttribute('onclick');
+  button.onclick=()=>{authShowScreen('welcome');start(provider)};
+  choices.append(button);
+ }
+ loginForm.prepend(choices);
+ const note=document.createElement('small');
+ note.textContent='First V2 login? Use Forgot password to set a new password.';
+ loginForm.append(note);
+ field('loginPassword').onkeydown=e=>{if(e.key==='Enter'&&!loginForm.querySelector('.auth-btn-primary').disabled)authDoLogin()};
+ function button(label,fn){
+  const b=document.createElement('button');b.type='button';b.className='auth-btn-secondary';b.textContent=label;b.onclick=fn;return b;
+ }
+ function label(input,caption){
+  const el=input.closest('.auth-field').querySelector('label');
+  el.removeAttribute('data-i18n');el.textContent=caption;
+ }
+ for(const prefix of ['signup','forgot']){
+  const signup=prefix==='signup',id=field(prefix+'Email'),code=field(prefix+'RecoveryWord');
+  id.type='text';id.autocapitalize='none';id.placeholder='Email or user name';
+  label(id,'Email or User Name');
+  code.autocomplete='one-time-code';code.spellcheck=false;
+  const status=document.createElement('small');
+  status.setAttribute('role','status');
+  const send=button('Send email code',async()=>{
+   send.disabled=true;
+   const result=await passwordApi('send',{id:id.value});
+   status.textContent=result.error||'Check your email for a one-time code.';
+   send.disabled=false;
+  });
+  const wrap=code.closest('.auth-field');
+  wrap.before(send);wrap.after(status);
+  const update=()=>{
+   const mail=id.value.includes('@');
+   send.style.display=mail?'':'none';
+   code.value='';code.readOnly=signup&&!mail;
+   if(mail){
+    label(code,'Email verification code');code.placeholder='Enter the emailed code';
+    status.textContent='Request a code to verify this email.';
+   }else if(signup){
+    label(code,'V2 recovery code');code.value=crypto.randomUUID();
+    status.textContent='Save this private code before creating your username. You need it to reset your password.';
+   }else{
+    label(code,'V2 recovery code');code.placeholder='Enter your saved code';
+    status.textContent='Older usernames without email require administrator verification.';
+   }
+  };
+  id.addEventListener('input',()=>{verifiedTicket=null;field('verifiedAccount').textContent='';update()});
+  update();
+ }
+ for(const id of ['signupPassword','forgotNewPw']){
+  field(id).placeholder='At least 8 characters';label(field(id),id==='signupPassword'?'Password':'New password');
+ }
+ const verified=document.createElement('small');verified.id='verifiedAccount';verified.setAttribute('role','status');
+ const forgot=field('authForgot').querySelector('.auth-form');
+ const providers=document.createElement('div');
+ providers.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
+ for(const provider of ['Google','LINE']){
+  providers.append(button('Verify with '+provider,()=>start(provider.toLowerCase(),true)));
+ }
+ const hint=document.createElement('small');
+ hint.textContent='Verify a linked account below or use an email or recovery code.';
+ forgot.prepend(hint,providers,verified);
+ const showScreen=authShowScreen;
+ authShowScreen=function(screen){
+  verifiedTicket=null;verified.textContent='';
+  if(screen==='forgot'){
+   field('forgotEmail').value=field('loginEmail').value;
+   field('forgotEmail').dispatchEvent(new Event('input'));
+  }
+  if(screen==='signup')field('signupEmail').dispatchEvent(new Event('input'));
+  if(screen==='claim'){showScreen('login');authShowError('loginError','Ask your club manager to verify an existing player account.');return;}
+  return showScreen(screen);
+ };
  let active=false;
- async function start(provider){
+ async function start(provider,setup=false){
   if(active)return;
-  showInfo('Starting sign-in…');
+  if(setup){verifiedTicket=null;verified.textContent='Complete verification in the new tab.';}else showInfo('Starting sign-in…');
   const popup=window.open('about:blank','_blank');
-  if(!popup){info.textContent='Allow pop-ups for sign-in and try again.';return}
+  if(!popup){(setup?verified:info).textContent='Allow pop-ups for sign-in and try again.';return}
   popup.opener=null;
   active=true;
   const h=authCreateLineHandoff(),base='/auth/'+provider+'/handoff/';
@@ -209,6 +299,10 @@
     const r=await post(base+'status',{id:h.id,verifier:h.verifier});
     if(r.status==='complete'&&r.ticket){
      popup.close();
+     if(setup){
+      if(field('authForgot').style.display!=='none'){verifiedTicket=r.ticket;verified.textContent='Verified. Enter and confirm a new password now. Leave the email and code fields unchanged.';}
+      return;
+     }
      const result=await login(r.ticket);
      if(result.error)throw Error();
      info.textContent='Signed in';
@@ -219,8 +313,8 @@
     if(r.status!=='pending')break;
     if(popup.closed){closedAt ||= Date.now();if(Date.now()-closedAt>15000)break}
    }
-   info.textContent='Sign-in expired or cancelled. Try again.';
-  }catch{info.textContent='Sign-in could not finish. Please try again.'}
+   (setup?verified:info).textContent='Sign-in expired or cancelled. Try again.';
+  }catch{(setup?verified:info).textContent='Sign-in could not finish. Please try again.'}
   finally{active=false;if(!popup.closed)popup.close()}
  }
  authStartGoogleLogin=()=>start('google');
