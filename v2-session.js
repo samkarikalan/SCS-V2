@@ -4,7 +4,7 @@
  const originalFetch=window.fetch.bind(window);
  window.fetch=(input,options)=>{
   const url=new URL(input.url || input,document.baseURI);
-  if(url.origin===WORKER_URL && !/^\/(health|auth\/(google|line)\/(start|device|handoff\/(create|status))|v2\/session\/(login|check|logout))$/.test(url.pathname)){
+  if(url.origin===WORKER_URL && !/^\/(health|v2\/sub\/(verify|purchase-request|purchase-status|purchase-cancel)|auth\/(google|line)\/(start|device|handoff\/(create|status))|v2\/session\/(login|check|logout))$/.test(url.pathname)){
    return Promise.resolve(Response.json({error:'This feature is unavailable in V2 staging.'},{status:503}));
   }
   return originalFetch(input,options);
@@ -15,11 +15,32 @@
   return response.json();
  }
  const session=(op,body)=>post('/v2/session/'+op,body);
+ // Snapshots are display-only and stay in memory, scoped to one session.
+ let clubsCache=null;
+ function rememberClubs(data,accountId,sessionToken){
+  const snap=data.snapshot;
+  if(snap?.profile?.id!==accountId || !['clubs','memberships','managerGrants','pending'].every(k=>Array.isArray(snap[k])))return;
+  clubsCache={accountId,sessionToken,snap};
+ }
+ window.scsV2MyClubs=async function(accountId){
+  const sessionToken=_getLocalToken();
+  const current=()=>sessionToken && _getLocalToken()===sessionToken && authGetUser()?.id===accountId;
+  if(!current())throw Object.assign(Error(),{status:401});
+  const cached=clubsCache?.accountId===accountId && clubsCache.sessionToken===sessionToken;
+  const result=await session('check',{accountId,sessionToken,includeClubs:!cached});
+  if(!current() || !result.valid || !(result.expiresAt>Date.now()))throw Object.assign(Error(),{status:401});
+  if(!cached)rememberClubs(result,accountId,sessionToken);
+  if(clubsCache?.accountId!==accountId||clubsCache.sessionToken!==sessionToken)throw Object.assign(Error(),{status:409});
+  return clubsCache.snap;
+ };
  async function login(ticket){
   try {
    const data=await session('login',{ticket});
    if(!data.accountId||!data.sessionToken||!(data.expiresAt>Date.now()))throw Error();
+   clubsCache=null;
+   rememberClubs(data,data.accountId,data.sessionToken);
    const user={id:data.accountId,nickname:'SCS Member',membershipCount:data.membershipCount,v2Expires:data.expiresAt};
+   clearSubscription();
    _setLocalToken(data.sessionToken);
    _authUser=user;
    localStorage.setItem('auth_user',JSON.stringify(user));
@@ -36,6 +57,7 @@
   } catch(e){return e.status===401?{noRow:true}:{networkError:true}}
  };
  _deleteServerSession=async accountId=>{
+  clubsCache=null;
   const sessionToken=_getLocalToken();
   if(sessionToken)await session('logout',{accountId,sessionToken});
  };

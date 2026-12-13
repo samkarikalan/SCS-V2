@@ -2143,7 +2143,7 @@ function clubsPageSelectTab(tab) {
 function clubsPageRefreshAccount() {
   var user = typeof authGetUser === 'function' ? authGetUser() : null;
   var name = user && (user.nickname || user.displayName || user.name || user.email) || 'Not signed in';
-  var email = user && user.email || 'Sign in to view your clubs';
+  var email = user ? (user.email || 'Signed in') : 'Sign in to view your clubs';
   var avatar = document.getElementById('clubsAccountAvatar');
   var nameEl = document.getElementById('clubsAccountName');
   var emailEl = document.getElementById('clubsAccountEmail');
@@ -2324,30 +2324,20 @@ return;
 }
 
 try {
-// Get all memberships for this user
-var memberships = await sbGet('memberships',
-'user_account_id=eq.' + user.id + '&select=club_id,nickname');
-
-// Also check pending requests
-var pending = await sbGet('club_join_requests',
-  'user_account_id=eq.' + user.id + '&status=eq.pending&select=club_id').catch(function(){ return []; });
-var pendingIds = (pending || []).map(function(p){ return p.club_id; });
-// V877: a verified Club Manager login is distinct from player membership.
-var managerGrants = await sbGet('user_club_roles',
-  'user_account_id=eq.' + encodeURIComponent(user.id) + '&vault_verified=eq.true&select=club_id,vault_verified').catch(function(){return [];});
+const snap = await window.scsV2MyClubs(user.id);
+if(authGetUser()?.id !== user.id)return;
+const label=document.getElementById('clubsAccountName');
+const avatar=document.getElementById('clubsAccountAvatar');
+if(snap.profile.nickname){
+ if(label)label.textContent=snap.profile.nickname;
+ if(avatar)avatar.textContent=snap.profile.nickname.trim().slice(0,2).toUpperCase()||'U';
+}
+var memberships=snap.memberships;
+var pendingIds=snap.pending.map(p=>p.club_id);
+var managerGrants=snap.managerGrants;
 var loggedManagerIds = new Set((managerGrants||[]).filter(function(g){return g.vault_verified===true&&localStorage.getItem('scs_club_admin_logout_'+user.id+'_'+g.club_id)!=='1';}).map(function(g){return String(g.club_id);}));
 
-// Fetch club names
-var allIds = [...new Set([
-  ...(memberships||[]).map(function(m){ return m.club_id; }),
-  ...pendingIds,
-  ...loggedManagerIds
-])];
-var clubs = allIds.length
-  ? await sbGet('clubs', 'id=in.(' + allIds.join(',') + ')&select=id,name,created_by,parent_club_id,sport').catch(function(){ return []; })
-  : [];
-var directlyOwned = await sbGet('clubs', 'created_by=eq.' + encodeURIComponent(user.id) + '&select=id,name,created_by,parent_club_id,sport').catch(function(){ return []; });
-directlyOwned.forEach(function(c){ if(!clubs.some(function(existing){return String(existing.id)===String(c.id)}))clubs.push(c); });
+var clubs=snap.clubs;
 // A membership or saved manager grant alone must not expose another sport's club.
 var appSport = window.SCSSportContext?.appModule==='tournaments' ? null : (window.SCSClubSport?.current() || window.SCSSportContext?.sport);
 if (appSport) {
@@ -2415,15 +2405,22 @@ pendingIds.forEach(function(cid) {
 });
 
 inner.innerHTML = html || '<div class="jc-empty">' + t('noClubsYet') + '</div>';
-if (ownedInner) ownedInner.innerHTML = ownedHtml || '<div class="jc-empty">No clubs to manage. Log in through Join / Create Club.</div>';
+if (ownedInner) ownedInner.innerHTML = ownedHtml || '<div class="jc-empty">You do not manage any clubs yet.</div>';
 if(ownedInner)ownedInner.querySelectorAll('.jc-club-item[data-cid]').forEach(function(card){card.dataset.managementRole=ownedIds.has(String(card.dataset.cid))?'owner':'admin';});
 window.SCSClubSport?.decorate(inner,clubs,ownedIds);
 window.SCSClubSport?.decorate(ownedInner,clubs,ownedIds);
-if(ownedInner)await jcRenderOwnedClubApprovals(ownedInner,managedIds,user);
-
+// Approval actions require a separate verified server route.
 } catch(e) {
-inner.innerHTML = '<div class="jc-empty">' + t('couldNotLoadClubs') + '</div>';
-if (ownedInner) ownedInner.innerHTML = '<div class="jc-empty">Could not load managed clubs.</div>';
+ if(authGetUser()?.id!==user.id)return;
+ const message=e.status===401 || e.status===409
+  ? 'Sign out and sign in again to load your clubs.'
+  : 'Club data is unavailable. Reopen My Clubs to retry.';
+ inner.textContent=message;
+ if(ownedInner)ownedInner.textContent=message;
+ if(e.status===401){
+  const status=document.getElementById('clubsAccountEmail');
+  if(status)status.textContent='Session expired';
+ }
 }
 }
 

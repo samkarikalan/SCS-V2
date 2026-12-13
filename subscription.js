@@ -31,18 +31,26 @@ function _subT(key, fallback, values) {
 async function _wPost(path, body) {
   await window.SCSRoundStorage?.waitForNetwork();
   try {
-    const res = await fetch(WORKER_URL + path, {
+    if (!['/sub/verify','/sub/purchase-request','/sub/purchase-status','/sub/purchase-cancel'].includes(path))return null;
+    const {accountId,sessionToken,plan,duration_months}=body;
+    if(!accountId||!sessionToken)return null;
+    const res = await fetch(WORKER_URL + '/v2' + path, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(body)
+      body: JSON.stringify({accountId,sessionToken,plan,duration_months,deviceId:getDeviceId()}),signal:AbortSignal.timeout(12000)
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if(path==='/sub/purchase-request')return {success:false,error:res.status===401?'Sign in again before requesting Pro.':'Pro requests are temporarily unavailable. Please retry.'};
+      return null;
+    }
+    if(accountId!==authGetUser()?.id || sessionToken!==_getLocalToken())return null;
     return await res.json();
   } catch(e) { return null; }
 }
 
 /* ── Clear all subscription data ── */
 function clearSubscription() {
+  clearServerDeny();_accessToken=null;_accessAllowed=false;_accessExpiry=0;_accessPlan=null;
   localStorage.removeItem('scs_sub_email');
   localStorage.removeItem('scs_sub_account_id');
   localStorage.removeItem('scs_license_plan');
@@ -206,6 +214,11 @@ async function verifyAccessWithServer(userOrIdentity) {
     const data = await _wPost('/sub/verify', Object.assign({}, identity, { deviceId: deviceId }));
     if (!data) return false;
 
+    if (data.plan) {
+      localStorage.removeItem(SK_EXPIRY);
+      localStorage.removeItem(SK_ACTIVATED);
+      _scsCacheSubscriptionDates(data);
+    }
     if (data.allowed) {
       clearServerDeny();
       _accessAllowed = true;
@@ -248,7 +261,7 @@ async function verifyAccessWithServer(userOrIdentity) {
    Uses /sub/verify, which reads Supabase user_plans through the existing Worker. */
 /* Hide renewal only for server-verified Pro with more than 30 days remaining. */
 function scsShouldHideSubscriptionMenu() {
-  var verified = !!(_accessToken && Date.now() < _accessExpiry && _accessAllowed && !isServerAccessDenied());
+  var verified = !!(hasLocalAnyAccess() && Date.now() < _accessExpiry && _accessAllowed && !isServerAccessDenied());
   if (!verified || String(_accessPlan || '').toLowerCase() !== 'pro') return false;
   var expiry = getLicenseExpiry();
   var expiresAt = expiry ? Date.parse(expiry) : NaN;
@@ -266,7 +279,7 @@ function scsRefreshAccountPlanPill() {
   scsUpdateSubscriptionMenuVisibility();
   var pill = document.getElementById('scsAccountPlanPill');
   if (!pill) return;
-  var verified = _accessToken && Date.now() < _accessExpiry && _accessAllowed && !isServerAccessDenied();
+  var verified = hasLocalAnyAccess() && Date.now() < _accessExpiry && _accessAllowed && !isServerAccessDenied();
   var plan = verified ? String(_accessPlan || '').toLowerCase() : '';
   if (plan !== 'pro' && plan !== 'trial') {
     pill.hidden = true;
@@ -312,10 +325,8 @@ async function restorePlanByIdentity(userOrIdentity) {
   const identity = (userOrIdentity && userOrIdentity.accountId !== undefined)
     ? userOrIdentity : _subscriptionIdentity(userOrIdentity);
   if (!_hasSubscriptionIdentity(identity)) return false;
-  const data = await _wPost('/sub/restore', identity);
-  if (!data || !data.restored) return false;
-  _scsCacheSubscriptionDates(data);
-  return true;
+  return verifyAccessWithServer(identity);
+
 }
 
 async function restorePlanByEmail(email) {
@@ -327,12 +338,7 @@ async function onUserLogin(userOrEmail) {
   const identity = _subscriptionIdentity(userOrEmail);
   if (!_hasSubscriptionIdentity(identity)) return;
   _initTrial();
-  await _wPost('/sub/register-trial', identity);
-  const restored = await restorePlanByIdentity(identity);
-  if (restored) _subToast('✅ ' + _subT('planRestoredNamed', '{plan} plan restored', { plan: getLicensePlan().toUpperCase() }));
-  await registerSession(identity);
   await verifyAccessWithServer(identity);
-  startSessionWatch(identity);
   startPlanWatch();
   subShowTrialBanner();
 }
@@ -370,16 +376,8 @@ function startPlanWatch() {
     if (window.SCSRoundStorage?.networkPaused()) return;
     const identity = _subscriptionIdentity();
     if (!_hasSubscriptionIdentity(identity)) return;
-    const plan = getLicensePlan();
-    if (!plan || plan === 'trial') return;
-    const data = await _wPost('/sub/check', identity);
-    if (!data) return;
-    if (!data.valid || data.expired) {
-      localStorage.removeItem(SK_PLAN);
-      localStorage.removeItem(SK_EXPIRY);
-      subShowTrialBanner();
-      _subToast('⚠️ ' + _subT('licenseExpired', 'Your license has expired'));
-    }
+    await verifyAccessWithServer(identity);
+    subShowTrialBanner();
   }, 5 * 60 * 1000);
 }
 
@@ -439,7 +437,7 @@ async function getPurchaseRequestStatus() {
 async function cancelPurchaseRequest() {
   const identity = _subscriptionIdentity();
   if (!_hasSubscriptionIdentity(identity)) return;
-  await _wPost('/sub/purchase-cancel', identity);
+  return (await _wPost('/sub/purchase-cancel', identity))?.ok;
 }
 
 /* ── App config (payment details) ── */
@@ -510,7 +508,7 @@ function scsUpdateSubscriptionDetails() {
   var activeEl = document.getElementById('scsSubActivated');
   var expiryEl = document.getElementById('scsSubExpires');
   if (!planEl) return;
-  var verified = !!(_accessToken && Date.now() < _accessExpiry && _accessAllowed && !isServerAccessDenied());
+  var verified = !!(hasLocalAnyAccess() && Date.now() < _accessExpiry && _accessAllowed && !isServerAccessDenied());
   var plan = verified ? String(_accessPlan || '').toLowerCase() : String(getLicensePlan() || '').toLowerCase();
   if (statusEl) statusEl.textContent = verified ? 'Verified' : 'Not verified';
   if (activeEl) {
@@ -522,7 +520,7 @@ function scsUpdateSubscriptionDetails() {
     if (expiry && !Number.isNaN(Date.parse(expiry))) expiryEl.textContent = new Date(expiry).toLocaleDateString();
     else expiryEl.textContent = 'Not available';
   }
-  if ((plan === 'trial' || plan === 'pro')) planEl.textContent = 'SCS ' + (plan === 'pro' ? 'Pro' : 'Trial');
+  if (verified && (plan === 'trial' || plan === 'pro')) planEl.textContent = 'SCS ' + (plan === 'pro' ? 'Pro' : 'Trial');
 }
 
 /* ── Settings banner ── */
@@ -552,7 +550,7 @@ function subShowTrialBanner() {
     if (valueEl) { valueEl.textContent = days === null ? 'Trial expiry not available' : _subT('daysRemainingCount', '{days} days remaining', { days: days }); valueEl.style.color = days !== null && days < 10 ? '#e63757' : '#2dce89'; }
   } else {
     if (actionsEl) actionsEl.style.display = 'block';
-    if (labelEl) labelEl.textContent = '⏰ ' + _subT('trialExpired', 'Trial Expired');
+    if (labelEl) labelEl.textContent = getLicenseExpiry() && Date.parse(getLicenseExpiry())<=Date.now() ? 'Plan expired' : 'Plan unavailable';
     if (valueEl) { valueEl.textContent = _subT('subscribeToContinue', 'Subscribe to continue'); valueEl.style.color = '#e63757'; }
   }
   scsUpdateSubscriptionDetails();
@@ -564,7 +562,8 @@ async function showUpgradeScreen(reason) {
   if (existing) { existing.style.display = 'flex'; return; }
 
   const daysLeft  = getTrialDaysLeft();
-  const isExpired = isServerAccessDenied() || (!isTrialActive() && !isLicenseValid());
+  const isExpired = _accessDenyReason==='expired'||(getLicenseExpiry() && Date.parse(getLicenseExpiry())<=Date.now());
+  const unknown = !isExpired && !hasAnyAccess();
   const isBasic_  = isBasic();
 
   var paypal = '', paypay = '', priceBasic = '200', pricePro = '1000';
@@ -594,10 +593,10 @@ async function showUpgradeScreen(reason) {
     '<div style="text-align:center;margin-bottom:28px;">' +
       '<div style="font-size:2.5rem;margin-bottom:10px;">' + (isExpired ? '⏰' : isBasic_ ? '⬆️' : '🏸') + '</div>' +
       '<div style="font-size:1.3rem;font-weight:800;color:var(--text,#fff);margin-bottom:6px;">' +
-        (isExpired ? _subT('trialExpired', 'Trial Expired') : isBasic_ ? _subT('upgradeToPro', 'Upgrade to Pro') : reason || _subT('subscribe', 'Subscribe')) +
+        (unknown ? (_accessDenyReason==='wrong_device'?'Device Locked':'Plan unavailable') : isExpired ? (getLicensePlan()==='trial'?'Trial Expired':'Plan expired') : isBasic_ ? _subT('upgradeToPro', 'Upgrade to Pro') : reason || _subT('subscribe', 'Subscribe')) +
       '</div>' +
       '<div style="font-size:0.82rem;color:var(--muted,#888);">' +
-        (isExpired ? _subT('trialEndedDays', 'Your 60-day trial has ended') : isBasic_ ? _subT('unlockAllFeatures', 'Unlock all features') : (daysLeft === null ? 'Trial expiry not available' : _subT('daysLeftTrial', '{days} days left in trial', { days: daysLeft }))) +
+        (unknown ? 'Check your connection and sign in again.' : isExpired ? 'Your access period has ended.' : isBasic_ ? _subT('unlockAllFeatures', 'Unlock all features') : (daysLeft === null ? 'Trial expiry not available' : _subT('daysLeftTrial', '{days} days left in trial', { days: daysLeft }))) +
       '</div>' +
     '</div>' +
     '<div style="background:linear-gradient(135deg,rgba(108,99,255,0.15),rgba(0,212,255,0.08));border:1.5px solid rgba(108,99,255,0.4);border-radius:16px;padding:18px;margin-bottom:20px;position:relative;">' +
@@ -644,16 +643,19 @@ async function _showUpgradeRequestStatus(req) {
 async function submitRequest(plan) {
   var msgEl = document.getElementById('upgradeRequestMsg');
   if (msgEl) msgEl.textContent = '⏳ ' + _subT('submitting', 'Submitting...');
+  const button=document.getElementById('reqProBtn');
+  if(button)button.disabled=true;
   var result = await createPurchaseRequest(plan);
+  if(button)button.disabled=false;
   if (!result || !result.success) { if (msgEl) msgEl.textContent = '❌ ' + (result?.error || _subT('failed', 'Failed')); return; }
   if (msgEl) msgEl.textContent = '';
   var req = await getPurchaseRequestStatus();
   if (req) await _showUpgradeRequestStatus(req);
-  _subToast('✅ ' + _subT('requestSubmittedReview', 'Request submitted! Admin will review within 24 hours.'));
+  _subToast(result.pending?'A Pro request is already pending.':'Pro request saved for review.');
 }
 
 async function cancelAndRequest() {
-  await cancelPurchaseRequest();
+  if(!await cancelPurchaseRequest())return _subToast('Unable to cancel. Please retry.');
   var el = document.getElementById('upgradeRequestStatus');
   if (el) el.innerHTML = '';
   _subToast('✅ ' + _subT('requestCancelledNew', 'Cancelled. You can now submit a new request.'));
