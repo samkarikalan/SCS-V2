@@ -129,6 +129,10 @@ async function getLinkedManagementClub(role) {
 }
 
 async function saveUserClubRole(clubId, role) {
+  if(window.scsV2MyClubs){
+    const snap=await window.scsV2MyClubs(authGetUser().id);
+    return snap.managerGrants.some(g=>g.club_id===clubId&&g[role+'_verified']);
+  }
   var user = (typeof authGetUser === 'function') ? authGetUser() : null;
   if (!user || !user.id || !clubId || !['organiser', 'vault'].includes(role)) return;
 
@@ -3142,36 +3146,12 @@ async function _clubSetupJoin() {
 
   setFb(t('checkingDot'), true);
   try {
-    const encodedPw = encodeURIComponent(pw);
-    const asAdmin = await sbGet('clubs', `id=eq.${_clubSetupSelectedId}&admin_password=eq.${encodedPw}&select=id,name`);
-    const asUser  = await sbGet('clubs', `id=eq.${_clubSetupSelectedId}&select_password=eq.${encodedPw}&select=id,name`);
-
-    if (!asAdmin.length && !asUser.length) throw new Error(t('wrongPasswordDot'));
-
-    let role = asAdmin.length ? 'admin' : 'user';
-    const clubs = asAdmin.length ? asAdmin : asUser;
-
-    // Enforce mode-specific password rules before proceeding
-    if (_clubSetupTargetMode === 'organiser' && role === 'admin') {
-      throw new Error('Organiser requires the member password, not the admin password.');
-    }
-    if (_clubSetupTargetMode === 'vault' && role === 'user') {
-      throw new Error('Vault requires the admin password, not the member password.');
-    }
-
-    // An explicit successful Round Manager or Slot Manager club login also
-    // establishes the signed-in user's player membership in that club. Use
-    // the account nickname when it is free; otherwise stop here and ask for
-    // a different nickname for this club before entering the workspace.
-    if ((_clubSetupTargetMode === 'vault' || _clubSetupTargetMode === 'organiser_guest') &&
-        typeof ensureClubManagerPlayerMembership === 'function') {
-      var nicknameInput = document.getElementById('csJoinNickname');
-      var chosenNickname = nicknameInput ? nicknameInput.value.trim() : '';
-      var membershipResult = await ensureClubManagerPlayerMembership(
-        typeof authGetUser === 'function' ? authGetUser() : null,
-        clubs[0].id,
-        chosenNickname
-      );
+    const nicknameInput=document.getElementById('csJoinNickname');
+    const chosenNickname=nicknameInput?.value.trim()||'';
+    const membershipResult=await window.scsV2ClubAction('join',{clubId:_clubSetupSelectedId,password:pw,mode:_clubSetupTargetMode,nickname:chosenNickname});
+    const clubs=[membershipResult.club];
+    const role=_clubSetupTargetMode==='organiser'?'user':'admin';
+    {
       if (membershipResult && membershipResult.needsNickname) {
         var nicknameWrap = document.getElementById('csJoinNicknameWrap');
         var nicknameMsg = document.getElementById('csJoinNicknameMsg');
@@ -3191,7 +3171,7 @@ async function _clubSetupJoin() {
     }
 
     const guestOrganiser = _clubSetupTargetMode === 'organiser_guest';
-    if (!guestOrganiser) await saveUserClubRole(clubs[0].id, _clubSetupTargetMode);
+
 
     if (typeof setMyClub === 'function') setMyClub(clubs[0].id, clubs[0].name);
     if (_clubSetupTargetMode === 'vault' || _clubSetupTargetMode === 'organiser' || guestOrganiser) {
@@ -3276,7 +3256,7 @@ async function _clubSetupCreateDirect() {
     localStorage.setItem('kbrr_club_mode', 'admin');
     localStorage.setItem('kbrr_rating_field', 'club_rating');
     setFb('✅ ' + club.name + ' ' + t('clubCreatedAdmin'), true);
-    await saveUserClubRole(club.id, _clubSetupTargetMode);
+
 
     // Keep the Welcome workspace cards synchronized immediately after a new
     // management club is created; do not wait for a manual refresh.
@@ -3352,16 +3332,9 @@ async function verifyVaultPassword() {
 
   if (errEl) errEl.textContent = t('checkingDotDot');
   try {
-    const adminRows = await sbGet('clubs', `id=eq.${club.id}&admin_password=eq.${encodeURIComponent(pw)}&select=id`);
-    const userRows  = await sbGet('clubs', `id=eq.${club.id}&select_password=eq.${encodeURIComponent(pw)}&select=id`);
-    if ((!adminRows || !adminRows.length) && (!userRows || !userRows.length)) {
-      if (errEl) errEl.textContent = t('wrongAdminPw');
-      if (input) input.value = '';
-      return;
-    }
-    const role = (adminRows && adminRows.length) ? 'admin' : 'user';
-    localStorage.setItem('kbrr_club_mode', role);
-    await saveUserClubRole(club.id, 'vault');
+    const joined=await window.scsV2ClubAction('join',{clubId:club.id,password:pw,mode:'vault'});
+    if(!joined.club)throw Error('Choose a nickname in My Clubs first.');
+    localStorage.setItem('kbrr_club_mode','admin');
     const ov = document.getElementById('vaultPromptOverlay');
     if (ov) ov.remove();
     localStorage.setItem('scs_vault_verified', '1');

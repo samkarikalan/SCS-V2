@@ -263,6 +263,10 @@ window.SCSMatchPasswords={
 // session. Completed results are not retained here and never authorize writes.
 const _scsMembershipReads = new Map();
 async function sbGet(table, query = '') {
+  if(navigator.onLine!==false && window.scsV2ReadSnapshot){
+    const cached=await window.scsV2ReadSnapshot(table,query);
+    if(cached!==null)return cached;
+  }
   if (table !== 'memberships' || navigator.onLine === false) return _scsReadDb(table, query);
   const user = typeof authGetUser === 'function' ? authGetUser() : null;
   const token = typeof _getLocalToken === 'function' ? _getLocalToken() : null;
@@ -364,6 +368,11 @@ async function sbPatch(table, query, data, prefer, scoreRef) {
 }
 
 async function sbDelete(table, query) {
+  if(table==='club_join_requests'){
+    const q=new URLSearchParams(query);
+    if(q.get('user_account_id')!=='eq.'+authGetUser()?.id||!q.get('club_id')?.startsWith('eq.'))throw Error('Select your own request.');
+    return window.scsV2Roster('cancel',{clubId:q.get('club_id').slice(3)});
+  }
   await window.SCSRoundStorage?.waitForNetwork();
   if (navigator.onLine === false && _scsPracticeCanWriteOffline(table)) {
     const rows = await _scsPracticeApplyLocalDelete(table, query);
@@ -1061,26 +1070,7 @@ async function dbAddPlayer(name, gender, _unused) {
   if (!club.id) throw new Error(t('noClubSelectedJoin'));
   const cleanName = scsRequireValidPlayerName(name);
 
-  const existing = await sbGet('memberships',
-    `club_id=eq.${club.id}&nickname=ilike.${encodeURIComponent(cleanName)}&select=id`);
-  if (existing.length) throw new Error(t('nicknameExists'));
-
-  const created = await sbPost('players', {
-    name:          cleanName,
-    gender:        gender,
-    global_rating: 1.0,
-    global_points: 0
-  });
-  const player = created[0];
-
-  await sbPost('memberships', {
-    player_id:   player.id,
-    club_id:     club.id,
-    nickname:    cleanName,
-    club_rating: 1.0,
-    club_points: 0
-  });
-
+  const {player}=await window.scsV2Roster('add',{clubId:club.id,nickname:cleanName,gender});
   localStorage.removeItem(CACHE_PLAYERS);
   localStorage.removeItem(CACHE_TIMESTAMP);
   if (typeof syncToLocal === 'function') await syncToLocal();
@@ -1260,86 +1250,9 @@ async function dbGetClubs() {
   catch(e) { return []; }
 }
 
-async function dbAddClub(clubName, selectPassword, adminPassword, registrationEmail) {
-  const sport = window.SCSClubSport?.current() || (document.documentElement.dataset.scsSport === 'pickleball' ? 'pickleball' : 'badminton');
-  if (!clubName.trim())  throw new Error(t('enterClubName'));
-  if (!adminPassword)    throw new Error(t('enterAdminPw'));
-  // The legacy member-password column remains populated for schema
-  // compatibility, but Organiser access is granted by club membership.
-  if (!selectPassword) {
-    selectPassword = 'membership-only-' + (globalThis.crypto && crypto.randomUUID
-      ? crypto.randomUUID()
-      : (Date.now().toString(36) + Math.random().toString(36).slice(2)));
-  }
-
-  // Limit: one club per account — uses created_by (uuid) which already exists in schema
-  const SUPER_ADMIN_EMAIL = 'karikalan.iphone@gmail.com';
-  var user = (typeof authGetUser === 'function') ? authGetUser() : null;
-  if (user && user.id && user.email && user.email.trim().toLowerCase() !== SUPER_ADMIN_EMAIL) {
-    var existing = await sbGet('clubs', 'created_by=eq.' + user.id + '&sport=eq.' + sport + '&select=id');
-    if (existing && existing.length >= 1) {
-      throw new Error('You have already created a club for this sport. One club per sport is allowed per account.');
-    }
-  }
-
-  const payload = { name: clubName.trim(), sport, select_password: selectPassword, admin_password: adminPassword };
-  // Always store creator's user id in created_by
-  if (user && user.id) payload.created_by = user.id;
-  const created = await sbPost('clubs', payload);
-  const club = created[0];
-
-  // The creator must immediately be a member of the club they created.
-  // Club selectors and the Slot Manager are membership-driven, so creating
-  // only the clubs row leaves the new club invisible to its owner.
-  if (club && club.id && user && user.id) {
-    var creatorPlayerId = null;
-    try {
-      var accountRows = await sbGet('user_accounts',
-        'id=eq.' + encodeURIComponent(user.id) + '&select=nickname,email,gender');
-      var account = accountRows && accountRows[0] ? accountRows[0] : {};
-      var creatorNickname = String(
-        account.nickname || user.nickname || user.display_name ||
-        account.email || user.email || 'Club Owner'
-      ).trim();
-      if (creatorNickname.indexOf('@') > 0) creatorNickname = creatorNickname.split('@')[0];
-      var creatorGender = (account.gender === 'Female' || user.gender === 'Female') ? 'Female' : 'Male';
-
-      // Idempotent guard in case a retry happens after a slow network response.
-      var existingMembership = await sbGet('memberships',
-        'club_id=eq.' + encodeURIComponent(club.id) +
-        '&user_account_id=eq.' + encodeURIComponent(user.id) + '&select=id');
-
-      if (!existingMembership || !existingMembership.length) {
-        var playerRows = await sbPost('players', {
-          name: creatorNickname,
-          gender: creatorGender,
-          global_rating: 1.0,
-          global_points: 0,
-          user_account_id: user.id
-        });
-        creatorPlayerId = playerRows && playerRows[0] ? playerRows[0].id : null;
-        if (!creatorPlayerId) throw new Error('Could not create the owner player record.');
-
-        await sbPost('memberships', {
-          player_id: creatorPlayerId,
-          club_id: club.id,
-          nickname: creatorNickname,
-          club_rating: 1.0,
-          club_points: 0,
-          user_account_id: user.id
-        });
-      }
-    } catch (membershipError) {
-      // Do not leave a half-created club that the owner cannot access.
-      if (creatorPlayerId) await sbDelete('players', 'id=eq.' + encodeURIComponent(creatorPlayerId)).catch(function(){});
-      await sbDelete('clubs', 'id=eq.' + encodeURIComponent(club.id)).catch(function(){});
-      throw new Error('Club could not be linked to your player account: ' + (membershipError.message || membershipError));
-    }
-  }
-
-  localStorage.removeItem(CACHE_PLAYERS);
-  localStorage.removeItem(CACHE_TIMESTAMP);
-  return club;
+async function dbAddClub(name, unused, password) {
+  const result=await window.scsV2ClubAction('create',{name:name.trim(),password,mode:'vault'});
+  return result.club;
 }
 
 async function scsResolveOrganizerClub(){
