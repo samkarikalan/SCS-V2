@@ -40,10 +40,36 @@
   if(sessionToken)await session('logout',{accountId,sessionToken});
  };
  // Complete the handoff in the original window. No credentials in the URL.
+ // Keep the original welcome screen. Never collect passwords while the
+ // pilot supports only provider-issued tickets.
+ const welcome=document.querySelector('#authWelcome .auth-welcome-btns');
+ const info=document.createElement('small');
+ info.id='v2-info';
+ info.setAttribute('role','status');
+ info.style.textAlign='center';
+ const showInfo=message=>{ info.textContent=message; if(!info.isConnected)welcome.prepend(info); };
+ for(const id of ['authLogin','authSignup','authForgot','authClaim']){
+  const form=document.querySelector('#'+id+' .auth-form');
+  if(!form)continue;
+  form.querySelectorAll('input,select,textarea,button').forEach(control=>control.disabled=true);
+  const notice=document.createElement('div');
+  notice.setAttribute('role','status');
+  notice.textContent='Password accounts are unavailable in V2. Continue with Google or LINE to sign in or create an account.';
+  const choices=document.createElement('div');
+  choices.style.cssText='display:grid;gap:8px;margin-top:10px';
+  for(const provider of ['google','line']){
+   const button=welcome.querySelector('.auth-btn-'+provider).cloneNode(true);
+   for(const attr of ['hidden','aria-hidden','tabindex','style','onclick'])button.removeAttribute(attr);
+   button.onclick=()=>{authShowScreen('welcome');start(provider)};
+   choices.append(button);
+  }
+  notice.append(choices);
+  form.prepend(notice);
+ }
  let active=false;
  async function start(provider){
   if(active)return;
-  const info=document.getElementById('v2-info');
+  showInfo('Starting sign-in…');
   const popup=window.open('about:blank','_blank');
   if(!popup){info.textContent='Allow pop-ups for sign-in and try again.';return}
   popup.opener=null;

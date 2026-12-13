@@ -10,7 +10,7 @@ function refreshChrome(){
 }
 function refreshBrand(){
  const pickle=root.dataset.scsSport==='pickleball';
- const name=window.SCSSportContext?.appModule==='tournaments'?'SCS Tournaments':window.SCSSportContext?.appModule==='scoreboard'?'SCS Scoreboard':window.SCSSportContext?.locked?(pickle?'SCS Pickleball':'SCS Badminton'):'SCS V2';
+ const name=window.SCSSportContext?.appModule==='tournaments'?'SCS Tournaments':window.SCSSportContext?.appModule==='scoreboard'?'SCS Scoreboard':window.SCSSportContext?.locked?(pickle?'SCS Pickleball':'SCS Badminton'):(pickle?'SCS-Pickleball Club':'SCS-Badminton');
  document.querySelectorAll('[data-scs-sport-brand]').forEach(element=>{element.textContent=name;});
  document.title=name;
 }

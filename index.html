@@ -2,7 +2,7 @@
 <!-- CLUBS v1.7.4 -->
 <html lang="en">
 <head>
-  <meta name="scs-release" content="Rev2-20261213-Staging-002">
+  <meta name="scs-release" content="Rev2-20261213-Staging-003">
   <base href="./">
   <script src="sport-context.js?v=V939"></script>
   <script>
@@ -24,7 +24,7 @@
     })();
   </script>
 
-  <script>window.SCS_APP_VERSION = "Rev2"; window.SCS_BUILD = "Rev2-20261213-Staging-002"; window.SCS_ROUNDS_TEMPLATE_CLUB_ID = "";</script>
+  <script>window.SCS_APP_VERSION = "Rev2"; window.SCS_BUILD = "Rev2-20261213-Staging-003"; window.SCS_ROUNDS_TEMPLATE_CLUB_ID = "";</script>
   <script>
     window.scsInstallPrompt = null;
     window.addEventListener('beforeinstallprompt', function(event) {
@@ -79,7 +79,7 @@
       root.style.colorScheme = mode;
     })();
   </script>
-  <script src="sport-theme.js?v=002"></script>
+  <script src="sport-theme.js?v=003"></script>
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -103,7 +103,7 @@
   <script src="snapshot.js?v=V911" defer></script>
   <script src="unfinished-rounds.js?v=V939" defer></script>
 
-  <script src="supabase.js?v=Rev2-20261213-Staging-002" defer></script>
+  <script src="supabase.js?v=Rev2-20261213-Staging-003" defer></script>
   <script src="tournament-entry.js?v=Rev1-20261211-Full-173" defer></script>
   <script src="tournament-local.js?v=Rev1-20261212-Full-204" defer></script>
 
@@ -122,7 +122,7 @@
   <script src="auth.js?v=Rev1-20261211-Full-151" defer></script>
 
   <script src="authUI.js?v=002" defer></script>
-  <script src="v2-session.js?v=002" defer></script>
+  <script src="v2-session.js?v=003" defer></script>
   <script src="tournament-engine.js?v=Rev1-20261212-Full-204" defer></script>
 
   <script src="subscription.js?v=V911" defer></script>
@@ -166,7 +166,7 @@
   <script src="account-status.js?v=V911" defer></script>
 
   <script src="dashboard.js?v=V939" defer></script>
-  <script src="slots.js?v=Rev2-20261213-Staging-002" defer></script>
+  <script src="slots.js?v=Rev2-20261213-Staging-003" defer></script>
   <script src="notifications.js?v=V911" defer></script>
 
   <script src="viewer.js?v=V807" defer></script>
@@ -710,11 +710,11 @@ function scsStartKnockoutTournament(){
     <div class="welcome-shell">
       <div class="simple-welcome" aria-label="Choose SCS mode">
         <div class="simple-welcome-header">
-          <div class="simple-welcome-brand" aria-label="SCS, SCS V2">
+          <div class="simple-welcome-brand" aria-label="SCS, scs-app.com">
             <img class="simple-welcome-logo" src="scs-icon-192.png?v=V921" alt="SCS — Badminton and Pickleball">
             <div class="simple-welcome-brand-copy">
               <strong data-scs-sport-brand>SCS-Badminton</strong>
-              <span>SCS V2</span>
+              <span>scs-app.com</span>
             </div>
           </div>
           <div class="simple-welcome-tools">
@@ -820,7 +820,7 @@ function scsStartKnockoutTournament(){
       <button class="welcome-refresh-btn" onclick="scsRunManualSync('welcome')" type="button" title="Refresh" aria-label="Refresh welcome screen">↻</button>
       <button class="scs-topbar-btn scs-topbar-theme welcome-theme-toggle" onclick="scsToggleTheme()" id="scsThemeBtnWelcome" type="button" title="Toggle theme" aria-label="Toggle light and dark mode">🌙</button>
       <div class="welcome-badminton-mark" aria-hidden="true">🏸</div>
-      <div class="welcome-domain">SCS V2</div>
+      <div class="welcome-domain">scs-app.com</div>
       <h1 class="welcome-title" data-i18n="welcomeTitle">Welcome to SCS</h1>
       <p class="welcome-subtitle" data-i18n="welcomeSubtitle">Your all-in-one platform for players, organisers and club managers.</p>
 
@@ -1004,7 +1004,7 @@ function scsStartKnockoutTournament(){
   <header class="auth-app-header" aria-label="SCS">
     <div class="auth-app-brand">
       <img src="scs-icon-192.png?v=V921" alt="SCS — Badminton and Pickleball">
-      <span><strong data-scs-sport-brand>SCS-Badminton</strong><small>SCS V2</small></span>
+      <span><strong data-scs-sport-brand>SCS-Badminton</strong><small>scs-app.com</small></span>
     </div>
     <div class="auth-app-tools">
       <button type="button" class="auth-app-tool" id="authHeaderThemeToggle" aria-label="Toggle light and dark mode" title="Toggle theme" onclick="scsToggleTheme();authSyncHeaderTheme()">☀️</button>
@@ -1030,22 +1030,22 @@ function scsStartKnockoutTournament(){
   </div>
   <div class="auth-tagline" data-i18n="tagline" hidden aria-hidden="true" style="display:none!important;">Badminton &amp; Pickleball</div>
   <div class="auth-welcome-btns">
-    <small id="v2-info" role="status" style="text-align:center">V2 staging · Sign in or create an account</small>
-    <button class="auth-btn-line" type="button" onclick="authStartLineLogin(this)">
+    <!-- LINE Login temporarily hidden. Keep markup and auth code intact for future re-enable. -->
+    <button class="auth-btn-line" type="button" onclick="authStartLineLogin(this)" hidden aria-hidden="true" tabindex="-1" style="display:none!important;">
       <span class="auth-line-mark" aria-hidden="true">LINE</span>
       <span data-i18n="continueWithLine">Continue with LINE</span>
     </button>
-    
+    <button class="auth-btn-primary" type="button" onclick="authShowScreen('signup')">
+      <span>Create New Account</span>
+    </button>
     <button class="auth-btn-google" type="button" onclick="authStartGoogleLogin(this)">
       <img class="auth-google-mark" src="google-g.svg?v=V149" alt="" aria-hidden="true">
       <span data-i18n="continueWithGoogle">Continue with Google</span>
     </button>
-    
-    <nav aria-label="SCS apps" style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px 15px;font-size:14px">
-    <a style="color:inherit" href="./badminton/">Badminton</a>
-    <a style="color:inherit" href="./pickleball/">Pickleball</a>
-    <a style="color:inherit" href="./tournaments/">Tournaments</a>
-    <a style="color:inherit" href="./scoreboard/">Scoreboard</a></nav>
+    <button class="auth-btn-secondary" type="button" onclick="authShowScreen('login')">
+      <span aria-hidden="true">👤</span>
+      <span>Login with User ID</span>
+    </button>
     <div class="auth-demo-divider" hidden aria-hidden="true" style="display:none!important;"><span data-i18n="orLabel">or</span></div>
     <button class="auth-btn-demo" onclick="authStartDemo()" id="demoBtnWelcome" hidden aria-hidden="true" tabindex="-1" style="display:none!important;">
       🎮 <span data-i18n="tryDemo">Try Demo</span>
