@@ -184,7 +184,7 @@ function _generateSessionToken() {
 
 /* Get/set local session token */
 function _getLocalToken() {
-  return localStorage.getItem('scs_session_token') || null;
+  return window.SCSGuest?.principal?.()&&!_authUser&&!localStorage.getItem('auth_user')?SCSGuest.token():localStorage.getItem('scs_session_token')||null;
 }
 function _setLocalToken(token) {
   if (token) localStorage.setItem('scs_session_token', token);
@@ -210,19 +210,10 @@ async function _writeServerSession(userId, token) {
     updated_at:      now
   };
 
-  // Try upsert first
-  try {
-    await sbUpsert('active_sessions', data, 'user_account_id');
-    return;
-  } catch(e) {}
-
-  // Fallback: delete then insert
-  try {
-    await sbDelete('active_sessions', 'user_account_id=eq.' + userId);
-  } catch(ed) {}
-  try {
-    await sbPost('active_sessions', data, 'return=representation');
-  } catch(e2) {}
+  const moduleName=window.SCSSportContext?.appModule||'shared';
+  if(moduleName!=='shared')data.device_id=typeof getDeviceId==='function'?getDeviceId():localStorage.getItem('scs_device_id');
+  // An unavailable session service must not appear to have completed sign-in.
+  await sbUpsert('active_sessions', data, 'user_account_id');
 }
 
 /* Read server token for this user.
@@ -241,14 +232,20 @@ async function _readServerToken(userId) {
 
 /* Delete server session row — called on logout */
 async function _deleteServerSession(userId) {
-  try {
-    await sbDelete('active_sessions', 'user_account_id=eq.' + userId);
-  } catch(e) {}
+  const token=_getLocalToken();if(!token)return;
+  // Capture credentials before authLogout clears local account state.
+  const response=await fetch(WORKER_URL+'/db/delete',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({table:'active_sessions',query:'user_account_id=eq.'+encodeURIComponent(userId)+'&token=eq.'+encodeURIComponent(token),userAccountId:userId,sessionToken:token})
+  });
+  if(!response.ok)throw new Error('Could not close this app session.');
 }
 
 /* Verify current session against server — called on startup and periodically.
    Returns true if valid, false if session was displaced by another device. */
 async function authVerifySession() {
+  if(authGetUser()?.guest)return window.SCSGuest.validate().catch(()=>navigator.onLine===false);
+  if (window.SCSRoundStorage?.networkPaused()) return !!authGetUser();
   var user = authGetUser();
   if (!user) return false;
 
@@ -316,13 +313,14 @@ function _showDisplacedNotice() {
     'box-shadow:0 .25rem 1.25rem rgba(0,0,0,0.3)', 'text-align:center',
     'max-width:17.5rem', 'line-height:1.4'
   ].join(';');
-  toast.textContent = '⚠️ You were signed out because another device signed in.';
+  toast.textContent = '⚠️ You were signed out because this app was signed in on another installation.';
   document.body.appendChild(toast);
   setTimeout(function() { if (toast.parentNode) toast.remove(); }, 5000);
 }
 
 /* Start background polling to detect remote logout */
 function _startSessionWatch() {
+  if(authGetUser()?.guest)return;
   _stopSessionWatch();
   SESSION_CHECK_INTERVAL = setInterval(async function() {
     await authVerifySession();
@@ -391,7 +389,7 @@ function authGetUser() {
   if (saved) {
     try { _authUser = JSON.parse(saved); } catch(e) {}
   }
-  return _authUser;
+  return _authUser||window.SCSGuest?.principal?.()||null;
 }
 
 /* ── Is logged in? ── */
@@ -401,12 +399,14 @@ function authIsLoggedIn() {
 
 /* ── Sign up ── */
 async function authSignUp(email, password, displayName, gender, recoveryWord) {
-  email       = email.trim().toLowerCase();
+  var loginId = email.trim().toLowerCase();
+  var isEmail = loginId.includes('@');
+  email       = isEmail ? loginId : null;
   displayName = (displayName || '').trim();
   gender      = gender || 'Male';
 
-  if (!email || !email.includes('@'))
-    return { error: t('emailInvalid') };
+  if (!loginId || loginId.length < 3)
+    return { error: 'Enter an email address or a user name with at least 3 characters.' };
   if (!displayName || displayName.length < 2)
     return { error: t('displayNameMin2') };
   try { displayName = scsRequireValidPlayerName(displayName); }
@@ -418,12 +418,13 @@ async function authSignUp(email, password, displayName, gender, recoveryWord) {
 
   // ── Real Supabase ──
   try {
-    // Check email exists
-    var existing = await sbGet('user_accounts', 'email=eq.' + encodeURIComponent(email) + '&select=id');
+    // Email and user-name identities share the existing user_accounts table.
+    var identityField = isEmail ? 'email' : 'user_id';
+    var existing = await sbGet('user_accounts', identityField + '=eq.' + encodeURIComponent(loginId) + '&select=id');
     if (existing && existing.length) return { error: t('emailAlreadyReg') };
 
     var result = await sbPost('user_accounts', {
-      user_id:       email,
+      user_id:       loginId,
       nickname:      displayName,
       email:         email,
       gender:        gender,
@@ -440,7 +441,7 @@ async function authSignUp(email, password, displayName, gender, recoveryWord) {
       global_points: 0
     }).catch(() => {});
 
-    var authUser = { id: u.id, email: u.email, nickname: u.nickname, displayName: u.nickname, gender: u.gender || gender };
+    var authUser = { id: u.id, email: u.email || null, userId: u.user_id || loginId, nickname: u.nickname, displayName: u.nickname, gender: u.gender || gender };
     return { user: authUser };
   } catch(e) {
     var msg = e.message || '';
@@ -452,9 +453,9 @@ async function authSignUp(email, password, displayName, gender, recoveryWord) {
 
 /* ── Login ── */
 async function authLogin(email, password) {
-  email = email.trim().toLowerCase();
+  var loginId = email.trim().toLowerCase();
 
-  if (!email) return { error: t('enterEmail') };
+  if (!loginId) return { error: 'Enter your email or user name.' };
   if (!password) return { error: t('enterPassword') };
 
   // Clear any stale local token before checking — ensures this device
@@ -463,18 +464,19 @@ async function authLogin(email, password) {
 
   // ── Real Supabase -- filter by email + password server-side ──
   try {
+    var identityField = loginId.includes('@') ? 'email' : 'user_id';
     var rows = await sbGet('user_accounts',
-      'email=eq.' + encodeURIComponent(email) +
+      identityField + '=eq.' + encodeURIComponent(loginId) +
       '&password_hash=eq.' + encodeURIComponent(password) +
-      '&select=id,nickname,email,gender');
+      '&select=id,user_id,nickname,email,gender');
     if (!rows || !rows.length) {
       // Check if email exists at all for better error message
-      var exists = await sbGet('user_accounts', 'email=eq.' + encodeURIComponent(email) + '&select=id').catch(() => []);
+      var exists = await sbGet('user_accounts', identityField + '=eq.' + encodeURIComponent(loginId) + '&select=id').catch(() => []);
       if (!exists || !exists.length) return { error: t('noAccountEmail') };
       return { error: t('wrongPasswordLogin') };
     }
     var u = rows[0];
-    var authUser = { id: u.id, email: u.email, nickname: u.nickname, displayName: u.nickname, gender: u.gender || null };
+    var authUser = { id: u.id, email: u.email || null, userId: u.user_id || loginId, nickname: u.nickname, displayName: u.nickname, gender: u.gender || null };
 
     // ── Single-session check (fail-closed) ──
     var sessionCheck = await authCheckExistingSession(u.id);
@@ -496,6 +498,9 @@ async function authLogin(email, password) {
 
     _authUser = authUser;
     localStorage.setItem('auth_user', JSON.stringify(authUser));
+    // A successful normal sign-in must never inherit a stale demo-mode flag.
+    // authStartDemo() explicitly sets this flag again after its own login succeeds.
+    localStorage.removeItem('scs_demo_mode');
     if (typeof restoreUserClubRoles === 'function') await restoreUserClubRoles(authUser);
     return { user: authUser };
   } catch(e) {
@@ -600,6 +605,9 @@ async function authClaimAccount(clubId, nickname, defaultPassword, email, newPas
     _setLocalToken(token);
     _authUser = authUser;
     localStorage.setItem('auth_user', JSON.stringify(authUser));
+    // Clear stale demo state on a successful account login. Demo startup sets it
+    // explicitly again after authForceLogin() when the shared demo account is used.
+    localStorage.removeItem('scs_demo_mode');
     return { user: authUser };
 
   } catch(e) {
@@ -609,6 +617,8 @@ async function authClaimAccount(clubId, nickname, defaultPassword, email, newPas
 
 /* ── Logout ── */
 function authLogout() {
+  if(authGetUser()?.guest){window.SCSGuest.leave();return;}
+  localStorage.setItem('scs_sso_signed_out','1');
   var user = _authUser || authGetUser();
   _stopSessionWatch();
   if (user && user.id) {
@@ -622,12 +632,16 @@ function authLogout() {
   localStorage.removeItem('kbrr_my_player');
   localStorage.removeItem('kbrr_app_mode');
   localStorage.removeItem('scs_demo_mode');
+  sessionStorage.removeItem('scs_role_chosen_session');
   if (typeof _demoClear === 'function') _demoClear();
   localStorage.removeItem('scs_organiser_verified');
   localStorage.removeItem('scs_vault_verified');
   sessionStorage.removeItem('scs_organiser_verified');
   sessionStorage.removeItem('scs_vault_verified');
   if (typeof clearSubscription === 'function') clearSubscription();
+  if (window.SCSOfflineDB && typeof SCSOfflineDB.clearPrivateData === 'function') {
+    SCSOfflineDB.clearPrivateData().catch(function(){});
+  }
 }
 
 /* ── Forgot password -- send OTP ── */
@@ -909,7 +923,7 @@ async function authGetJoinRequests(clubId) {
       var req = requests[i];
       try {
         var users = await sbGet('user_accounts',
-          'id=eq.' + req.user_account_id + '&select=id,email');
+          'id=eq.' + req.user_account_id + '&select=id,email,gender');
         if (users && users.length) {
           result.push({
             requestId:     req.id,
@@ -917,7 +931,8 @@ async function authGetJoinRequests(clubId) {
             userAccountId: req.user_account_id,
             nickname:      req.nickname,
             requestedRating:req.requested_rating,
-            email:         users[0].email
+            email:         users[0].email,
+            gender:        users[0].gender || ''
           });
         }
       } catch(e) {}

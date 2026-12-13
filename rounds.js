@@ -21,6 +21,7 @@ var schedulerState = {
     typePlayCount:  { MD: new Map(), LD: new Map(), XD: new Map() }, // per-type play counts
     restCount: new Map(),
     restQueue: new Map(),
+    balancedRandomRestOrderLocked: false,
     PlayerScoreMap: new Map(),
     playedTogether: new Map(),
     fixedMap: new Map(),
@@ -108,16 +109,19 @@ function applyRoundOneInitialOrder(targetState = schedulerState, modeOverride = 
   roundOneInternalOrderChange = true;
   try {
     state.activeplayers.splice(0, state.activeplayers.length, ...ordered);
+    // Round Live: the visible Round Manager switch is the authority.
+    // Do not let stale/default/template storage turn Random ON behind an OFF UI.
+    const roundOrderToggle = document.getElementById('sampleRoundPlayerOrderToggle');
     const initialOrder = modeOverride === 'keep' || modeOverride === 'random'
       ? modeOverride
-      : (localStorage.getItem('initialPlayerOrder') === 'keep' ? 'keep' : 'random');
-    if (initialOrder === 'random') {
-      for (let index = state.activeplayers.length - 1; index > 0; index--) {
-        const randomIndex = Math.floor(Math.random() * (index + 1));
-        [state.activeplayers[index], state.activeplayers[randomIndex]] =
-          [state.activeplayers[randomIndex], state.activeplayers[index]];
-      }
-    }
+      : (roundOrderToggle ? (roundOrderToggle.checked ? 'random' : 'keep')
+                          : (localStorage.getItem('initialPlayerOrder') === 'random' ? 'random' : 'keep'));
+    // Random Player Order must NOT shuffle the complete player list before
+    // Round 1. Balanced/Standard generation receives the stable player order;
+    // once the first rest is committed, the existing restQueue algorithm owns
+    // and preserves the rest rotation exactly as before.
+    // `initialOrder` is intentionally read above because the UI remains the
+    // authority, but no pre-generation shuffle is performed here.
   } finally {
     roundOneInternalOrderChange = false;
   }
@@ -182,6 +186,11 @@ function closeRoundOneProposal() {
 }
 
 function requestRoundOneSetupRegeneration() {
+  if(window.__scsRestoringSnapshot)return;
+  // Players / Fixed Pairs opened from Round Manager are edited as a batch.
+  // Do not silently regenerate while that child page is still open; navBack()
+  // asks whether the change belongs to this round or next round onwards.
+  if (window.__scsDeferPlayerFixedRoundChange) return;
   if (roundOneInternalOrderChange || !isUnplayedRoundOneProposal()) return;
   clearTimeout(roundOneRegenerationTimer);
   roundOneRegenerationTimer = setTimeout(async () => {
@@ -238,6 +247,46 @@ function roundEnsureCourtConfig(numCourts, totalPlayers = schedulerState.activep
   return roundCourtRequiredPlayers(numCourts) <= totalPlayers;
 }
 
+// V917: availability can change after Round 1. Reconcile before EVERY live request.
+function roundFitAvailableCourts(state) {
+  const available = new Set((state.activeplayers || []).map(String)).size;
+  const requested = Math.max(1, Math.floor(Number(state.numCourts || state.courts) || 1));
+  const formats = [], types = [];
+  let used = 0;
+  for (let index = 0; index < requested; index++) {
+    const format = (state.courtFormats || [])[index] ||
+      (localStorage.getItem('roundFormatPreset') === 'singles' ? 'singles' : 'doubles');
+    const seats = format === 'singles' ? 2 : 4;
+    if (used + seats > available) continue;
+    formats.push(format);
+    types.push((state.courtTypes || [])[index] || (format === 'singles' ? 'singles-free' : 'free'));
+    used += seats;
+  }
+  if (!formats.length) {
+    const singles = (state.courtFormats || []).includes('singles') || localStorage.getItem('roundFormatPreset') === 'singles';
+    const error = new Error('Not enough available players: at least ' + (singles ? 2 : 4) + ' are needed for one ' + (singles ? 'singles' : 'doubles') + ' court. Add players or change the format.');
+    error.code = 'INSUFFICIENT_AVAILABLE_PLAYERS';
+    throw error;
+  }
+  const changed = formats.length !== requested;
+  state.numCourts = formats.length;
+  state.courts = formats.length;
+  state.courtFormats = formats;
+  state.courtTypes = types;
+  if (state === schedulerState) {
+    courts = formats.length;
+    const label = document.getElementById('num-courts');
+    if (label) label.textContent = String(courts);
+    if (changed) {
+      // Keep iMode's existing control/recovery preference in step with Live.
+      localStorage.setItem('scsOfflineCourtCount', String(courts));
+      if (typeof updateCourtButtons === 'function') updateCourtButtons();
+      if (typeof showToast === 'function') showToast('Courts adjusted to ' + courts + ' for ' + available + ' available players.');
+    }
+  }
+  return changed;
+}
+
 function roundCanUseFormat(courtIndex, format) {
   const formats = [...(schedulerState.courtFormats || [])];
   while (formats.length < courts) formats.push('doubles');
@@ -257,7 +306,22 @@ async function regenerateCurrentRoundForCourtSetup() {
   }
 
   if (typeof RefreshRound === 'function') {
-    await RefreshRound();
+    await RefreshRound({ reconcileSetup: true });
+  }
+
+  // iMode templates are structural (player count / fixed-pair count / courts).
+  // After the current proposal has been reconciled, rebuild only the future
+  // prepared pool for the edited setup. Existing live history and algorithms
+  // are deliberately untouched.
+  if (window.SCSOfflineRounds &&
+      typeof window.SCSOfflineRounds.refreshLiveTemplateForCurrentSetup === 'function' &&
+      typeof window.SCSOfflineRounds.isTemplateSessionActive === 'function' &&
+      window.SCSOfflineRounds.isTemplateSessionActive()) {
+    try {
+      await window.SCSOfflineRounds.refreshLiveTemplateForCurrentSetup();
+    } catch (error) {
+      console.warn('Unable to refresh iMode template after setup change:', error);
+    }
   }
 }
 
@@ -265,11 +329,20 @@ async function updateCourtDisplay() {
   document.getElementById("num-courts").textContent = courts;
   updateCourtButtons(); // update both + and -
 
-  // Keep scheduler court count in sync, then use the existing whole-round 🎲.
+  // Court count is a setup edit, exactly like Players / Fixed Pairs.
+  // Mark the current proposal structurally dirty, then use the SAME existing
+  // setup-regeneration path. That path synchronises the complete enabled
+  // player roster before regenerating, instead of reusing only players that
+  // happened to be on court in the current proposal.
   schedulerState.numCourts = courts;
   schedulerState.courts = courts;
-  if (allRounds.length && typeof RefreshRound === 'function') {
-    await RefreshRound();
+  if (allRounds.length) window._roundStructureDirty = true;
+  if (allRounds.length && typeof requestRoundOneSetupRegeneration === 'function' &&
+      isUnplayedRoundOneProposal()) {
+    requestRoundOneSetupRegeneration();
+  } else if (allRounds.length && typeof regenerateCurrentRoundForCourtSetup === 'function') {
+    syncCurrentRoundSetupState();
+    await regenerateCurrentRoundForCourtSetup();
   } else if (!allRounds.length && typeof goToRounds === 'function') {
     await goToRounds();
   }
@@ -287,8 +360,8 @@ async function updateCourtDisplay() {
 }
 
 async function roundAdjCourts(delta) {
-  // Round iMode uses the court count fixed by its selected template/config.
-  if (isRoundIModeTemplateSession()) return;
+  // v1212: Court count remains adjustable before a round starts, including
+  // when Round iMode/template data supplied the initial court count.
   if (typeof currentState !== 'undefined' && currentState === 'active') return;
   const totalPlayers = schedulerState.activeplayers.length;
   if (delta > 0) {
@@ -319,14 +392,8 @@ function updateCourtButtons() {
   const minusBtn = document.getElementById("courtMinus");
   if (!plusBtn || !minusBtn) return;
 
-  // Round iMode court count is fixed for the whole session.
-  if (isRoundIModeTemplateSession()) {
-    plusBtn.disabled = true;
-    minusBtn.disabled = true;
-    plusBtn.classList.add("disabled-btn");
-    minusBtn.classList.add("disabled-btn");
-    return;
-  }
+  // v1212: Do not lock +/- just because this is a template/iMode session.
+  // Normal player-count limits below still decide whether + or - is available.
 
   // PLUS disable logic
   if (requiredPlayers + 2 > totalPlayers) {
@@ -349,7 +416,8 @@ function updateCourtButtons() {
 
 
 async function goToRounds() {
-  const numCourtsInput = parseInt(document.getElementById("num-courts").textContent);
+  try { await window.SCSClubSport?.ensureRound(); } catch(error) { alert(error.message); return false; }
+  let numCourtsInput = parseInt(document.getElementById("num-courts").textContent);
   courts = Math.max(1, numCourtsInput || 1);
   updateCourtButtons();
   //const numCourtsInput = parseInt(document.getElementById('num-courts').value);
@@ -366,8 +434,11 @@ async function goToRounds() {
   }  
   // Auto-calculate courts based on player count ÷ 4
   if (!roundEnsureCourtConfig(numCourtsInput, totalPlayers)) {
-    alert('Not enough selected players for this court setup.');
-    return;
+    try {
+      schedulerState.numCourts = numCourtsInput;
+      roundFitAvailableCourts(schedulerState);
+      numCourtsInput = schedulerState.numCourts;
+    } catch (error) { alert(error.message); return; }
   }
   const numCourts = numCourtsInput;
   if (!numCourts) {
@@ -420,6 +491,7 @@ function goBack() {
 
 /* ── Ensure live session exists -- retries silently until success ── */
 async function ensureLiveSession() {
+  if(window.SCSRoundStorage?.isLocal())return;
   try {
     const existingId = (typeof getMySessionId === 'function') ? getMySessionId() : null;
     let club = (typeof getMyClub === 'function') ? getMyClub() : null;
@@ -454,6 +526,13 @@ async function ensureLiveSession() {
         (Date.now() - existingUpdatedAt) <= (3 * 60 * 60 * 1000);
       if (existing && String(existing.club_id || '') === String(club.id) &&
           String(existing.status || '').toLowerCase() === 'live' && existingIsFresh) {
+        // Resuming an existing live session must also resume external score
+        // synchronization. Previously this early return left Round Live stale
+        // while Score a Match and the viewer already showed the final result.
+        if (typeof startSessionHeartbeat === 'function') startSessionHeartbeat();
+        if (typeof dbPullExternalLiveScores === 'function') {
+          await dbPullExternalLiveScores().catch(() => false);
+        }
         return;
       }
       if (typeof setMySessionId === 'function') setMySessionId(null);
@@ -464,6 +543,36 @@ async function ensureLiveSession() {
     }
 
     if (typeof dbStartSession === 'function') {
+      // A fresh local start must not leave an older server session LIVE for
+      // this same organiser. Home/Live is server-authoritative, so use the
+      // same sessions table and finish any older LIVE rows before creating
+      // the replacement session. A validated existingId returned above, so
+      // this block only runs when we are genuinely creating a new session.
+      if (typeof sbGet === 'function' && typeof sbPatch === 'function') {
+        const myPlayer = (typeof getMyPlayer === 'function') ? getMyPlayer() : null;
+        const startedBy = myPlayer && myPlayer.name ? String(myPlayer.name).trim() : '';
+        if (startedBy) {
+          const liveRows = await sbGet('sessions',
+            `club_id=eq.${club.id}&status=eq.live&select=id,started_by`).catch(() => []);
+          const mine = (liveRows || []).filter(row =>
+            String(row && row.started_by || '').trim() === startedBy && row && row.id);
+          for (const row of mine) {
+            await sbPatch('sessions', `id=eq.${row.id}&status=eq.live`, {
+              status: 'completed',
+              updated_at: new Date().toISOString()
+            });
+          }
+          // Do not create another LIVE row unless the server confirms the old
+          // organiser sessions are gone from the authoritative LIVE query.
+          if (mine.length) {
+            const verifyRows = await sbGet('sessions',
+              `club_id=eq.${club.id}&status=eq.live&select=id,started_by`).catch(() => []);
+            const stillMine = (verifyRows || []).some(row =>
+              String(row && row.started_by || '').trim() === startedBy);
+            if (stillMine) throw new Error('Previous live session could not be ended');
+          }
+        }
+      }
       // A direct Round Manager start should also follow the normal Slot Manager
       // create + post flow so player payment tracking is available there.
       let directSlot = null;
@@ -497,6 +606,7 @@ function isRoundIModeTemplateSession() {
 }
 
 async function generateRoundWithLiveRules(state, options = null) {
+  await window.SCSClubSport?.ensureRound();
   // Single source of truth for both normal Online Round and Offline preparation.
   // This is the exact retry/cycle logic previously embedded in nextRound().
   let newRound;
@@ -637,6 +747,7 @@ function initSchedulerState(state, numCourts, courtConfig = null) {
   });
 
   state.restQueue = [...state.activeplayers];
+  state.balancedRandomRestOrderLocked = false;
 }
 
 function initScheduler(numCourts, courtConfig = null) {
@@ -1010,6 +1121,7 @@ function balanceLiveRoundOpponents(games, state, balancedRatingMap) {
 }
 
 async function safeGenerateRound(state, options = null) {
+  if (!(options && options.offlinePreparation)) roundFitAvailableCourts(state);
   const historyRounds = options && Array.isArray(options.historyRounds) ? options.historyRounds : allRounds;
   // Sync the explicit two-mode game-generation selection.
   // Standard and Balanced are independent of the Mark Winner toggle.
@@ -1025,7 +1137,7 @@ async function safeGenerateRound(state, options = null) {
       state.standardGamesMode = getStandardGamesMode();
     }
     if (typeof getUniquePairMode === 'function') {
-      state.uniqueGamesMode = getUniquePairMode();
+      state.uniqueGamesMode = true;
     }
     state.balancedGamesMode = state.gameGenerationMode === 'balanced';
   }
@@ -1056,9 +1168,19 @@ async function safeGenerateRound(state, options = null) {
     : [];
 
   // restQueue: plain array of player names
-  const restQueueSerial = Array.isArray(state.restQueue)
+  let restQueueSerial = Array.isArray(state.restQueue)
     ? [...state.restQueue]
     : [];
+
+  // V920: one rest slot follows the normal FIFO/fairness order, including
+  // fixed-pair members. Its playing partner is free for that round only.
+  const configuredFormats = Array.from({ length: state.numCourts || 0 }, (_, index) =>
+    String((state.courtFormats || [])[index] || 'doubles').toLowerCase()
+  );
+  const requiredSeats = configuredFormats.reduce((sum, format) =>
+    sum + (format === 'singles' ? 2 : 4), 0
+  );
+  const requiredRestCount = Math.max(0, (state.activeplayers || []).length - requiredSeats);
 
   // Balanced mode only: choose the playing pool for every doubles round.
   // For C courts, target 2C players from the upper rating half and 2C from
@@ -1206,6 +1328,7 @@ async function safeGenerateRound(state, options = null) {
     gender:     p.gender     || null,
     rating:     (p.guest || p.unrated) ? null : (p.rating || 1.0),
     clubRating: (p.guest || p.unrated) ? null : (p.clubRating || null),
+    activeRating: (p.guest || p.unrated) ? null : (p.activeRating ?? null),
     guest:      !!p.guest,
     unrated:    !!p.unrated,
   }));
@@ -1270,6 +1393,10 @@ async function safeGenerateRound(state, options = null) {
     uniqueGamesMode:        state.uniqueGamesMode !== false,
     balancedGamesMode:      state.balancedGamesMode || false,
     gameGenerationMode:     state.gameGenerationMode || (state.balancedGamesMode ? 'balanced' : 'standard'),
+    // Random Player Order does not shuffle the roster. In Balanced mode it
+    // only allows free choice inside the still-unrested (0-rest) pool.
+    randomPlayerOrder:      (typeof orgGetInitialPlayerOrder === 'function' ? orgGetInitialPlayerOrder() === 'random' : localStorage.getItem('initialPlayerOrder') === 'random'),
+    balancedRandomRestOrderLocked: state.balancedRandomRestOrderLocked === true,
     // Exact frozen Top(1)/Bottom(0) bands used by the UI. The Worker must use
     // this same classification after rest selection; never re-split `playing`.
     balancedBands:          balancedRatingMap ? Object.fromEntries(
@@ -1290,7 +1417,7 @@ async function safeGenerateRound(state, options = null) {
 
   // Round Mode Offline is an explicit separate mode. Normal Round Mode never
   // falls back to local candidates; it keeps the original Worker-only flow.
-  if (!(options && options.offlinePreparation) && window.SCSOfflineRounds &&
+  if (!(options && options.offlinePreparation) && !(options && options.forceLive) && window.SCSOfflineRounds &&
       typeof window.SCSOfflineRounds.isActive === 'function' && window.SCSOfflineRounds.isActive()) {
     const offlineRound = await window.SCSOfflineRounds.pickRound(state);
     if (offlineRound) return offlineRound;
@@ -1318,6 +1445,165 @@ async function safeGenerateRound(state, options = null) {
     console.error('safeGenerateRound Worker error:', e);
     alert('Round generation failed — please check connection.\n' + e.message);
     throw e;
+  }
+
+  // Older Worker builds can split a fixed pair while selecting rests. Resolve
+  // that structurally for multiple rest slots: fixed pairs are indivisible
+  // two-player units, unpaired players are one-player units, and the earliest
+  // FIFO-compatible combination that exactly fills the rest seats is chosen.
+  // The Worker still owns all court and opponent generation.
+  if (requiredRestCount > 1 && allDoublesCourts && allFreeCourts &&
+      Array.isArray(payload.fixedPairs) && payload.fixedPairs.length) {
+    const responseResting = new Set((resp.resting || []).map(name => String(name).split('#')[0]));
+    const splitPair = payload.fixedPairs.some(pair =>
+      Array.isArray(pair) && pair.length === 2 &&
+      responseResting.has(pair[0]) !== responseResting.has(pair[1])
+    );
+    if (splitPair) {
+      const activeSet = new Set(generationActivePlayers);
+      const fixedMate = new Map();
+      payload.fixedPairs.forEach(pair => {
+        if (Array.isArray(pair) && pair.length === 2 && activeSet.has(pair[0]) && activeSet.has(pair[1])) {
+          fixedMate.set(pair[0], pair[1]);
+          fixedMate.set(pair[1], pair[0]);
+        }
+      });
+      const orderedPlayers = [
+        ...restQueueSerial.filter((name, index, list) => activeSet.has(name) && list.indexOf(name) === index),
+        ...generationActivePlayers.filter(name => !restQueueSerial.includes(name)),
+      ];
+      const seen = new Set();
+      const restUnits = [];
+      orderedPlayers.forEach(name => {
+        if (seen.has(name)) return;
+        const mate = fixedMate.get(name);
+        const unit = mate && !seen.has(mate) ? [name, mate] : [name];
+        unit.forEach(player => seen.add(player));
+        restUnits.push(unit);
+      });
+      const memo = new Map();
+      const canFill = (index, remaining) => {
+        if (remaining === 0) return true;
+        if (remaining < 0 || index >= restUnits.length) return false;
+        const key = index + ':' + remaining;
+        if (memo.has(key)) return memo.get(key);
+        const result = canFill(index + 1, remaining - restUnits[index].length) ||
+          canFill(index + 1, remaining);
+        memo.set(key, result);
+        return result;
+      };
+      const atomicResting = [];
+      let remaining = requiredRestCount;
+      for (let index = 0; index < restUnits.length && remaining > 0; index++) {
+        const unit = restUnits[index];
+        if (unit.length <= remaining && canFill(index + 1, remaining - unit.length)) {
+          atomicResting.push(...unit);
+          remaining -= unit.length;
+        }
+      }
+      if (remaining !== 0) throw new Error('The selected fixed pairs cannot fill the required rest positions without splitting a pair.');
+
+      const atomicRestSet = new Set(atomicResting);
+      const constrainedPlayers = generationActivePlayers.filter(name => !atomicRestSet.has(name));
+      const constrainedPayload = {
+        ...payload,
+        activeplayers: constrainedPlayers,
+        restQueue: restQueueSerial.filter(name => !atomicRestSet.has(name)),
+        fixedPairs: payload.fixedPairs.filter(pair => pair.every(name => constrainedPlayers.includes(name))),
+      };
+      const retry = await fetch(WORKER_URL + '/generate-round', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(constrainedPayload),
+      });
+      if (!retry.ok) throw new Error('Worker could not preserve the fixed pair: ' + await retry.text());
+      const candidate = await retry.json();
+      resp = {
+        ...candidate,
+        resting: atomicResting,
+        playing: constrainedPlayers,
+        updatedRestQueue: payload.restQueue,
+      };
+    }
+  }
+
+  // App-only FIFO enforcement after the FIRST rest cycle. The original Worker
+  // decides every player's first rest exactly as before. From then on the
+  // committed restQueue is authoritative; never accept a Worker reshuffle.
+  // Only constrain free doubles where the complete playing roster is legal.
+  // Other court formats retain their existing eligibility rules until the
+  // corresponding Worker implementation can enforce FIFO there.
+  const fifoRoster = [...(state.activeplayers || [])];
+  const fifoCount = state.restCount instanceof Map ? state.restCount : new Map();
+  const fifoNeeded = fifoRoster.length - (Number(state.numCourts) || 0) * 4;
+  const fifoFreeDoubles = fifoRoster.length > 0 &&
+    Array.from({ length: Number(state.numCourts) || 0 }, (_, i) =>
+      (state.courtFormats || [])[i] || 'doubles').every(type => type === 'doubles') &&
+    Array.from({ length: Number(state.numCourts) || 0 }, (_, i) =>
+      String((state.courtTypes || [])[i] || 'free').toLowerCase()).every(type => type === 'free');
+  const fifoRandomBalancedLocked = state.balancedRandomRestOrderLocked === true &&
+    (state.gameGenerationMode === 'balanced' || state.balancedGamesMode === true) &&
+    payload.randomPlayerOrder === true;
+  const fifoEligible = fifoNeeded > 0 && fifoFreeDoubles &&
+    (fifoRandomBalancedLocked || fifoRoster.every(name => (fifoCount.get(name) || 0) >= 1)) &&
+    Array.isArray(state.restQueue) &&
+    fifoRoster.every(name => state.restQueue.includes(name));
+  if (fifoEligible) {
+    const fifoOrder = state.restQueue.filter(name => fifoRoster.includes(name));
+    const expectedRest = fifoOrder.slice(0, fifoNeeded);
+    const expectedSet = new Set(expectedRest);
+    const actualSet = new Set((resp.resting || []).map(name => String(name).split('#')[0]));
+    if (expectedRest.length === fifoNeeded &&
+        (actualSet.size !== expectedSet.size || expectedRest.some(name => !actualSet.has(name)))) {
+      const playing = fifoRoster.filter(name => !expectedSet.has(name));
+      // A fixed pair must not be split between court and rest. In that case
+      // keep the existing Worker decision until the Worker itself is updated.
+      const fixedPairSplit = (state.fixedPairs || []).some(pair =>
+        Array.isArray(pair) && pair.length === 2 &&
+        fifoRoster.includes(pair[0]) && fifoRoster.includes(pair[1]) &&
+        expectedSet.has(pair[0]) !== expectedSet.has(pair[1]));
+      if (!fixedPairSplit) {
+        try {
+          const constrainedPayload = {
+            ...payload,
+            activeplayers: playing,
+            restQueue: playing,
+            fixedPairs: (payload.fixedPairs || []).filter(pair =>
+              pair.every(name => playing.includes(name))),
+          };
+          const retry = await fetch(WORKER_URL + '/generate-round', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(constrainedPayload),
+          });
+          if (retry.ok) {
+            const candidate = await retry.json();
+            const candidateGames = candidate.games || [];
+            const assigned = candidateGames.flatMap(game => [...(game.pair1 || []), ...(game.pair2 || [])]);
+            if (candidateGames.length === Number(state.numCourts) &&
+                assigned.length === playing.length &&
+                new Set(assigned).size === playing.length &&
+                assigned.every(name => playing.includes(name)) &&
+                !(candidate.resting || []).length) {
+              resp = {
+                ...candidate,
+                resting: expectedRest,
+                playing,
+                // The committed queue is advanced only by updSchedule().
+                updatedRestQueue: fifoOrder,
+              };
+            } else {
+              console.warn('FIFO retry returned an incompatible court allocation; keeping Worker result');
+            }
+          }
+        } catch (error) {
+          console.warn('FIFO retry failed; keeping original Worker result', error);
+        }
+      }
+    }
+    // Regardless of whether the Worker could honor FIFO for this proposal,
+    // it must not overwrite the established browser-side queue.
+    resp.updatedRestQueue = fifoOrder;
   }
 
   // ── Worker returns { games, resting, playing, roundIndex, lastMode } ──
@@ -1394,9 +1680,21 @@ async function safeGenerateRound(state, options = null) {
     ? returnedGames
     : balanceLiveRoundOpponents(returnedGames, state, balancedRatingMap);
 
+  // Court assignment only: keep every generated match/team unchanged, then
+  // rotate those matches across the available physical courts each round.
+  // Round 1: 1,2,3  Round 2: 2,3,1  Round 3: 3,1,2 (generic for N courts).
+  const roundNumberForCourtRotation = Math.max(1, Number(state.roundIndex) || 1);
+  const courtCountForRotation = Math.max(1, Number(state.numCourts) || liveGames.length || 1);
+  const rotatedGames = liveGames
+    .map((game, matchIndex) => ({
+      ...game,
+      court: ((matchIndex + roundNumberForCourtRotation - 1) % courtCountForRotation) + 1,
+    }))
+    .sort((a, b) => a.court - b.court);
+
   const generatedRound = {
     round:   state.roundIndex, // use caller's roundIndex, not worker's
-    games:   liveGames,
+    games:   rotatedGames,
     resting: combinedResting,
     playing: resp.playing || generationActivePlayers,
     // Frozen Balanced Top/Bottom classification for this round.  Both court
@@ -1465,7 +1763,25 @@ schedulerState.restQueue = newQueue;
 // 3️⃣ FULL ADD: now add base names of ALL resting at once
 for (const r of resting) {
   schedulerState.restQueue.push(base(r));
-}    
+}
+
+// Balanced + Random Order may freely choose inside the zero-rest pool only
+// until that first cycle is complete. Once locked, roster changes update the
+// queue but never reopen the free-choice phase.
+const randomBalancedMode =
+  (schedulerState.gameGenerationMode === 'balanced' || schedulerState.balancedGamesMode === true) &&
+  (typeof orgGetInitialPlayerOrder === 'function'
+    ? orgGetInitialPlayerOrder() === 'random'
+    : localStorage.getItem('initialPlayerOrder') === 'random');
+const freeDoublesMode = Array.from({ length: Number(schedulerState.numCourts) || 0 }, (_, index) =>
+  (schedulerState.courtFormats || [])[index] || 'doubles').every(format => format === 'doubles') &&
+  Array.from({ length: Number(schedulerState.numCourts) || 0 }, (_, index) =>
+  String((schedulerState.courtTypes || [])[index] || 'free').toLowerCase()).every(type => type === 'free');
+if (!schedulerState.balancedRandomRestOrderLocked && randomBalancedMode && freeDoublesMode &&
+    (schedulerState.activeplayers || []).length > 0 &&
+    (schedulerState.activeplayers || []).every(name => (restCount.get(name) || 0) >= 1)) {
+  schedulerState.balancedRandomRestOrderLocked = true;
+}
 
   // 2️⃣ Update PlayedCount
   if (!liveUpdateOptions.silent) lastRound.length = 0; // keep Live UI history unchanged during virtual preparation
@@ -1689,99 +2005,286 @@ function rebuildRestQueue(restQueue) {
 
   
 
-async function RefreshRound() {
+function balancedDiceQuality(round, history, state) {
+  const pairKey = pair => [...pair].sort().join('&');
+  const matchKey = game => [pairKey(game.pair1), pairKey(game.pair2)].sort().join(':');
+  const oldPairs = new Set();
+  const oldMatches = new Set();
+  const fixedPairs = new Set((state.fixedPairs || []).map(pairKey));
+  (history || []).forEach(previous => (previous.games || []).forEach(game => {
+    if (game.pair1?.length === 2) oldPairs.add(pairKey(game.pair1));
+    if (game.pair2?.length === 2) oldPairs.add(pairKey(game.pair2));
+    oldMatches.add(matchKey(game));
+  }));
+  const rating = name => {
+    const player = (state.allPlayers || []).find(item => item.name === name);
+    const value = Number(player?.activeRating ?? player?.clubRating ?? player?.rating ?? 1);
+    return Number.isFinite(value) ? value : 1;
+  };
+  const band = name => round.balancedRatingMap && name in round.balancedRatingMap
+    ? Number(round.balancedRatingMap[name]) >= 5 ? 1 : 0
+    : rating(name) >= 3.5 ? 1 : 0;
+  let unbalanced = 0, pairRepeats = 0, matchRepeats = 0, opponentRepeats = 0, ratingGap = 0;
+  for (const game of round.games || []) {
+    const left = game.pair1 || [], right = game.pair2 || [];
+    if (!fixedPairs.has(pairKey(left)) && !fixedPairs.has(pairKey(right)) &&
+        left.reduce((sum, name) => sum + band(name), 0) !==
+        right.reduce((sum, name) => sum + band(name), 0)) unbalanced++;
+    if (left.length === 2 && !fixedPairs.has(pairKey(left)) && oldPairs.has(pairKey(left))) pairRepeats++;
+    if (right.length === 2 && !fixedPairs.has(pairKey(right)) && oldPairs.has(pairKey(right))) pairRepeats++;
+    if (oldMatches.has(matchKey(game))) matchRepeats++;
+    for (const first of left) for (const second of right) {
+      const opponents = state.opponentMap instanceof Map
+        ? state.opponentMap.get(first)
+        : state.opponentMap?.[first];
+      opponentRepeats += opponents instanceof Map
+        ? (opponents.get(second) || 0)
+        : (opponents?.[second] || 0);
+    }
+    ratingGap += Math.abs(left.reduce((sum, name) => sum + rating(name), 0) -
+      right.reduce((sum, name) => sum + rating(name), 0));
+  }
+  return [unbalanced, pairRepeats, ratingGap, matchRepeats, opponentRepeats];
+}
+
+function compareBalancedDiceQuality(left, right) {
+  for (let index = 0; index < left.length; index++) {
+    if (left[index] !== right[index]) return left[index] - right[index];
+  }
+  return 0;
+}
+
+// Validate an entire proposed round before it can replace a live round.
+// Network errors, incomplete Worker responses and stale rosters must leave the
+// last valid round intact rather than displaying a three-player doubles game.
+function scsValidateProposedRound(round, roster, expectedCourts, formats, requireAllPlayers = true) {
+  if (!round || !Array.isArray(round.games) || round.games.length !== expectedCourts) {
+    throw new Error('Round update incomplete: court count mismatch');
+  }
+  const active = new Set(roster.map(name => String(name).replace(/#\d+$/, '')));
+  const seen = new Set();
+  round.games.forEach((game, index) => {
+    const format = (formats || [])[index] || 'doubles';
+    const singles = format === 'singles';
+    const a = Array.isArray(game.pair1) ? game.pair1 : [];
+    const b = Array.isArray(game.pair2) ? game.pair2 : [];
+    if (a.length !== (singles ? 1 : 2) || b.length !== (singles ? 1 : 2)) {
+      throw new Error('Round update incomplete: invalid team size on court ' + (index + 1));
+    }
+    [...a, ...b].forEach(raw => {
+      const name = String(raw || '').replace(/#\d+$/, '');
+      if (!active.has(name) || seen.has(name)) {
+        throw new Error('Round update incomplete: inactive or repeated player on court ' + (index + 1));
+      }
+      seen.add(name);
+    });
+  });
+  const resting = Array.isArray(round.resting) ? round.resting : [];
+  const restingSeen = new Set();
+  resting.forEach(raw => {
+    const name = String(raw || '').replace(/#\d+$/, '');
+    if (!active.has(name) || seen.has(name) || restingSeen.has(name)) {
+      throw new Error('Round update incomplete: invalid resting player');
+    }
+    restingSeen.add(name);
+  });
+  if (requireAllPlayers && seen.size + restingSeen.size !== active.size) {
+    throw new Error('Round update incomplete: missing players');
+  }
+  return true;
+}
+
+// V860: make failed initial generation visible and retryable without starting play.
+function showRoundGenerationError(error){
+ console.error('Round generation failed:',error);
+ const host=document.getElementById('game-results');
+ if(host){
+  let message=document.getElementById('scsRoundGenerationError');
+  if(!message){message=document.createElement('div');message.id='scsRoundGenerationError';message.setAttribute('role','alert');host.prepend(message)}
+  message.textContent='Could not generate the round. '+(error&&error.message?error.message:'Please try again.')+' Use the dice button to retry.';
+ }
+ const hasRound=allRounds.some(round=>round&&Array.isArray(round.games)&&round.games.length);
+ const play=document.getElementById('nextBtn');if(play&&!hasRound)play.disabled=true;
+ if(typeof _syncShuffleBtn==='function')_syncShuffleBtn();
+}
+async function RefreshRound(options = null) {
+  try {
   if (window.SCSOfflineRounds && typeof window.SCSOfflineRounds.isTemplateEditorActive === 'function' && window.SCSOfflineRounds.isTemplateEditorActive()) {
     if (typeof window.SCSOfflineRounds.templateEditorShuffleRound === 'function') {
       window.SCSOfflineRounds.templateEditorShuffleRound();
     }
     return;
   }
+  if (typeof currentState !== 'undefined' && currentState === 'active') return false;
     // Save current position - shuffle must NOT change round number or advance index
     const savedRoundIndex = schedulerState.roundIndex;
     const savedCurrentIndex = currentRoundIndex;
+    roundFitAvailableCourts(schedulerState);
 
-    // Generate a new arrangement for the CURRENT round only
-    // Route by mode: competitive re-runs the rating-aware scheduler,
-    // random uses the pure random shuffle
+    // IMPORTANT: the round dice reshuffles ONLY the players who are currently
+    // on court. Manual Rest <-> Play changes are authoritative for this round.
+    // Rest selection belongs to Next Round generation, not to a current-round
+    // reroll. Build the playing pool directly from the visible court data so a
+    // stale data.playing array can never reintroduce a resting player.
+    const currentRound = allRounds[currentRoundIndex];
+    if (!currentRound || !Array.isArray(currentRound.games) || !currentRound.games.length) {
+      // Retry an empty first proposal in either mode, with the same Worker
+      // and full roster/court types. Standard must not silently do nothing.
+      if (!(schedulerState.activeplayers || []).length)throw new Error('Select players before generating a round.');
+
+      const recoveredIndex = Math.max(0, Number.isInteger(currentRoundIndex) ? currentRoundIndex : 0);
+      const recoveredRound = await safeGenerateRound(Object.assign({}, schedulerState, {
+        activeplayers: [...schedulerState.activeplayers],
+        restQueue: [...(schedulerState.restQueue || [])],
+      }), {
+        forceLive: true,
+        historyRounds: allRounds.slice(0, recoveredIndex).filter(round =>
+          round && Array.isArray(round.games) && round.games.length
+        ),
+      });
+      scsValidateProposedRound(recoveredRound, schedulerState.activeplayers, courts, schedulerState.courtFormats);
+      recoveredRound.round = Number(schedulerState.roundIndex) > 0
+        ? Number(schedulerState.roundIndex)
+        : recoveredIndex + 1;
+      currentRoundIndex = recoveredIndex;
+      allRounds[recoveredIndex] = recoveredRound;
+      showRound(recoveredIndex);
+      const play=document.getElementById('nextBtn');if(play)play.disabled=false;
+      if (typeof saveSnapshot === 'function') saveSnapshot();
+      if (!isRoundIModeSession() && typeof saveRoundsToDb === 'function') saveRoundsToDb();
+      return;
+    }
+
+    const currentPlaying = [];
+    const seenPlaying = new Set();
+    for (const game of currentRound.games) {
+      for (const name of [...(game.pair1 || []), ...(game.pair2 || [])]) {
+        if (!name || name === t('emptyGame')) continue;
+        const base = String(name).replace(/#\d+$/, '');
+        if (!seenPlaying.has(base)) {
+          seenPlaying.add(base);
+          currentPlaying.push(base);
+        }
+      }
+    }
+
+    const preservedResting = Array.isArray(currentRound.resting)
+      ? [...currentRound.resting]
+      : [];
+
+    // Detect an Active/Inactive roster edit made while the session is running.
+    // v1157 made the visible current-round Play/Rest choice authoritative for
+    // dice rerolls. That is still correct for manual Rest <-> Play swaps, but an
+    // Active/Inactive edit changes the roster itself and must take precedence.
+    const currentRoster = new Set([
+      ...currentPlaying,
+      ...preservedResting.map(name => String(name).replace(/#\d+$/, ''))
+    ]);
+    const activeRoster = [...(schedulerState.activeplayers || [])]
+      .map(name => String(name).replace(/#\d+$/, ''));
+    const activeRosterSet = new Set(activeRoster);
+    const rosterChanged = currentRoster.size !== activeRosterSet.size ||
+      [...currentRoster].some(name => !activeRosterSet.has(name));
+
+    // Court-count and fixed-pair edits change the structure of the current round.
+    // In those cases the dice must rebuild from the FULL active roster, exactly
+    // like a fresh current-round proposal. A plain dice press with no setup edits
+    // still preserves the organiser's current Play/Rest choice.
+    const setupChanged = !!window._roundStructureDirty;
+    // A user-pressed round dice must ALWAYS reshuffle only the players who are
+    // already on court. Resting players are never candidates for Dice, in either
+    // Standard or Balanced mode. Full-roster reconciliation is reserved for an
+    // explicit setup-change regeneration (court/player/fixed-pair structure),
+    // whose caller opts in with { reconcileSetup: true }.
+    const reconcileSetup = !!(options && options.reconcileSetup);
+    const fullRegeneration = rosterChanged || (reconcileSetup && setupChanged);
+
+    const rerollPlayers = fullRegeneration ? activeRoster : currentPlaying;
+    const rerollPlayerSet = new Set(rerollPlayers);
+
+    // Normal dice: restrict generation to the organiser's current playing pool,
+    // preserving the manual resting choice. After Active/Inactive changes: use
+    // the full active roster and normal restQueue once, so activated/deactivated
+    // players are immediately respected without undoing the v1157 manual-swap fix.
+    const rerollState = Object.assign({}, schedulerState, {
+      activeplayers: [...rerollPlayers],
+      restQueue: fullRegeneration
+        ? [...(schedulerState.restQueue || [])]
+        : [...rerollPlayers],
+      fixedPairs: Array.isArray(schedulerState.fixedPairs)
+        ? schedulerState.fixedPairs.filter(pair => Array.isArray(pair) && pair.length >= 2 && rerollPlayerSet.has(pair[0]) && rerollPlayerSet.has(pair[1]))
+        : [],
+      roundIndex: savedRoundIndex,
+    });
+
+    // Generate a new arrangement for the CURRENT round only.
+    // Dice must strictly use the organiser-selected generation mode:
+    // Standard -> Standard generator, Balanced -> Balanced generator.
+    // Do not temporarily mark current pairs/games as used just to force a
+    // visibly different result; repeats are valid when the selected mode
+    // produces them. safeGenerateRound() reads the current mode and routes
+    // through the existing generator without committing any round history.
+    const isBalancedDice = !fullRegeneration &&
+      (rerollState.gameGenerationMode === 'balanced' || rerollState.balancedGamesMode === true);
     let newRound;
-    if ((typeof getPlayMode === 'function' && getPlayMode() === 'competitive') ||
-        (typeof getGameGenerationMode === 'function' && getGameGenerationMode() === 'balanced')) {
-      // In competitive mode the scheduler is deterministic, so we temporarily
-      // mark the current round's pairs as 'used'. This forces the algorithm
-      // to find a genuinely different balanced arrangement.
-      // We restore pairPlayedSet immediately after so state is unchanged.
-      const currentRound = allRounds[currentRoundIndex];
-      const tempKeys = [];
-      if (currentRound && currentRound.games) {
-        for (const game of currentRound.games) {
-          for (const pair of [game.pair1, game.pair2]) {
-            const key = [...pair].sort().join('&');
-            if (!schedulerState.pairPlayedSet.has(key)) {
-              schedulerState.pairPlayedSet.add(key);
-              tempKeys.push(key);
-            }
+    if (isBalancedDice) {
+      let best = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const order = [...rerollPlayers];
+        if (attempt) {
+          for (let index = order.length - 1; index > 0; index--) {
+            const other = Math.floor(Math.random() * (index + 1));
+            [order[index], order[other]] = [order[other], order[index]];
           }
         }
+        const candidateState = { ...rerollState, activeplayers: order, restQueue: [...order] };
+        const candidate = await safeGenerateRound(candidateState, setupChanged ? { forceLive: true } : null);
+        const quality = balancedDiceQuality(candidate, allRounds.slice(0, currentRoundIndex + 1), schedulerState);
+        if (!best || compareBalancedDiceQuality(quality, best.quality) < 0) best = { round: candidate, quality };
+        if (quality.every(value => value === 0)) break;
       }
-      newRound = await safeGenerateRound(schedulerState);
-      // Restore: remove the temporarily added keys
-      for (const key of tempKeys) {
-        schedulerState.pairPlayedSet.delete(key);
-      }
+      newRound = best.round;
     } else {
-      // If any courts have typed assignments, use worker (typedRound)
-      // Otherwise use fast client-side RandomRound
-      const hasTyped = (schedulerState.courtTypes || []).some(t => t && t !== 'free') ||
-                       (schedulerState.courtFormats || []).some(f => f === 'singles');
-      if (hasTyped) {
-        // Temporarily mark current pairs as used to force fresh pairs
-        const currentRound = allRounds[currentRoundIndex];
-        const tempKeys = [];
-        if (currentRound && currentRound.games) {
-          for (const game of currentRound.games) {
-            for (const pair of [game.pair1, game.pair2]) {
-              const key = [...pair].sort().join('&');
-              if (!schedulerState.pairPlayedSet.has(key)) {
-                schedulerState.pairPlayedSet.add(key);
-                tempKeys.push(key);
-              }
-            }
-          }
-        }
-        newRound = await safeGenerateRound(schedulerState);
-        // Restore pairPlayedSet
-        for (const key of tempKeys) {
-          schedulerState.pairPlayedSet.delete(key);
-        }
-      } else {
-        newRound = RandomRound(schedulerState);
-      }
+      newRound = await safeGenerateRound(rerollState, fullRegeneration
+        ? { forceLive: true, historyRounds: allRounds.slice(0, currentRoundIndex) }
+        : setupChanged ? { forceLive: true } : null);
     }
 
-    // Keep the round number exactly the same as before
+    // Never replace the current round with a partial or stale Worker result.
+    // Validate after generation, before changing the visible round or snapshot.
+    if (fullRegeneration) {
+      scsValidateProposedRound(newRound, activeRoster, courts, schedulerState.courtFormats);
+    } else {
+      scsValidateProposedRound(newRound, rerollPlayers, courts, schedulerState.courtFormats, false);
+    }
+
+    // Keep the round number exactly the same as before. If the active roster
+    // did not change, preserve the organiser's manual Play/Rest choice exactly.
+    // If Active/Inactive changed, keep the generator's newly reconciled
+    // playing/resting split so the current round reflects the new roster.
     newRound.round = savedRoundIndex;
-
-    // If worker returned fewer courts than expected, fill missing with RandomRound
-    const expectedCourts = schedulerState.numCourts || 1;
-    if (newRound.games && newRound.games.length < expectedCourts) {
-      console.warn('Partial round — falling back to RandomRound for missing courts');
-      const fallback = RandomRound(schedulerState);
-      if (fallback && fallback.games) {
-        while (newRound.games.length < expectedCourts && fallback.games.length > 0) {
-          newRound.games.push(fallback.games.shift());
-        }
-      }
+    if (!fullRegeneration) {
+      newRound.playing = [...currentPlaying];
+      newRound.resting = preservedResting;
     }
+
+    // Do not patch a partial result with RandomRound here. That would mix
+    // algorithms and violate the selected Standard/Balanced mode.
 
     // Restore everything - no advancement
     schedulerState.roundIndex = savedRoundIndex;
     currentRoundIndex = savedCurrentIndex;
+
+    // Regeneration succeeded: the current round now reflects any roster,
+    // fixed-pair or court-count changes, so clear the one-shot dirty marker.
+    if (fullRegeneration) window._roundStructureDirty = false;
 
     // Replace current round in-place
     allRounds[currentRoundIndex] = newRound;
     showRound(currentRoundIndex);
     if (typeof saveSnapshot     === 'function') saveSnapshot();
     if (!isRoundIModeSession() && typeof saveRoundsToDb === 'function') saveRoundsToDb();
+  } catch(error){showRoundGenerationError(error);return false;}
 }
 
 function ratingToColor(r) {
@@ -2309,10 +2812,13 @@ function _rerollCourtGetPairs(gameIndex, availablePool) {
     const ratingOf = name => {
       const player = (schedulerState.allPlayers || []).find(item => item && item.name === name);
       const value = player && !player.guest && !player.unrated
-        ? Number(player.clubRating ?? player.rating ?? 1.0)
+        ? Number(player.activeRating ?? player.clubRating ?? player.rating ?? 1.0)
         : 1.0;
       return Number.isFinite(value) ? value : 1.0;
     };
+    const bandOf = name => data.balancedRatingMap && name in data.balancedRatingMap
+      ? Number(data.balancedRatingMap[name]) >= 5 ? 1 : 0
+      : ratingOf(name) >= 3.5 ? 1 : 0;
     const pairKeyLocal = pair => [...pair].sort().join('&');
     const matchKeyLocal = (a, b) => [pairKeyLocal(a), pairKeyLocal(b)].sort().join(':');
     const currentMatchKey = matchKeyLocal(game.pair1 || [], game.pair2 || []);
@@ -2341,7 +2847,15 @@ function _rerollCourtGetPairs(gameIndex, availablePool) {
         ? Number(schedulerState.pairPlayedSet?.has(pairKeyLocal(a))) + Number(schedulerState.pairPlayedSet?.has(pairKeyLocal(b)))
         : 0;
       const playLoad = [...a, ...b].reduce((sum, name) => sum + (pc instanceof Map ? (pc.get(name) || 0) : 0), 0);
-      return Math.abs(first - second) * 1000000 + opponentRepeats * 1000 + partnerRepeats * 100 + playLoad;
+      return {
+        bandGap: Math.abs(a.reduce((sum, name) => sum + bandOf(name), 0) -
+          b.reduce((sum, name) => sum + bandOf(name), 0)),
+        partnerRepeats,
+        matchRepeat: Number(schedulerState.gamesMap?.has(matchKeyLocal(a, b)) || false),
+        ratingGap: Math.abs(first - second),
+        opponentRepeats,
+        playLoad
+      };
     }
 
     const alternatives = [];
@@ -2386,10 +2900,22 @@ function _rerollCourtGetPairs(gameIndex, availablePool) {
 
     const changed = alternatives.filter(candidate => candidate.key !== currentMatchKey);
     const eligible = changed.length ? changed : alternatives;
-    eligible.sort((a, b) => a.score - b.score || a.key.localeCompare(b.key));
     if (eligible.length) {
-      pair1 = [...eligible[0].pair1];
-      pair2 = [...eligible[0].pair2];
+      // First keep the best Top/Bottom balance. Only when no unused partner
+      // arrangement remains at that balance may the dice repeat a pair.
+      const minBandGap = Math.min(...eligible.map(candidate => candidate.score.bandGap));
+      let choices = eligible.filter(candidate => candidate.score.bandGap === minBandGap);
+      const minPairRepeats = Math.min(...choices.map(candidate => candidate.score.partnerRepeats));
+      choices = choices.filter(candidate => candidate.score.partnerRepeats === minPairRepeats);
+      const minMatchRepeat = Math.min(...choices.map(candidate => candidate.score.matchRepeat));
+      choices = choices.filter(candidate => candidate.score.matchRepeat === minMatchRepeat);
+      const bestGap = Math.min(...choices.map(candidate => candidate.score.ratingGap));
+      // A small rating difference is still balanced; let the dice produce
+      // different valid arrangements instead of always taking the first one.
+      choices = choices.filter(candidate => candidate.score.ratingGap <= bestGap + 0.5);
+      const picked = choices[Math.floor(Math.random() * choices.length)];
+      pair1 = [...picked.pair1];
+      pair2 = [...picked.pair2];
     }
   }
 
@@ -2451,6 +2977,14 @@ async function rerollCourt(gameIndex) {
   } catch (_) {}
   const data = allRounds[currentRoundIndex];
   if (!data || !data.games) return;
+
+  // Balanced pairings depend on the complete set of courts. Replacing players
+  // on one court and filling donor courts positionally can destroy their team
+  // balance. Re-run the Balanced worker for the same playing pool and resters.
+  if (schedulerState.gameGenerationMode === 'balanced' || schedulerState.balancedGamesMode === true) {
+    await RefreshRound();
+    return;
+  }
 
   // Round dice may reshuffle only players already selected to play this round.
   // Resting players keep their rest and are never promoted by a dice click.

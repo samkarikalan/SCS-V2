@@ -138,17 +138,9 @@ function authCloseToModeSelection() {
   var home = document.getElementById('homePageOverlay');
   if (home) home.style.display = 'none';
   document.querySelectorAll('.page').forEach(function(page) { page.style.display = 'none'; });
-
   var modeOverlay = document.getElementById('modeSelectOverlay');
-  if (modeOverlay) modeOverlay.style.display = 'flex';
-  if (typeof syncExperienceModeUI === 'function') syncExperienceModeUI();
-  if (typeof _refreshWelcomeSubtitle === 'function') _refreshWelcomeSubtitle();
-  if (typeof mlSyncLangDisplay === 'function') mlSyncLangDisplay();
-  if (typeof window.scsPrefetchWelcomeHubData === 'function') {
-    window.scsPrefetchWelcomeHubData(true).catch(function(error) {
-      console.warn('Welcome hub refresh skipped:', error);
-    });
-  }
+  if (modeOverlay) { modeOverlay.classList.remove('scs-launch-first-paint'); modeOverlay.style.display = 'none'; }
+  authShowScreen('welcome');
 }
 
 /* ── Show error ── */
@@ -274,7 +266,7 @@ async function authStartLineLogin(button) {
     }
     return;
   }
-  window.location.assign(WORKER_URL + '/auth/line/start');
+  window.location.assign(WORKER_URL + '/auth/line/start' + (window.SCSSportContext?.appModule && SCSSportContext.appModule!=='shared' ? '?app_module=' + encodeURIComponent(SCSSportContext.appModule) : ''));
 }
 
 function authShowLineDeviceScreen(handoff) {
@@ -539,7 +531,7 @@ function authShowLineReturnScreen(status) {
     + '<span aria-hidden="true" style="width:48px;height:40px;border:2px solid var(--muted,#aaa);border-radius:8px;display:inline-flex;align-items:center;justify-content:center;position:relative;flex:0 0 auto;color:var(--muted,#aaa);font-size:1.35rem;line-height:1;">×<i style="position:absolute;left:-2px;right:-2px;top:7px;border-top:2px solid var(--muted,#aaa);"></i></span>'
     + '<span>' + (t('lineCloseBrowserStep') || 'Close this browser') + '</span></div>'
     + '<div style="display:flex;align-items:center;gap:14px;padding:13px 14px;border-radius:14px;background:var(--bg,#0f0f13);color:var(--text,#fff);font-size:.88rem;font-weight:700;">'
-    + '<img src="icon-512.png?v=312" alt="SCS" width="52" height="52" style="width:52px;height:52px;border-radius:13px;display:block;object-fit:cover;flex:0 0 auto;box-shadow:0 5px 14px rgba(0,0,0,.28);">'
+    + '<img src="icon-512.png?v=V8" alt="SCS" width="52" height="52" style="width:52px;height:52px;border-radius:13px;display:block;object-fit:cover;flex:0 0 auto;box-shadow:0 5px 14px rgba(0,0,0,.28);">'
     + '<span>' + (t('lineOpenPwaStep') || 'Open SCS from your Home Screen') + '</span></div>'
     + '</div>'
     + '<div style="font-size:.78rem;line-height:1.45;color:var(--muted,#aaa);margin-top:15px;">' + (t('linePwaCompletesAutomatically') || 'SCS will complete login automatically when you return.') + '</div>'
@@ -795,7 +787,7 @@ async function authStartGoogleLogin(button) {
     return;
   }
 
-  window.location.assign(WORKER_URL + '/auth/google/start');
+  window.location.assign(WORKER_URL + '/auth/google/start' + (window.SCSSportContext?.appModule && SCSSportContext.appModule!=='shared' ? '?app_module=' + encodeURIComponent(SCSSportContext.appModule) : ''));
 }
 
 function authShowGoogleDeviceScreen(handoff) {
@@ -806,8 +798,8 @@ function authShowGoogleDeviceScreen(handoff) {
   screen.id = 'scs-google-device-screen';
   screen.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:var(--bg,#0f0f13);display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 24px) 24px calc(env(safe-area-inset-bottom) + 24px);box-sizing:border-box;';
   screen.innerHTML = '<button class="auth-social-close-btn" type="button" aria-label="Close Google login" onclick="authCloseSocialDeviceScreen()">✕</button><div style="max-width:360px;width:100%;text-align:center;">'
-    + '<div style="width:76px;height:76px;border-radius:22px;background:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 28px;box-shadow:0 12px 28px rgba(20,30,55,.24);"><img src="google-g.svg?v=354" alt="Google" width="46" height="46"></div>'
-    + '<a id="scsGoogleDeviceOpen" href="' + deviceUrl + '" target="scs-google-login" rel="opener" style="display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;padding:15px 18px;border-radius:14px;background:#fff;border:1px solid #d4d7df;color:#202124;font-size:1rem;font-weight:850;box-shadow:0 10px 28px rgba(20,30,55,.18);"><img src="google-g.svg?v=354" alt="" width="22" height="22">' + (t('continueWithGoogle') || 'Continue with Google') + '</a>'
+    + '<div style="width:76px;height:76px;border-radius:22px;background:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 28px;box-shadow:0 12px 28px rgba(20,30,55,.24);"><img src="google-g.svg?v=V8" alt="Google" width="46" height="46"></div>'
+    + '<a id="scsGoogleDeviceOpen" href="' + deviceUrl + '" target="scs-google-login" rel="opener" style="display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;padding:15px 18px;border-radius:14px;background:#fff;border:1px solid #d4d7df;color:#202124;font-size:1rem;font-weight:850;box-shadow:0 10px 28px rgba(20,30,55,.18);"><img src="google-g.svg?v=V8" alt="" width="22" height="22">' + (t('continueWithGoogle') || 'Continue with Google') + '</a>'
     + '</div>';
   document.body.appendChild(screen);
   document.getElementById('scsGoogleDeviceOpen').onclick = function() { authResumeGoogleHandoff(true); };
@@ -847,7 +839,7 @@ function authShowGoogleNicknameScreen(ticket) {
   screen.innerHTML = '<div style="width:min(100%,430px);min-height:calc(100dvh - 48px);margin:0 auto;display:flex;flex-direction:column;justify-content:center;">'
     + '<div class="auth-welcome-brand" style="margin:0 0 30px;"><h1>' + (t('welcomeTitle') || 'Welcome to SCS') + '</h1><p>' + (t('welcomeSubtitle') || 'Your all-in-one platform for players, organisers and club managers.') + '</p></div>'
     + '<div style="width:100%;box-sizing:border-box;padding:28px 22px;border-radius:22px;background:var(--surface,#1b1c25);border:1px solid var(--border,#343645);box-shadow:0 18px 50px rgba(0,0,0,.28);">'
-    + '<div style="width:56px;height:56px;border-radius:16px;background:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 15px;"><img src="google-g.svg?v=354" alt="Google" width="36" height="36"></div>'
+    + '<div style="width:56px;height:56px;border-radius:16px;background:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 15px;"><img src="google-g.svg?v=V8" alt="Google" width="36" height="36"></div>'
     + '<div style="font-size:1.18rem;font-weight:850;color:var(--text,#fff);text-align:center;margin-bottom:7px;">' + (t('completePlayerProfile') || 'Complete your player profile') + '</div>'
     + '<div style="font-size:.84rem;color:var(--muted,#aaa);text-align:center;line-height:1.5;margin-bottom:20px;">' + (t('socialProfileHint') || 'Choose the name and gender shown in SCS.') + '</div>'
     + '<label for="scsGoogleNicknameInput" style="display:block;margin:0 2px 7px;color:var(--muted,#aaa);font-size:.75rem;font-weight:800;text-transform:uppercase;">' + (t('displayName') || 'Display Name') + '</label>'
@@ -920,10 +912,10 @@ function authShowGoogleReturnScreen(status) {
   screen.id = 'scs-google-return-screen';
   screen.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:var(--bg,#0f0f13);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;text-align:center;';
   screen.innerHTML = '<div style="max-width:360px;width:100%;padding:30px 24px;border-radius:22px;background:var(--surface,#1b1c25);border:1px solid var(--border,#343645);box-shadow:0 18px 50px rgba(0,0,0,.28);">'
-    + '<div style="width:58px;height:58px;border-radius:16px;background:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;"><img src="google-g.svg?v=354" alt="Google" width="38" height="38"></div>'
+    + '<div style="width:58px;height:58px;border-radius:16px;background:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;"><img src="google-g.svg?v=V8" alt="Google" width="38" height="38"></div>'
     + '<div style="font-size:1.12rem;font-weight:800;color:var(--text,#fff);margin-bottom:10px;">' + (cancelled ? (t('googleLoginCancelled') || 'Google login was cancelled.') : (t('googleHandoffComplete') || 'Google login complete')) + '</div>'
     + '<div style="font-size:.9rem;line-height:1.55;color:var(--muted,#aaa);">' + (t('googleReturnToApp') || 'Tap ✕ to return to SCS.') + '</div>'
-    + '<div style="display:flex;align-items:center;justify-content:center;gap:13px;margin-top:22px;padding:14px;border-radius:14px;background:var(--bg,#0f0f13);color:var(--text,#fff);font-size:.88rem;font-weight:700;"><img src="icon-512.png?v=312" alt="SCS" width="48" height="48" style="border-radius:12px;">' + (t('lineOpenPwaStep') || 'Open SCS from your Home Screen') + '</div>'
+    + '<div style="display:flex;align-items:center;justify-content:center;gap:13px;margin-top:22px;padding:14px;border-radius:14px;background:var(--bg,#0f0f13);color:var(--text,#fff);font-size:.88rem;font-weight:700;"><img src="icon-512.png?v=V8" alt="SCS" width="48" height="48" style="border-radius:12px;">' + (t('lineOpenPwaStep') || 'Open SCS from your Home Screen') + '</div>'
     + '</div>';
   document.body.appendChild(screen);
 }
@@ -1050,8 +1042,8 @@ function authShowConflictModal(user, deviceInfo) {
   modal.innerHTML = '<div style="background:var(--card-bg,#1e1e2e);border-radius:18px;padding:28px 24px;max-width:320px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,0.5);text-align:center;">'
     + '<div style="font-size:2rem;margin-bottom:12px;">📱</div>'
     + '<div style="font-size:1rem;font-weight:700;color:var(--text,#fff);margin-bottom:8px;">Already Signed In</div>'
-    + '<div style="font-size:0.82rem;color:var(--muted,#aaa);line-height:1.5;margin-bottom:22px;">Your account is active on <strong style="color:var(--text,#fff);">' + (deviceInfo || 'another device') + '</strong>. Only one device can be signed in at a time.</div>'
-    + '<button id="scsConflictForce" style="width:100%;padding:13px;background:linear-gradient(135deg,#e63757,#c0392b);color:#fff;border:none;border-radius:12px;font-size:0.9rem;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px;">🔐 Log out other device &amp; sign in</button>'
+    + '<div style="font-size:0.82rem;color:var(--muted,#aaa);line-height:1.5;margin-bottom:22px;">Your account is active on <strong style="color:var(--text,#fff);">' + (deviceInfo || 'another device') + '</strong>. Only one installation can be signed in to this app at a time. Your other SCS apps stay signed in.</div>'
+    + '<button id="scsConflictForce" style="width:100%;padding:13px;background:linear-gradient(135deg,#e63757,#c0392b);color:#fff;border:none;border-radius:12px;font-size:0.9rem;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px;">🔐 Replace this app’s other login &amp; sign in</button>'
     + '<button id="scsConflictCancel" style="width:100%;padding:11px;background:none;border:1px solid var(--border,#333);color:var(--muted,#aaa);border-radius:12px;font-size:0.88rem;cursor:pointer;font-family:inherit;">Cancel</button>'
     + '</div>';
 
@@ -1059,7 +1051,7 @@ function authShowConflictModal(user, deviceInfo) {
 
   document.getElementById('scsConflictForce').onclick = async function() {
     this.disabled = true;
-    this.textContent = 'Signing in...';
+    this.textContent = (typeof t === 'function' ? t('scsSigningIn') : "Signing in...");
     try {
       var r = await authForceLogin(_conflictPendingUser);
       if (r && r.user) {
@@ -1070,7 +1062,7 @@ function authShowConflictModal(user, deviceInfo) {
       } else {
         // Force login failed — show error in modal
         this.disabled = false;
-        this.textContent = '🔐 Log out other device & sign in';
+        this.textContent = '🔐 Replace this app’s other login & sign in';
         var errEl = modal.querySelector('.scs-conflict-err');
         if (!errEl) {
           errEl = document.createElement('div');
@@ -1082,7 +1074,7 @@ function authShowConflictModal(user, deviceInfo) {
       }
     } catch(e) {
       this.disabled = false;
-      this.textContent = '🔐 Log out other device & sign in';
+      this.textContent = '🔐 Replace this app’s other login & sign in';
     }
   };
 
@@ -1113,15 +1105,26 @@ async function authDoSignup() {
   if (password !== confirm)         { authShowError('signupError', t('passwordsNotMatch')); return; }
   if (!recoveryWord)                { authShowError('signupError', t('recoveryWordRequired') || 'Please enter a recovery keyword.'); return; }
 
-  // Send OTP first
+  // Create the account immediately. Server-side subscription records grant
+  // one provisional 24-hour window while the separate approval app reviews it.
   authSetLoading('#authSignup .auth-btn-primary', true);
-  var otpResult = await authSendOtp(email);
+  var result = await authSignUp(email, password, displayName, gender, recoveryWord);
   authSetLoading('#authSignup .auth-btn-primary', false);
+  if (result.error) { authShowError('signupError', result.error); return; }
 
-  if (otpResult.error) { authShowError('signupError', '❌ ' + otpResult.error); return; }
+  var loginResult = await authLogin(email, password);
+  if (loginResult.error) { authShowError('signupError', loginResult.error); return; }
+  var loggedInUser = loginResult.user;
+  if (loginResult.conflict) {
+    var forced = await authForceLogin(loginResult.user);
+    loggedInUser = forced && forced.user;
+  }
+  if (!loggedInUser) { authShowError('signupError', 'Account created. Please log in.'); return; }
 
-  _pendingSignup = { email, displayName, gender, password, recoveryWord };
-  authShowOtpScreen(email, 'signup');
+  await authAfterLogin(loggedInUser);
+  if (typeof createPurchaseRequest === 'function') {
+    await createPurchaseRequest('pro');
+  }
 }
 
 async function authCompleteSignup(otp) {
@@ -1158,6 +1161,7 @@ async function authCompleteSignup(otp) {
 
 /* ── After successful login -- single entry point for all post-login setup ── */
 async function authAfterLogin(user) {
+  window.SCSSingleLogin?.remember(user);
   // ── 1. Start the single session heartbeat (auth.js) ──────
   // This polls active_sessions every 2 mins and kicks out this device
   // if another device has taken over the session token.
@@ -1181,6 +1185,15 @@ async function authAfterLogin(user) {
       if (typeof startPlanWatch === 'function') startPlanWatch();
       if (typeof subShowTrialBanner === 'function') subShowTrialBanner();
     }
+  }
+
+  if(window.SCSSportContext?.appModule==='tournaments'&&window.SCSRoleWorkspaces){
+    if(typeof setMyPlayer==='function'&&user.nickname)setMyPlayer({name:user.nickname,gender:user.gender||'Male'});
+    authHideOverlay();await SCSRoleWorkspaces.routeAfterLogin();return;
+  }
+  if(window.SCSSportContext?.appModule==='scoreboard'&&window.SCSScoreboardApp){
+    if(typeof setMyPlayer==='function'&&user.nickname)setMyPlayer({name:user.nickname,gender:user.gender||'Male'});
+    authHideOverlay();await SCSScoreboardApp.showHome();return;
   }
 
   // ── 3. Player / UI setup ─────────────────────────────────
@@ -1210,60 +1223,12 @@ async function authAfterLogin(user) {
     if (typeof authClearPendingInvite === 'function') authClearPendingInvite();
   }
 
-  // Auto-find all clubs via memberships linked to this user_account
-  try {
-    var linkedMemberships = await sbGet('memberships',
-      'user_account_id=eq.' + user.id + '&select=club_id,nickname');
-
-    if (linkedMemberships && linkedMemberships.length) {
-      // Fetch club names separately
-      var clubIds = linkedMemberships.map(function(m) { return m.club_id; });
-      var clubs = [];
-      try {
-        clubs = await sbGet('clubs', 'id=in.(' + clubIds.join(',') + ')&select=id,name');
-      } catch(e) {}
-      var clubMap = {};
-      clubs.forEach(function(c) { clubMap[c.id] = c.name; });
-
-      // Enrich memberships with club names
-      linkedMemberships = linkedMemberships.map(function(m) {
-        return { club_id: m.club_id, nickname: m.nickname, club_name: clubMap[m.club_id] || '' };
-      });
-
-      // Set nickname from first membership (all should share same nickname)
-      var firstMem = linkedMemberships[0];
-      if (typeof setMyPlayer === 'function') setMyPlayer({ name: firstMem.nickname, gender: user.gender || 'Male' });
-      // Set active club to first membership as default (used by organiser/vault modes)
-      if (typeof setMyClub === 'function') setMyClub(firstMem.club_id, firstMem.club_name);
-      authHideOverlay();
-      if (typeof selectMode === 'function') (function() {
-  var saved = sessionStorage.getItem('appMode') || localStorage.getItem('kbrr_app_mode');
-  if (saved) {
-    authShowModeLauncher();
-  } else {
-    // First login — show mode select screen
-    var overlay = document.getElementById('modeSelectOverlay');
-    if (overlay) { overlay.style.display = 'flex'; if (typeof mlSyncLangDisplay === 'function') mlSyncLangDisplay(); }
-  }
-})();
-      return;
-    }
-  } catch(e) { /* offline -- fall through to cached club */ }
-
+  // No default club assignment. The V2 login response contains a count only.
   // Check cached club
   var club = (typeof getMyClub === 'function') ? getMyClub() : { id: null };
   if (club && club.id) {
     authHideOverlay();
-    if (typeof selectMode === 'function') (function() {
-  var saved = sessionStorage.getItem('appMode') || localStorage.getItem('kbrr_app_mode');
-  if (saved) {
-    authShowModeLauncher();
-  } else {
-    // First login — show mode select screen
-    var overlay = document.getElementById('modeSelectOverlay');
-    if (overlay) { overlay.style.display = 'flex'; if (typeof mlSyncLangDisplay === 'function') mlSyncLangDisplay(); }
-  }
-})();
+    if (typeof authShowModeLauncher === 'function') authShowModeLauncher();
     return;
   }
 
@@ -1303,35 +1268,29 @@ async function authShowModeLauncher() {
     return;
   }
 
-  // My Hub-only mode skips the launcher and opens the existing My Hub page.
-  if (typeof getVisibleWorkspaces === 'function') {
-    var visibleWorkspaces = getVisibleWorkspaces();
-    if (visibleWorkspaces.length === 1 && visibleWorkspaces[0] === 'viewer') {
-      if (typeof switchMode === 'function') switchMode('viewer');
-      return;
-    }
+  // V561: after account authentication, select only a server-authorised
+  // Member or Club Manager workspace. Legacy internal modes remain behind
+  // this two-role interface for compatibility with live rounds and slots.
+  if (typeof scsRouteAfterLoginByRole === 'function') {
+    var roleHandled = await scsRouteAfterLoginByRole();
+    if (roleHandled) return;
   }
 
-  var overlay = document.getElementById('modeSelectOverlay');
-
-  // First-login fix: the app can reach Welcome immediately after authentication,
-  // while the anonymous startup prefetch still contains no organiser clubs.
-  // Refresh the authenticated hub data BEFORE revealing Welcome so Round Manager
-  // never paints an empty club selector that only fills in after a later refresh.
+  // My Hub is now the application Home. Keep the former mode launcher only
+  // as dormant compatibility markup and open My Hub directly after login.
   if (typeof window.scsPrefetchWelcomeHubData === 'function') {
     try {
       await window.scsPrefetchWelcomeHubData(true);
     } catch (error) {
-      console.warn('Welcome hub refresh skipped:', error);
+      console.warn('Home hub refresh skipped:', error);
     }
   }
-
-  if (overlay) overlay.style.display = 'flex';
-  if (typeof mlSyncLangDisplay === 'function') mlSyncLangDisplay();
-  if (typeof renderLauncherStartSessionCard === 'function') {
-    renderLauncherStartSessionCard();
-    setTimeout(renderLauncherStartSessionCard, 800);
+  var overlay = document.getElementById('modeSelectOverlay');
+  if (overlay) {
+    overlay.classList.remove('scs-launch-first-paint');
+    overlay.style.display = 'none';
   }
+  if (typeof switchMode === 'function') switchMode('viewer');
 }
 
 function authShowClubPicker(memberships, user) {
@@ -1372,16 +1331,7 @@ async function authPickClub(clubId, clubName, nickname) {
   if (typeof setMyClub   === 'function') setMyClub(clubId, clubName);
   if (typeof setMyPlayer === 'function') setMyPlayer({ name: nickname, gender: 'Male' });
   authHideOverlay();
-  if (typeof selectMode === 'function') (function() {
-  var saved = sessionStorage.getItem('appMode') || localStorage.getItem('kbrr_app_mode');
-  if (saved) {
-    selectMode(saved);
-  } else {
-    // First login — show mode select screen
-    var overlay = document.getElementById('modeSelectOverlay');
-    if (overlay) { overlay.style.display = 'flex'; if (typeof mlSyncLangDisplay === 'function') mlSyncLangDisplay(); }
-  }
-})();
+  if (typeof selectMode === 'function') selectMode('viewer');
 }
 
 /* ── Do Forgot Password -- recovery keyword ── */
@@ -1429,32 +1379,14 @@ async function authDoJoinClub() {
   // Success -- go to app
   authHideOverlay();
   if (typeof updateProfileBtn === 'function') updateProfileBtn();
-  (function() {
-  var saved = sessionStorage.getItem('appMode') || localStorage.getItem('kbrr_app_mode');
-  if (saved) {
-    selectMode(saved);
-  } else {
-    // First login — show mode select screen
-    var overlay = document.getElementById('modeSelectOverlay');
-    if (overlay) { overlay.style.display = 'flex'; if (typeof mlSyncLangDisplay === 'function') mlSyncLangDisplay(); }
-  }
-})();
+  selectMode('viewer');
 }
 
 /* ── Skip join club ── */
 function authSkipJoin() {
   if (typeof authClearPendingInvite === 'function') authClearPendingInvite();
   authHideOverlay();
-  (function() {
-  var saved = sessionStorage.getItem('appMode') || localStorage.getItem('kbrr_app_mode');
-  if (saved) {
-    selectMode(saved);
-  } else {
-    // First login — show mode select screen
-    var overlay = document.getElementById('modeSelectOverlay');
-    if (overlay) { overlay.style.display = 'flex'; if (typeof mlSyncLangDisplay === 'function') mlSyncLangDisplay(); }
-  }
-})();
+  selectMode('viewer');
 }
 
 /* ── Logout ── */
@@ -1534,16 +1466,7 @@ async function authDoRequestJoin(clubId, clubName) {
   if (result.alreadyMember) {
     // Already member -- go straight to app
     authHideOverlay();
-    (function() {
-  var saved = sessionStorage.getItem('appMode') || localStorage.getItem('kbrr_app_mode');
-  if (saved) {
-    selectMode(saved);
-  } else {
-    // First login — show mode select screen
-    var overlay = document.getElementById('modeSelectOverlay');
-    if (overlay) { overlay.style.display = 'flex'; if (typeof mlSyncLangDisplay === 'function') mlSyncLangDisplay(); }
-  }
-})();
+    selectMode('viewer');
     return;
   }
 
@@ -1778,13 +1701,19 @@ async function vaultLoadRequests() {
   }
 
   listEl.innerHTML = result.requests.map(function(req) {
+    var gender = req.gender || '—';
+    var rating = Number(req.requestedRating || 1);
     return '<div class="vault-request-card">' +
       '<div class="vault-request-info">' +
         '<div class="vault-request-name">' + req.nickname + '</div>' +
+        '<div class="vault-request-meta">' +
+          '<span><b>Gender</b> ' + gender + '</span>' +
+          '<span><b>Rating</b> ' + rating + '</span>' +
+        '</div>' +
         '<div class="vault-request-id">' + req.email + '</div>' +
       '</div>' +
       '<div class="vault-request-actions">' +
-        '<button class="vault-request-accept" onclick="vaultAcceptRequest(\'' + req.requestId + '\',\'' + req.userAccountId + '\',\'' + req.nickname.replace(/'/g, "\\'") + '\',' + Number(req.requestedRating || 1) + ',this)">✓ Accept</button>' +
+        '<button class="vault-request-accept" onclick="vaultAcceptRequest(\'' + req.requestId + '\',\'' + req.userAccountId + '\',\'' + req.nickname.replace(/'/g, "\\'") + '\',' + rating + ',this,\'' + gender + '\')">✓ Accept</button>' +
         '<button class="vault-request-reject" onclick="vaultRejectRequest(\'' + req.requestId + '\',this)">✗ Reject</button>' +
       '</div>' +
     '</div>';
@@ -1792,7 +1721,7 @@ async function vaultLoadRequests() {
 }
 
 /* ── Accept request ── */
-async function vaultAcceptRequest(requestId, userAccountId, nickname, requestedRating, btn) {
+async function vaultAcceptRequest(requestId, userAccountId, nickname, requestedRating, btn, gender) {
   var club = (typeof getMyClub === 'function') ? getMyClub() : { id: null };
   if (!club || !club.id) return;
 
@@ -1801,7 +1730,7 @@ async function vaultAcceptRequest(requestId, userAccountId, nickname, requestedR
   var originalText = acceptBtn ? acceptBtn.textContent : '';
   if (acceptBtn) { acceptBtn.disabled = true; acceptBtn.textContent = '⏳ Accepting...'; }
 
-  var result = await authAcceptRequest(requestId, club.id, userAccountId, nickname, null, requestedRating);
+  var result = await authAcceptRequest(requestId, club.id, userAccountId, nickname, gender || null, requestedRating);
 
   if (result.error) {
     if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = originalText; }

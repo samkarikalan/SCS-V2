@@ -207,7 +207,7 @@ function addFixedCard(p1, p2, key) {
       </div>
     </div>
     <div class="fixed-card-actions">
-      <button class="pec-btn delete fc-delete-btn" onclick="fcDeletePair('${key}')">🗑</button>
+      <button class="pec-btn delete fc-delete-btn" onclick="fcDeletePair('${key}')" aria-label="Remove fixed pair">−</button>
     </div>
     <div id="fcDropdown_${key}_1" class="fp-dropdown fc-dropdown" style="display:none"></div>
     <div id="fcDropdown_${key}_2" class="fp-dropdown fc-dropdown" style="display:none"></div>
@@ -288,6 +288,7 @@ function fcSelectPlayer(key, n, newName) {
   );
   if (pairIdx !== -1) {
     schedulerState.fixedPairs[pairIdx] = n === 1 ? [newName, otherName] : [otherName, newName];
+    window._roundStructureDirty = true;
   }
 
   // Update card UI
@@ -317,12 +318,14 @@ function modifyFixedPair(p1 = null, p2 = null) {
   );
   if (index !== -1) {
     schedulerState.fixedPairs.splice(index, 1);
+    window._roundStructureDirty = true;
     removeFixedCard(pairKey);
     fpResetPickers();
     if (typeof requestRoundOneSetupRegeneration === 'function') requestRoundOneSetupRegeneration();
     return;
   }
   schedulerState.fixedPairs.push([p1, p2]);
+  window._roundStructureDirty = true;
   addFixedCard(p1, p2, pairKey);
   fpResetPickers();
   fpToggleCreatePanel(false);
@@ -335,11 +338,13 @@ function removeFixedCard(key) {
 }
 
 function removeFixedPairsForPlayer(playerName) {
+  const beforeCount = schedulerState.fixedPairs.length;
   schedulerState.fixedPairs = schedulerState.fixedPairs.filter(pair => {
     const keep = !pair.includes(playerName);
     if (!keep) removeFixedCard(pair.slice().sort().join("&"));
     return keep;
   });
+  if (schedulerState.fixedPairs.length !== beforeCount) window._roundStructureDirty = true;
   updateFixedPairSelectors();
   if (typeof requestRoundOneSetupRegeneration === 'function') requestRoundOneSetupRegeneration();
 }
@@ -399,7 +404,7 @@ function deletePlayer(i) {
   // Release is_playing in DB — same as playerPlayingRelease() in settings.js
   try {
     const _rc = (typeof getMyClub === 'function') ? getMyClub() : { id: null };
-    if (_rc && _rc.id) {
+    if (_rc && _rc.id && !window.SCSRoundStorage?.isQuick()) {
       sbPatch('memberships', `club_id=eq.${_rc.id}&nickname=ilike.${deletedPlayer}`, { is_playing: false });
     }
   } catch(e) { console.warn('Could not release is_playing for ' + deletedPlayer, e); }
@@ -414,10 +419,15 @@ function toggleActive(index, checkbox) {
   checkbox.checked ? card.classList.remove("inactive") : card.classList.add("inactive");
   schedulerState.activeplayers.splice(0, schedulerState.activeplayers.length,
     ...schedulerState.allPlayers.filter(p => p.active).map(p => p.name).reverse());
-  // Sync restQueue — only during an active session
+  // Sync restQueue — only during an active session. The current round itself is
+  // intentionally not rewritten here; RefreshRound() detects a roster mismatch
+  // and regenerates from the active roster on the next round-dice press. This
+  // preserves manual Rest <-> Play choices when the active roster has NOT changed.
   if (typeof rebuildRestQueue === 'function' && Array.isArray(allRounds) && allRounds.length > 0) {
     schedulerState.restQueue = rebuildRestQueue(schedulerState.restQueue);
   }
+  // Active/inactive is a real player-state edit and must survive page close/reload.
+  saveAllPlayersState();
   updateFixedPairSelectors();
 }
 
@@ -440,6 +450,9 @@ function toggleGender(index, iconEl) {
   updateFixedPairSelectors();
   refreshFixedCards();
   saveAllPlayersState();
+  if (window.scsRoundPlayerSource && typeof window.scsRoundPlayerSource.onPlayerGenderChanged === 'function') {
+    window.scsRoundPlayerSource.onPlayerGenderChanged(player);
+  }
 }
 
 /* =========================
@@ -733,6 +746,82 @@ function addPlayersFromText() {
 /* =========================
    PLAYER LIST RENDERING
 ========================= */
+/* =========================
+   INLINE PLAYER RATING EDITOR
+   Rating changes use the existing single rating write gateway and are also
+   persisted to the selected club membership when available.
+========================= */
+let _playerRatingEditIndex = null;
+
+function closePlayerRatingEditor() {
+  const overlay = document.getElementById('playerRatingEditOverlay');
+  if (overlay) overlay.remove();
+  _playerRatingEditIndex = null;
+}
+
+function openPlayerRatingEditor(index) {
+  const player = schedulerState.allPlayers[index];
+  if (!player || player.guest || player.unrated || (typeof isGuestPlayerName === 'function' && isGuestPlayerName(player.name))) return;
+
+  closePlayerRatingEditor();
+  _playerRatingEditIndex = index;
+  const current = typeof getActiveRating === 'function' ? getActiveRating(player.name) : getRating(player.name);
+  const overlay = document.createElement('div');
+  overlay.id = 'playerRatingEditOverlay';
+  overlay.className = 'player-rating-edit-overlay';
+  overlay.onclick = function(e) { if (e.target === overlay) closePlayerRatingEditor(); };
+
+  const choices = [1, 2, 3, 4, 5].map(function(value) {
+    const active = Number(current) === value ? ' is-active' : '';
+    return `<button type="button" class="player-rating-choice${active}" onclick="savePlayerRatingFromPlayersPage(${value})">${value.toFixed(1)}</button>`;
+  }).join('');
+
+  overlay.innerHTML = `
+    <div class="player-rating-edit-sheet" role="dialog" aria-modal="true" aria-label="Edit player rating">
+      <div class="player-rating-edit-title">${player.name}</div>
+      <div class="player-rating-edit-subtitle">Rating</div>
+      <div class="player-rating-edit-choices">${choices}</div>
+      <button type="button" class="player-rating-edit-cancel" onclick="closePlayerRatingEditor()">Cancel</button>
+    </div>`;
+  document.body.appendChild(overlay);
+}
+
+async function savePlayerRatingFromPlayersPage(value) {
+  const index = _playerRatingEditIndex;
+  const player = schedulerState.allPlayers[index];
+  if (!player) { closePlayerRatingEditor(); return; }
+
+  const rating = Math.min(5, Math.max(1, Number(value)));
+  if (!Number.isFinite(rating)) return;
+
+  // Update the same in-memory/local rating source used everywhere else first,
+  // so the pill and Balanced mode see the change immediately.
+  if (typeof setRating === 'function') setRating(player.name, rating);
+  else if (typeof setActiveRating === 'function') setActiveRating(player.name, rating);
+  player.activeRating = rating;
+  saveAllPlayersState();
+  if (typeof syncRatings === 'function') syncRatings();
+  if (typeof requestRoundOneSetupRegeneration === 'function') requestRoundOneSetupRegeneration();
+  closePlayerRatingEditor();
+
+  if (player.quickPlayer || window.SCSRoundStorage?.isQuick()) return;
+
+  // Persist the club-specific rating without changing any other player field.
+  try {
+    const club = (typeof getMyClub === 'function') ? getMyClub() : null;
+    if (club && club.id && typeof sbGet === 'function' && typeof sbPatch === 'function') {
+      const rows = await sbGet('memberships', `club_id=eq.${club.id}&nickname=ilike.${encodeURIComponent(player.name)}&select=id,player_id`).catch(function(){ return []; });
+      if (rows && rows.length) {
+        await sbPatch('memberships', `id=eq.${rows[0].id}`, { club_rating: rating });
+        try { localStorage.removeItem('kbrr_cache_players'); } catch (_) {}
+        try { localStorage.removeItem('kbrr_cache_ts'); } catch (_) {}
+      }
+    }
+  } catch (e) {
+    console.warn('Could not sync player rating yet:', e);
+  }
+}
+
 function createPlayerCard(player, index) {
   let cardClass = `player-edit-card player-row ${player.gender.toLowerCase()}`;
   if (!player.active) cardClass += " inactive";
@@ -751,16 +840,17 @@ function createPlayerCard(player, index) {
   const genderImg = player.gender === "Female" ? "female.png" : "male.png";
   const isGuest = !!(player.guest || player.unrated) || (typeof isGuestPlayerName === 'function' && isGuestPlayerName(player.name));
   const rating = isGuest ? null : (typeof getActiveRating === 'function' ? getActiveRating(player.name) : getRating(player.name));
+  const ratingTier = Number.isFinite(rating) && rating >= 3.5 ? ' rating-high' : ' rating-low';
   const ratingHtml = isGuest
     ? '<span class="rating-badge">guest</span>'
-    : `<span class="rating-badge" data-player="${player.name}">${Number.isFinite(rating) ? rating.toFixed(1) : '1.0'}</span>`;
+    : `<button type="button" class="rating-badge rating-edit-btn${ratingTier}" data-player="${player.name}" onclick="event.stopPropagation(); openPlayerRatingEditor(${index})" aria-label="Edit ${player.name} rating">${Number.isFinite(rating) ? rating.toFixed(1) : '1.0'}</button>`;
   card.innerHTML = `
     <div class="pec-col pec-active">
       <input type="checkbox" ${player.active ? "checked" : ""} onchange="toggleActive(${index}, this)">
     </div>
     <div class="pec-col pec-sl">${index + 1}</div>
     <div class="pec-col pec-gender">
-      <img src="${genderImg}" class="gender-icon pec-gender-img" style="cursor:default">
+      <img src="${genderImg}" class="gender-icon pec-gender-img" style="cursor:pointer" role="button" tabindex="0" aria-label="Change ${player.name} gender" onclick="event.stopPropagation(); toggleGender(${index}, this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleGender(${index},this)}">
     </div>
     <div class="pec-col pec-name">${player.name}</div>
     <div class="pec-col pec-rating">

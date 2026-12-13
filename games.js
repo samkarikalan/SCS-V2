@@ -14,16 +14,15 @@ function formatRoundDuration(durationMs) {
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   const pad = value => String(value).padStart(2, '0');
-  return hours > 0
-    ? hours + ':' + pad(minutes) + ':' + pad(seconds)
-    : pad(minutes) + ':' + pad(seconds);
+  return pad(Math.floor(totalSeconds / 60)) + ':' + pad(seconds);
 }
 
 function updateRoundTimerDisplay() {
   const display = document.getElementById('roundElapsedTime');
   const round = Array.isArray(allRounds) ? allRounds[currentRoundIndex] : null;
   if (!display) return;
-  let elapsedMs = Number(round && round.durationMs) || 0;
+  // The live header belongs to the playing round; completed durations stay in history.
+  let elapsedMs = currentState === 'active' ? Number(round && round.durationMs) || 0 : 0;
   if (currentState === 'active' && round && round.startedAt) {
     elapsedMs = Math.max(0, Date.now() - Number(round.startedAt));
   }
@@ -118,6 +117,7 @@ const TAP_THRESHOLD = 8; // px — uniform across all tap handlers
 const SwapState = (() => {
   let _player = null;
   let _team   = null;
+  let _playerTimer = null;
 
   function _haptic(style) {
     try {
@@ -130,8 +130,24 @@ const SwapState = (() => {
   }
 
   function _clearHighlights() {
-    document.querySelectorAll('.selected, .selected-team')
-      .forEach(el => el.classList.remove('selected', 'selected-team'));
+    document.querySelectorAll('.selected, .selected-team, .scs-swap-target')
+      .forEach(el => {
+        el.classList.remove('selected', 'selected-team', 'scs-swap-target');
+        el.removeAttribute('aria-pressed');
+      });
+  }
+
+  function _clearPlayerTimer() {
+    if (_playerTimer) { clearTimeout(_playerTimer); _playerTimer = null; }
+  }
+
+  function _armPlayerTimeout() {
+    _clearPlayerTimer();
+    _playerTimer = setTimeout(() => {
+      _player = null;
+      _clearPlayerTimer();
+      _clearHighlights();
+    }, 15000);
   }
 
   return {
@@ -140,6 +156,7 @@ const SwapState = (() => {
 
     selectPlayer(info, el) {
       if (_team) { _clearHighlights(); _team = null; }
+      _clearPlayerTimer();
       const isSame = _player &&
         _player.playerName === info.playerName &&
         _player.from === info.from &&
@@ -150,13 +167,14 @@ const SwapState = (() => {
       }
       _clearHighlights();
       _player = info;
-      el && el.classList.add('selected');
+      if (el) { el.classList.add('selected'); el.setAttribute('aria-pressed', 'true'); }
+      _armPlayerTimeout();
       _haptic('light');
       return 'select';
     },
 
     selectTeam(info, el) {
-      if (_player) { _clearHighlights(); _player = null; }
+      if (_player) { _clearPlayerTimer(); _clearHighlights(); _player = null; }
       const isSame = _team &&
         _team.teamSide === info.teamSide &&
         _team.gameIndex === info.gameIndex;
@@ -171,6 +189,7 @@ const SwapState = (() => {
     },
 
     commitPlayer() {
+      _clearPlayerTimer();
       _player = null;
       _clearHighlights();
       _haptic('medium');
@@ -184,9 +203,45 @@ const SwapState = (() => {
     // True if we're inside the post-player-swap touch guard window
     get touchGuarded() { return Date.now() < (SwapState._touchGuardUntil || 0); },
 
-    clear() { _player = null; _team = null; _clearHighlights(); }
+    clear() { _player = null; _team = null; _clearPlayerTimer(); _clearHighlights(); }
   };
 })();
+
+// Swap feedback is applied to the rebuilt DOM, so both destinations remain visible.
+const _swapFeedbackTimers = new WeakMap();
+function _showSwapFeedback(kind, values) {
+  const root = document.getElementById('roundsPage');
+  if (!root) return;
+  const elements = kind === 'team'
+    ? values.map(v => root.querySelector(`.team[data-game-index="${v.gameIndex}"][data-team-side="${v.teamSide}"]`))
+    : Array.from(root.querySelectorAll('.Lplayer-btn,.Rplayer-btn,.rest-btn')).filter(el =>
+        values.some(name => String(name || '').replace(/#\d+$/, '') ===
+          (el.querySelector('.player-name')?.textContent || el.dataset.player || el.textContent).trim().replace(/#\d+$/, '')));
+  elements.filter(Boolean).forEach(el => {
+    clearTimeout(_swapFeedbackTimers.get(el));
+    el.classList.remove('scs-swap-complete');
+    void el.offsetWidth;
+    el.classList.add('scs-swap-complete');
+    _swapFeedbackTimers.set(el, setTimeout(() => {
+      el.classList.remove('scs-swap-complete');
+      _swapFeedbackTimers.delete(el);
+    }, 2400));
+  });
+}
+// Show the actual target under a finger or pointer while a source is selected.
+function _previewSwapTarget(event) {
+  document.querySelectorAll('.scs-swap-target').forEach(el => el.classList.remove('scs-swap-target'));
+  if (currentState === 'active' || SwapState.touchGuarded) return;
+  const el = event.target.closest(SwapState.player ? '.Lplayer-btn,.Rplayer-btn,.rest-btn' : '.team');
+  if (!el || !el.closest('#roundsPage') || el.classList.contains('selected') || el.classList.contains('selected-team')) return;
+  if (SwapState.player || SwapState.team) el.classList.add('scs-swap-target');
+}
+document.addEventListener('pointerover', _previewSwapTarget, {passive:true});
+document.addEventListener('pointerdown', _previewSwapTarget, {passive:true});
+document.addEventListener('touchstart', _previewSwapTarget, {passive:true});
+['pointercancel','touchcancel'].forEach(type => document.addEventListener(type, () => {
+  document.querySelectorAll('.scs-swap-target').forEach(el => el.classList.remove('scs-swap-target'));
+}, {passive:true}));
 
 const repetitionHistory = {
   pairSet: new Set(),
@@ -258,6 +313,31 @@ function isGameRepeated(game) {
 
 
 
+function showNormalRoundCompletionTransition(completedNumber, nextNumber) {
+  return new Promise(resolve => {
+    let overlay = document.getElementById('normalRoundCompletionTransition');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'normalRoundCompletionTransition';
+      overlay.className = 'full-schedule-transition';
+      overlay.innerHTML = '<div class="full-schedule-transition-card"><div class="full-schedule-transition-check">✓</div><div id="normalRoundTransitionTitle" class="full-schedule-transition-title"></div><div id="normalRoundTransitionSub" class="full-schedule-transition-sub"></div></div>';
+      document.body.appendChild(overlay);
+    }
+    const title = document.getElementById('normalRoundTransitionTitle');
+    const sub = document.getElementById('normalRoundTransitionSub');
+    if (title) title.textContent = 'Round ' + completedNumber + ' Completed';
+    if (sub) sub.textContent = 'Starting Round ' + nextNumber + '…';
+    overlay.classList.remove('show');
+    void overlay.offsetWidth;
+    overlay.classList.add('show');
+    setTimeout(() => {
+      overlay.classList.remove('show');
+      setTimeout(resolve, 180);
+    }, 1050);
+  });
+}
+
+
 async function toggleRound() {
   // Rounds Template editor uses the exact existing Round page and swap logic,
   // but never starts/commits a live round or runs the generator.
@@ -271,11 +351,16 @@ async function toggleRound() {
   const icon   = btn.querySelector(".icon");
 
   if (currentState === "idle") {
+    try { await window.SCSClubSport?.ensureRound(); } catch(error) { alert(error.message); return; }
+    if(window.SCSRoundStorage&&!SCSRoundStorage.begin())return;
     // ── ENTER ACTIVE MODE (Start / begin round) ──
     // Lock removed — always unlocked
 
     currentState = "active";
+    window.__scsRecoveryEnded=false;
     startRoundTimer();
+    if(typeof showRound==='function')showRound(currentRoundIndex);
+    if(typeof saveSnapshot==='function')saveSnapshot();
     // Register the database session at the moment play actually starts. Round
     // generation can happen earlier while manager club restoration is still
     // settling, which previously left the UI LIVE without a server record.
@@ -289,11 +374,11 @@ async function toggleRound() {
     // regeneration to reopen while this round is later advanced to Round 2.
     if (typeof closeRoundOneProposal === 'function') closeRoundOneProposal();
 
-    // Disable everything except nextBtn, endBtn, win-cup and team divs (for winner marking by touch)
+    // Keep live actions enabled, including the Mark Winner shortcut.
     document.querySelectorAll(
       "button, .player-btn, .mode-card, .lock-icon, .swap-icon, .menu-btn"
     ).forEach(el => {
-      const keep = el.id === "nextBtn" || el.id === "endBtn" || el.id === "stopRoundBtn" || el.classList.contains("win-cup");
+      const keep = el.id === "nextBtn" || el.id === "endBtn" || el.id === "stopRoundBtn" || el.id === "roundPlayStop" || el.id === "roundWinnerCup" || el.classList.contains("win-cup") || !!el.closest(".round-score-dashboard") || (el.classList.contains("rtb-settings") && el.getAttribute("aria-label") === "Settings") || el.classList.contains("bottom-sheet-x");
       if (!keep) {
         el.style.pointerEvents = "none";
         el.classList.add("disabled");
@@ -323,6 +408,7 @@ async function toggleRound() {
     // ── RETURN TO IDLE MODE (advance round) ──
 
     // Require all winners marked -- competitive mode only
+    await syncVisibleWinnerSelections();
     const currentRoundGames = allRounds[currentRoundIndex] ? allRounds[currentRoundIndex].games : [];
     const winnersCount = currentRoundGames.filter(g => g.winner).length;
     const requireWinners = (typeof getPlayMode === 'function') && getPlayMode() === 'competitive';
@@ -360,7 +446,14 @@ async function toggleRound() {
     updatePointsAfterRound(schedulerState);
 
     stopRoundTimer(false);
+
+    // Build 1196: normal live Round uses the same explicit completion cue as
+    // Full Round Schedule. The click on Mark Completed is the round boundary;
+    // only after that cue do we generate/render the next round.
+    await showNormalRoundCompletionTransition(currentRoundIndex + 1, currentRoundIndex + 2);
+
     currentState = "idle";
+    updateRoundTimerDisplay();
     let roundAdvanceError = null;
     try {
       await nextRound();
@@ -368,6 +461,7 @@ async function toggleRound() {
       roundAdvanceError = error;
       console.error('Unable to advance round:', error);
     }
+    updateRoundTimerDisplay();
     document.getElementById("roundsPage").classList.remove("active-mode");
 
     // Re-enable everything even when generation fails, so the UI never becomes
@@ -416,14 +510,39 @@ async function toggleRound() {
     btn.classList.add("start-state");
     btn.classList.remove("end", "round-active");
     textEl.removeAttribute("data-i18n");
-    textEl.textContent = isFirst ? (t("startGame") || "Start") : (t("playRound") || "Play Round");
+    textEl.textContent = t("playRound") || "Play Round";
     icon.textContent = isFirst ? " ▶" : " ▶";
   } else if (currentState === "active") {
     btn.classList.remove("start-state", "end");
     btn.classList.add("round-active");
     textEl.removeAttribute("data-i18n");
-    textEl.textContent = t("nextRound") || "Next Round";
-    icon.textContent = " ▶▶";
+    textEl.textContent = (typeof t === 'function' ? t('scsMarkCompleted') : "Mark Completed");
+    icon.textContent = " ✓";
+  }
+}
+
+// A live court can be repainted while its original click handler remains on
+// screen. Recover a clearly selected cup if the game object was replaced.
+async function syncVisibleWinnerSelections() {
+  if (currentState !== 'active') return;
+  const round = allRounds[currentRoundIndex];
+  const cards = document.querySelectorAll('#game-results .courtcard');
+  if (!round || !round.games || cards.length !== round.games.length) return;
+  let changed = false;
+  round.games.forEach((game, index) => {
+    if (game.winner === 'L' || game.winner === 'R') return;
+    const active = [...cards[index].querySelectorAll('.win-cup.active')]
+      .filter(cup => cup.style.visibility !== 'hidden');
+    if (active.length !== 1) return;
+    const side = active[0].closest('.team')?.dataset.teamSide;
+    if (side !== 'L' && side !== 'R') return;
+    game.winner = side;
+    game.winners = [...(side === 'L' ? game.pair1 : game.pair2)];
+    changed = true;
+  });
+  if (changed) {
+    if (typeof saveSnapshot === 'function') saveSnapshot();
+    if (typeof saveRoundsToDb === 'function') await saveRoundsToDb();
   }
 }
 
@@ -1378,6 +1497,12 @@ function clearPreviousRound() {
 
 // Track last rendered round to avoid unnecessary full rebuilds
 var _lastRenderedRoundIndex = -1;
+var _lastRenderedRoundResultSignature = '';
+var _roundScoreDrafts = new WeakMap();
+
+function roundResultSignature(round) {
+  return JSON.stringify((round.games || []).map(game => [game.winner || null, game.score_status || null, game.score || null]));
+}
 
 function showRound(index) {
   // If MBM page is active, refresh MBM instead of rounds page
@@ -1390,11 +1515,16 @@ function showRound(index) {
 
   const data = allRounds[index];
   if (!data) return;
+  // A heartbeat/result refresh must never replace the field being edited.
+  if(index===currentRoundIndex&&currentState==='active'&&document.activeElement?.matches('#roundsPage .round-score-inline'))return;
 
   // ── If same round already rendered, only refresh players + resting ──
   // Court headers (Doubles/MD/Free buttons) are NOT rebuilt — they stay as-is
   const resultsDiv = document.getElementById('game-results');
-  const sameRound  = _lastRenderedRoundIndex === index && resultsDiv && resultsDiv.querySelector('.courtcard');
+  const resultSignature = roundResultSignature(data)+'|'+currentState+'|'+getPlayMode();
+  const sameRound  = _lastRenderedRoundIndex === index &&
+    _lastRenderedRoundResultSignature === resultSignature &&
+    resultsDiv && resultsDiv.querySelector('.courtcard');
 
   // Court count changed (court added/removed) → full rebuild
   const renderedCourtCount = resultsDiv.querySelectorAll('.courtcard').length;
@@ -1451,15 +1581,13 @@ function showRound(index) {
         const prev = allRounds[i];
         if (!prev?.games) continue;
         prev.games.forEach(g => {
-          const k1 = getPairKey(g.pair1?.[0], g.pair1?.[1]);
-          const k2 = getPairKey(g.pair2?.[0], g.pair2?.[1]);
-          if (k1 && k2) previousGameSet.add([k1, k2].sort().join('|'));
+          const players = [...(g.pair1 || []), ...(g.pair2 || [])];
+          if (players.length === 4) previousGameSet.add(players.slice().sort().join('|'));
         });
       }
-      const gk1 = getPairKey(game.pair1?.[0], game.pair1?.[1]);
-      const gk2 = getPairKey(game.pair2?.[0], game.pair2?.[1]);
+      const gamePlayers = [...(game.pair1 || []), ...(game.pair2 || [])];
       courtDiv.classList.toggle('repeated-game',
-        !!(gk1 && gk2 && previousGameSet.has([gk1, gk2].sort().join('|'))));
+        gamePlayers.length === 4 && previousGameSet.has(gamePlayers.slice().sort().join('|')));
     });
 
     // Refresh resting panel
@@ -1471,7 +1599,7 @@ function showRound(index) {
         if (restDiv) restingPanel.appendChild(restDiv);
       }
       const historyGroup = renderPlayerHistoryGroup(data, index);
-      if (historyGroup) restingPanel.appendChild(historyGroup);
+      if (historyGroup) { const dashboardHost = document.getElementById("scsRoundDashboardHost"); if (dashboardHost) { const obsoleteHeader = historyGroup.querySelector(":scope > .player-history-group-title"); if (obsoleteHeader) obsoleteHeader.remove(); dashboardHost.replaceChildren(historyGroup); } else restingPanel.appendChild(historyGroup); }
     }
     updateCourtPills();
     updateRoundTimerDisplay();
@@ -1482,6 +1610,7 @@ function showRound(index) {
   clearPreviousRound();
   resultsDiv.innerHTML = '';
   _lastRenderedRoundIndex = index;
+  _lastRenderedRoundResultSignature = resultSignature;
 
   // ✅ Update round title
   const roundTitle = document.getElementById("roundTitle");
@@ -1513,7 +1642,7 @@ function showRound(index) {
     restingPanel.innerHTML = '';
     if (restDiv) restingPanel.appendChild(restDiv);
     const historyGroup = renderPlayerHistoryGroup(data, index);
-    if (historyGroup) restingPanel.appendChild(historyGroup);
+    if (historyGroup) { const dashboardHost = document.getElementById("scsRoundDashboardHost"); if (dashboardHost) { const obsoleteHeader = historyGroup.querySelector(":scope > .player-history-group-title"); if (obsoleteHeader) obsoleteHeader.remove(); dashboardHost.replaceChildren(historyGroup); } else restingPanel.appendChild(historyGroup); }
   }
 
   // Sync mode banner and shuffle after every round display
@@ -1565,7 +1694,8 @@ function goodshowRound(index) {
 
 // Resting players display
 function t(key) {
-  return translations[currentLang]?.[key] || key;
+  const lang = typeof currentLang === 'undefined' ? 'en' : currentLang;
+  return translations[lang]?.[key] || key;
 }
 
 
@@ -1701,11 +1831,8 @@ function renderGames(data, roundIndex) {
       if (pair1Key) previousPairSet.add(pair1Key);
       if (pair2Key) previousPairSet.add(pair2Key);
 
-      // ✅ FIXED -- store game as pair-vs-pair (NOT 4 flattened players)
-      if (pair1Key && pair2Key) {
-        const gameKey = [pair1Key, pair2Key].sort().join("|");
-        previousGameSet.add(gameKey);
-      }
+      const matchPlayers = [...(g.pair1 || []), ...(g.pair2 || [])];
+      if (matchPlayers.length === 4) previousGameSet.add(matchPlayers.slice().sort().join('|'));
     });
   }
 
@@ -1775,11 +1902,17 @@ function renderGames(data, roundIndex) {
       winCup.src = 'win-cup.png';
       winCup.className = 'win-cup blinking';
       winCup.title = t('markWinner');
-      winCup.style.visibility = isCompetitive ? 'hidden' : 'hidden';
-      winCup.style.pointerEvents = 'none';
+      // Winner cups are a live result indicator. Before a score result exists,
+      // competitive mode shows both cups for the existing manual winner flow.
+      // Once Score a Match writes game.winner, render only the winning cup.
+      const hasRecordedWinner = game.winner === 'L' || game.winner === 'R';
+      const isRecordedWinner = hasRecordedWinner && game.winner === teamSide;
+      const isLiveRound = typeof currentState !== 'undefined' && currentState === 'active';
+      winCup.style.visibility = (isCompetitive && isLiveRound && (!hasRecordedWinner || isRecordedWinner)) ? 'visible' : 'hidden';
+      winCup.style.pointerEvents = (isCompetitive && isLiveRound && !hasRecordedWinner) ? 'auto' : 'none';
       if (!isCompetitive) winCup.style.display = 'none';
 
-      if (game.winner === teamSide) {
+      if (isRecordedWinner) {
         winCup.classList.add('active');
         winCup.classList.remove('blinking');
       }
@@ -1791,6 +1924,8 @@ function renderGames(data, roundIndex) {
         e.stopPropagation();
         e.preventDefault();
 
+        const currentGame = allRounds[roundIndex]?.games?.[gameIndex];
+        if (!currentGame) return;
         const allCups = teamDiv.parentElement.querySelectorAll('.win-cup');
         const isActive = winCup.classList.contains('active');
 
@@ -1806,8 +1941,8 @@ function renderGames(data, roundIndex) {
           winCup.style.visibility = 'visible';
           winCup.style.pointerEvents = 'auto';
 
-          game.winner = teamSide;
-          game.winners = teamPairs.slice();
+          currentGame.winner = teamSide;
+          currentGame.winners = (teamSide === 'L' ? currentGame.pair1 : currentGame.pair2).slice();
           if (typeof saveRoundsToDb === "function") saveRoundsToDb();
           checkAllWinnersMarked();
         } else {
@@ -1818,8 +1953,8 @@ function renderGames(data, roundIndex) {
             cup.style.pointerEvents = 'auto';
           });
 
-          game.winner = undefined;
-          game.winners = [];
+          currentGame.winner = undefined;
+          currentGame.winners = [];
           if (typeof saveRoundsToDb === "function") saveRoundsToDb();
           checkAllWinnersMarked();
         }
@@ -1850,14 +1985,9 @@ function renderGames(data, roundIndex) {
     // ⭐ FIXED -- Exact game repetition detection
     if (game?.pair1 && game?.pair2) {
 
-      const pair1Key = getPairKey(game.pair1[0], game.pair1[1]);
-      const pair2Key = getPairKey(game.pair2[0], game.pair2[1]);
-
-      if (pair1Key && pair2Key) {
-        const currentGameKey = [pair1Key, pair2Key].sort().join("|");
-        if (previousGameSet.has(currentGameKey)) {
-          courtDiv.classList.add('repeated-game');
-        }
+      const currentPlayers = [...game.pair1, ...game.pair2];
+      if (currentPlayers.length === 4 && previousGameSet.has(currentPlayers.slice().sort().join('|'))) {
+        courtDiv.classList.add('repeated-game');
       }
     }
 
@@ -1867,6 +1997,82 @@ function renderGames(data, roundIndex) {
 
     teamsDiv.append(teamLeft, vsDivider, teamRight);
     courtDiv.append(courtName, teamsDiv);
+
+    // Score a Match writes the authoritative score onto this game. The viewer
+    // already renders it; mirror that result on the organiser's live court so
+    // the winner trophy and the score stay visible in the same place.
+    if (typeof currentState !== 'undefined' && currentState === 'active' &&
+        roundIndex === currentRoundIndex && playmode === 'competitive') {
+      const score = game.score || {};
+      const sets = Array.isArray(score.completedSets) ? score.completedSets : [];
+      const lastSet = sets.length ? sets[sets.length - 1].score : null;
+      const points = game.score_status === 'scored' ? lastSet : (score.currentScore || lastSet);
+      const board = document.createElement('div');
+      board.className = 'round-score-dashboard';
+      const heading = document.createElement('div');
+      heading.className = 'round-score-heading';
+      heading.textContent = game.score_status === 'scored' ? 'FINAL SCORE' :
+        game.score_status === 'scoring' ? 'LIVE SCORE' : 'SCORE A MATCH';
+      const tally = document.createElement('div');
+      tally.className = 'round-score-tally';
+      const displayedScores = game.score_status === 'scored' && sets.length > 1
+        ? sets.map(function(result) { return result.score; })
+        : [points];
+      displayedScores.forEach(function(setScore, index) {
+        if (index) {
+          const divider = document.createElement('span');
+          divider.textContent = '|';
+          tally.appendChild(divider);
+        }
+        const left = document.createElement('strong');
+        left.textContent = setScore ? String(setScore[0]) : '–';
+        const separator = document.createElement('span');
+        separator.textContent = ':';
+        const right = document.createElement('strong');
+        right.textContent = setScore ? String(setScore[1]) : '–';
+        tally.append(left, separator, right);
+      });
+      board.append(heading, tally);
+      // Edit the existing tally itself; no duplicate form or Save action.
+      if (!game.score || game.score.manualEntry === true || game.score_status === 'scored') {
+        const status=document.createElement('small');status.className='round-score-edit-status';status.setAttribute('role','status');status.hidden=true;
+        board.appendChild(status);
+        const originals=[...tally.querySelectorAll('strong')];
+        originals.forEach(function(value,index){
+          const input=document.createElement('input');input.type='number';input.min='0';input.max='999';input.step='1';input.inputMode='numeric';input.placeholder='–';input.className='round-score-inline';input.setAttribute('aria-label','Team '+(index%2+1)+' score'+(originals.length>2?' set '+(Math.floor(index/2)+1):''));
+          if(value.textContent!=='–')input.value=value.textContent;
+          input.addEventListener('click',event=>event.stopPropagation());
+          input.addEventListener('keydown',function(event){if(event.key==='Enter'){event.preventDefault();input.blur();}});
+          value.replaceWith(input);
+        });
+        const inputs=[...tally.querySelectorAll('input')];let savedSignature=inputs.map(x=>x.value).join(':');
+        const draft=_roundScoreDrafts.get(game);if(draft&&draft.length===inputs.length)inputs.forEach((input,i)=>input.value=draft[i]);
+        inputs.forEach(input=>input.addEventListener('input',()=>{_roundScoreDrafts.set(game,inputs.map(x=>x.value));if(typeof saveSnapshot==='function')saveSnapshot();}));
+        board.addEventListener('focusout',async function(event){
+          if((event.relatedTarget&&tally.contains(event.relatedTarget))||!board.isConnected)return;
+          const signature=inputs.map(x=>x.value).join(':');if(signature===savedSignature)return;
+          if(currentState!=='active'||getPlayMode()!=='competitive'||allRounds[roundIndex]?.games?.[gameIndex]!==game)return;
+          if(inputs.some(x=>x.value===''))return;
+          const values=inputs.map(x=>Number(x.value));
+          const results=[];let wins=[0,0];
+          if(!values.every(x=>Number.isInteger(x)&&x>=0&&x<=999)){status.textContent='Enter whole-number scores from 0 to 999.';status.hidden=false;return;}
+          for(let i=0;i<values.length;i+=2){if(values[i]===values[i+1]){status.textContent='Final scores cannot be tied.';status.hidden=false;return;}const winner=values[i]>values[i+1]?0:1;wins[winner]++;results.push({set:i/2+1,score:[values[i],values[i+1]],winner});}
+          if(wins[0]===wins[1]){status.textContent='The match needs a winning team.';status.hidden=false;return;}
+          const side=wins[0]>wins[1]?'L':'R';
+          game.score=Object.assign({},game.score||{},{manualEntry:true,sport:game.score?.sport||game.sport||localStorage.getItem('scsPreferredSport')||'badminton',names:game.pair1.concat(game.pair2),currentScore:results[results.length-1].score,completedSets:results,setWins:wins,matchSets:game.score?.matchSets||1,finished:true});
+          game.score_status='scored';game.winner=side;game.winners=(side==='L'?game.pair1:game.pair2).slice();savedSignature=signature;
+          if(typeof saveSnapshot==='function')saveSnapshot();
+          _roundScoreDrafts.delete(game);status.hidden=true;heading.textContent='FINAL SCORE';
+          // Update this court in place so tapping the next court keeps its focus.
+          courtDiv.querySelectorAll('.team').forEach(team=>team.querySelectorAll('.win-cup').forEach(cup=>{
+            const selected=team.dataset.teamSide===side;cup.classList.toggle('active',selected);cup.classList.remove('blinking');cup.style.visibility=selected?'visible':'hidden';cup.style.pointerEvents='none';
+          }));
+          checkAllWinnersMarked();
+          if(typeof saveRoundsToDb==='function')await saveRoundsToDb();
+        });
+      }
+      courtDiv.appendChild(board);
+    }
     wrapper.appendChild(courtDiv);
   });
 
@@ -1945,6 +2151,33 @@ function renderRestingPlayers(data, index) {
 // Compact, display-only player round history. Replaces the old "Rested" pool.
 // Shows every active player, total played/rested counts, and one marker per round:
 // ● played, × rested.
+// Shared display helpers also used by the read-only viewer's round history.
+function createRoundHistoryPlayerCell(name,played,rested){
+  const cell=document.createElement('td');cell.className='player-history-name';
+  const label=document.createElement('span');label.className='scs-round-player-name';label.textContent=name;
+  const totals=document.createElement('span');totals.className='scs-round-player-totals';
+  totals.textContent=played===''?'Inactive':played+' '+t('played')+' · '+rested+' '+t('rested');
+  cell.append(label,totals);return cell;
+}
+function createRoundHistoryMarker(mark,roundLabel){
+  const cell=document.createElement('td');
+  if(mark!=='played'&&mark!=='rest')return cell;
+  const rested=mark==='rest',label=t(rested?'rested':'played');
+  cell.className=rested?'player-history-rest':'player-history-played';
+  cell.setAttribute('aria-label',label+' · '+roundLabel);cell.title=label+' · '+roundLabel;
+  const symbol=document.createElement('span');symbol.className=rested?'scs-round-rest-marker':'scs-round-played-marker';symbol.setAttribute('aria-hidden','true');symbol.textContent=rested?'×':'●';
+  cell.appendChild(symbol);return cell;
+}
+function createRoundHistoryLegend(){
+  const legend=document.createElement('div');legend.className='scs-round-history-legend';legend.setAttribute('role','note');
+  ['played','rest'].forEach(mark=>{
+    const item=document.createElement('span'),symbol=document.createElement('span');symbol.className=mark==='rest'?'scs-round-rest-marker':'scs-round-played-marker';symbol.setAttribute('aria-hidden','true');symbol.textContent=mark==='rest'?'×':'●';item.append(symbol,document.createTextNode(' '+t(mark==='rest'?'rested':'played')));legend.appendChild(item);
+  });
+  const hint=document.createElement('small');hint.textContent='Recent rounds first';legend.appendChild(hint);return legend;
+}
+function appendRoundHistorySwipeHint(box){
+  const hint=document.createElement('p');hint.className='scs-round-history-hint';hint.textContent='Swipe to see earlier rounds →';box.appendChild(hint);
+}
 function renderRestedPlayers(data, index) {
   const players = (schedulerState.allPlayers || []).filter(p => p && p.name);
   if (!players.length) return null;
@@ -2006,11 +2239,11 @@ function renderRestedPlayers(data, index) {
   const scroll = document.createElement('div');
   scroll.className = 'player-history-scroll';
   const table = document.createElement('table');
-  table.className = 'player-history-table';
+  table.className = 'player-history-table scs-round-grid';
 
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  [t('players'), t('played'), t('rested')].forEach(label => {
+  [t('players')].forEach(label => {
     const th = document.createElement('th'); th.textContent = label; hr.appendChild(th);
   });
   rounds.forEach((round, i) => {
@@ -2024,20 +2257,16 @@ function renderRestedPlayers(data, index) {
   rows.forEach(row => {
     const tr = document.createElement('tr');
     if (row.inactive) tr.classList.add('player-history-inactive');
-    const nameTd = document.createElement('td'); nameTd.textContent = row.name; nameTd.className = 'player-history-name'; tr.appendChild(nameTd);
-    const playedTd = document.createElement('td'); playedTd.textContent = row.played; playedTd.className = 'player-history-played-count'; tr.appendChild(playedTd);
-    const restedTd = document.createElement('td'); restedTd.textContent = row.rested; restedTd.className = 'player-history-rested-count'; tr.appendChild(restedTd);
-    row.marks.forEach(mark => {
-      const td = document.createElement('td');
-      if (mark === 'played') { td.textContent = '●'; td.className = 'player-history-played'; }
-      else if (mark === 'rest') { td.textContent = '×'; td.className = 'player-history-rest'; }
-      tr.appendChild(td);
+    tr.appendChild(createRoundHistoryPlayerCell(row.name,row.played,row.rested));
+    row.marks.forEach((mark,roundIndex) => {
+      tr.appendChild(createRoundHistoryMarker(mark,(translations[currentLang]?.roundShort||'R')+(rounds[roundIndex]?.round||rounds.length-roundIndex)));
     });
     tbody.appendChild(tr);
   });
   table.appendChild(tbody);
   scroll.appendChild(table);
-  box.appendChild(scroll);
+  box.append(createRoundHistoryLegend(),scroll);
+  appendRoundHistorySwipeHint(box);
   section.appendChild(box);
   return section;
 }
@@ -2394,19 +2623,30 @@ function renderPlayerHistoryGroup(data, index) {
   const body = document.createElement('div');
   body.className = 'player-history-group-body dashboard-tabs-body';
 
-  const open = localStorage.getItem('playerHistoryGroupOpen') !== 'false';
-  if (!open) body.classList.add('rest-collapsed');
-
+  // Reuse the existing Dashboard and history tabs; only change presentation.
+  // The compact card opens a full-viewport Dashboard. Its header minimizes it.
+  const setDashboardExpanded = expanded => {
+    group.classList.toggle('scs-dashboard-fullscreen', expanded);
+    body.classList.toggle('rest-collapsed', !expanded);
+    header.querySelector('.player-history-group-arrow').textContent = expanded ? '▴' : '▾';
+    header.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    header.setAttribute('aria-label', expanded ? 'Minimize Dashboard' : 'Expand Dashboard');
+    if (expanded) {
+      group.scrollTop = 0;
+      document.body.classList.add('scs-round-dashboard-expanded');
+    } else {
+      document.body.classList.remove('scs-round-dashboard-expanded');
+    }
+  };
+  if (!document.getElementById('scsRoundDashboardHost')) body.classList.add('rest-collapsed');
   header.innerHTML =
     '<span class="round-card-icon dashboard-card-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="4" y="18" width="6" height="10" rx="1"></rect><rect x="13" y="10" width="6" height="18" rx="1"></rect><rect x="22" y="4" width="6" height="24" rx="1"></rect></svg></span>' +
     '<span class="round-card-copy"><span class="round-card-title">' + t('dashboard') + '</span><span class="round-card-subtitle">' + t('dashboardHistoryHint') + '</span></span>' +
-    '<span class="player-history-group-arrow">' + (open ? '▴' : '▾') + '</span>';
-
+    '<span class="player-history-group-arrow">▾</span>';
+  header.setAttribute('aria-expanded', 'false');
+  header.setAttribute('aria-label', 'Expand Dashboard');
   header.onclick = function() {
-    const isCollapsed = body.classList.contains('rest-collapsed');
-    body.classList.toggle('rest-collapsed', !isCollapsed);
-    header.querySelector('.player-history-group-arrow').textContent = isCollapsed ? '▴' : '▾';
-    localStorage.setItem('playerHistoryGroupOpen', isCollapsed ? 'true' : 'false');
+    setDashboardExpanded(!group.classList.contains('scs-dashboard-fullscreen'));
   };
 
   const tabs = document.createElement('div');
@@ -2631,11 +2871,55 @@ function appendBalancedUiRating(button, data, playerName) {
   button.appendChild(badge);
 }
 
+// Previous-round indicator: from Round 2 onward, every player gets a small
+// colour dot showing where they were in the immediately previous round.
+// Court colours are display-only; grey means the player rested last round.
+const PREVIOUS_ROUND_COURT_COLORS = [
+  '#ff3bbd', '#8b5cf6', '#22c55e', '#f59e0b', '#38bdf8',
+  '#ef4444', '#14b8a6', '#eab308', '#a855f7', '#fb7185'
+];
+const PREVIOUS_ROUND_REST_COLOR = '#94a3b8';
+
+function applyPreviousRoundIndicator(button, playerName, roundIndex) {
+  if (!button || !Number.isInteger(roundIndex) || roundIndex < 1) return;
+  const previous = allRounds?.[roundIndex - 1];
+  if (!previous) return;
+
+  const baseName = String(playerName || '').split('#')[0];
+  let color = null;
+  let label = '';
+
+  const rested = (previous.resting || []).some(name => String(name || '').split('#')[0] === baseName);
+  if (rested) {
+    color = PREVIOUS_ROUND_REST_COLOR;
+    label = 'Rested last round';
+  } else {
+    const games = previous.games || [];
+    for (let courtIndex = 0; courtIndex < games.length; courtIndex++) {
+      const game = games[courtIndex] || {};
+      const players = [...(game.pair1 || []), ...(game.pair2 || [])]
+        .map(name => String(name || '').split('#')[0]);
+      if (players.includes(baseName)) {
+        color = PREVIOUS_ROUND_COURT_COLORS[courtIndex % PREVIOUS_ROUND_COURT_COLORS.length];
+        label = `Played Court ${courtIndex + 1} last round`;
+        break;
+      }
+    }
+  }
+
+  if (!color) return;
+  button.classList.add('previous-round-indicator');
+  button.style.setProperty('--previous-round-color', color);
+  button.dataset.previousRound = label;
+  button.setAttribute('aria-label', `${baseName}. ${label}`);
+}
+
 function makeRestButton(player, data, index, interactive = true) {
   const btn = document.createElement('button');
   btn.className = 'rest-btn';
 
   const restName = player.displayName || player.name || '';
+  applyPreviousRoundIndicator(btn, restName, index);
   // The #restCount suffix is display-only. Rating and gender lookups must use
   // the player's original base name, otherwise the lookup falls back to 1.0.
   const baseRestName = String(player.name || restName).split('#')[0];
@@ -2645,6 +2929,7 @@ function makeRestButton(player, data, index, interactive = true) {
 
   const label = player.displayName || player.name;
   const textNode = document.createElement('span');
+  textNode.className = 'player-name';
   textNode.innerText = label;
   btn.appendChild(textNode);
 
@@ -2683,6 +2968,9 @@ function makeRestButton(player, data, index, interactive = true) {
   const handleTap = (e) => {
     e.preventDefault();
     e.stopPropagation();
+    // A synthetic click can land on the newly-rendered target after a swap.
+    // Ignore all player/rest taps during the short post-swap guard window.
+    if (SwapState.touchGuarded) return;
     const src = SwapState.player;
     if (src) {
       // Something is already selected — complete the swap
@@ -2734,6 +3022,7 @@ function makePlayerButton(name, teamSide, gameIndex, playerIndex, data, index) {
   const player = schedulerState.allPlayers.find(p => p.name === baseName);
 
   btn.className = teamSide === 'L' ? 'Lplayer-btn' : 'Rplayer-btn';
+  applyPreviousRoundIndicator(btn, baseName, index);
   btn.appendChild(createRatingRing(baseName, player?.gender || 'Male', getBalancedUiRating(data, baseName)));
 
   const nameSpan = document.createElement('span');
@@ -2763,6 +3052,9 @@ function makePlayerButton(name, teamSide, gameIndex, playerIndex, data, index) {
     }
     e.preventDefault();
     e.stopPropagation(); // never let tap bubble to teamDiv
+    // Prevent iOS/synthetic follow-up taps from selecting the swap target again
+    // after the DOM has been rebuilt by the completed swap.
+    if (SwapState.touchGuarded) return;
 
     const src = SwapState.player;
     if (src) {
@@ -2857,7 +3149,6 @@ function _attachTeamTapHandlers(teamDiv, teamSide, gameIndex, data, roundIndex, 
       } else {
         // Different team → execute swap
         handleTeamSwapAcrossCourts(src, { teamSide, gameIndex }, data, roundIndex);
-        SwapState.commitTeam();
       }
     } else {
       SwapState.selectTeam({ teamSide, gameIndex }, teamDiv);
@@ -2867,38 +3158,30 @@ function _attachTeamTapHandlers(teamDiv, teamSide, gameIndex, data, roundIndex, 
   teamDiv.addEventListener('touchcancel', () => { _sx = 0; _sy = 0; }, { passive: true });
 }
 
-// ── Update restQueue after a manual player swap ──────────────────────────────
-// Called whenever a player moves between rest and court mid-round.
-// Only restQueue is updated — opponentMap/pairPlayedSet wait until round ends.
-function _updateRestQueueForSwap(goingToRest, goingToCourt) {
-  const rq = schedulerState.restQueue;
-  if (!Array.isArray(rq)) return;
-
-  // Strip any #N suffix to get base names
-  const restName  = goingToRest  ? goingToRest.split('#')[0]  : null;
-  const courtName = goingToCourt ? goingToCourt.split('#')[0] : null;
-
-  // Remove both from their current positions
-  const filtered = rq.filter(p => p !== restName && p !== courtName);
-
-  // A player manually pulled from rest did not complete that rest turn.
-  // Put them first so Random mode rests them in the next round.
-  // The player moved off court completes the current rest at the back.
-  const updated = [
-    ...(courtName ? [courtName] : []),
-    ...filtered,
-    ...(restName  ? [restName]  : []),
-  ];
-
-  schedulerState.restQueue = updated;
-
-  // The organiser's manual playing/resting choice is now the authoritative
-  // FIFO order for subsequent rounds. Persist it immediately so reopening or
-  // navigating away cannot restore the pre-swap rotation.
-  if (!(window.SCSOfflineRounds && typeof window.SCSOfflineRounds.isTemplateEditorActive === 'function' && window.SCSOfflineRounds.isTemplateEditorActive())) {
-    if (typeof saveSnapshot === 'function') saveSnapshot();
+// Keep the current round's explicit playing list aligned with the visible
+// court assignments after a manual swap. The round dice also derives its pool
+// from games directly, but this keeps snapshot/recovery state internally
+// consistent for every other consumer of data.playing.
+function _syncRoundPlayingFromGames(data) {
+  if (!data || !Array.isArray(data.games)) return;
+  const playing = [];
+  const seen = new Set();
+  for (const game of data.games) {
+    for (const name of [...(game.pair1 || []), ...(game.pair2 || [])]) {
+      if (!name || name === t('emptyGame')) continue;
+      const base = String(name).replace(/#\d+$/, '');
+      if (!seen.has(base)) {
+        seen.add(base);
+        playing.push(base);
+      }
+    }
   }
+  data.playing = playing;
 }
+
+// Manual swaps are TEMPORARY until the round finishes.
+// Do not mutate scheduler history here (restQueue/restCount/pair/opponent/play history).
+// updSchedule() is the single commit point when the round is completed.
 
 // Manual swaps change the current round locally; persist that revised round
 // so Player Hub devices receive the same teams/resting list as Summary.
@@ -2931,8 +3214,10 @@ function handleDropRestToTeam(
   const newPlayer = drop.player.replace(/#\d+$/, '');
   const oldPlayer = data.games[gameIndex][teamKey][playerIndex];
 
-  // Remove the new player from data.resting
-  data.resting = data.resting.filter(p => !p.startsWith(newPlayer));
+  // Remove only this exact player from the temporary resting list.
+  // The #N suffix is display-only; avoid startsWith() so names such as
+  // "Sam" and "Samuel" cannot affect each other.
+  data.resting = data.resting.filter(p => String(p).replace(/#\d+$/, '') !== newPlayer);
 
   // Insert new player into team
   data.games[gameIndex][teamKey][playerIndex] = newPlayer;
@@ -2954,10 +3239,10 @@ function handleDropRestToTeam(
     data.resting.push(`${oldPlayer}#${nextNum}`);
   }
 
-  // Update restQueue: newPlayer just went to court, oldPlayer just went to rest
-  _updateRestQueueForSwap(oldPlayer, newPlayer);
+  _syncRoundPlayingFromGames(data);
 
   showRound(roundIndex);
+  _showSwapFeedback('player', [newPlayer, oldPlayer]);
   _saveManualRoundChange();
 }
 
@@ -2976,13 +3261,11 @@ function handleDropBetweenTeams(e, teamSide, gameIndex, playerIndex, data, index
   toTeam[playerIndex] = movedPlayer;
   fromTeam[fromPlayerIndex] = targetPlayer && targetPlayer !== t('emptyGame') ? targetPlayer : t('emptyGame');
 
-  // restQueue: both players stay on court — no rest change needed for court↔court swap.
-  // Exception: if target slot was empty, movedPlayer effectively came off rest.
-  if (!targetPlayer || targetPlayer === t('emptyGame')) {
-    _updateRestQueueForSwap(null, movedPlayer);
-  }
+  // Temporary court↔court change only. Scheduler history is committed by updSchedule() when the round finishes.
+  _syncRoundPlayingFromGames(data);
 
   showRound(index);
+  _showSwapFeedback('player', [movedPlayer, targetPlayer]);
   _saveManualRoundChange();
 }
 
@@ -3001,6 +3284,7 @@ function handleTeamSwapAcrossCourts(src, target, data, index) {
   }
 
   swapInProgress = true;
+  SwapState.commitTeam();
 
   const srcKey = src.teamSide === 'L' ? 'pair1' : 'pair2';
   const targetKey = target.teamSide === 'L' ? 'pair1' : 'pair2';
@@ -3013,8 +3297,7 @@ function handleTeamSwapAcrossCourts(src, target, data, index) {
   const srcDiv = document.querySelector(`.team[data-game-index="${src.gameIndex}"][data-team-side="${src.teamSide}"]`);
   const targetDiv = document.querySelector(`.team[data-game-index="${target.gameIndex}"][data-team-side="${target.teamSide}"]`);
   [srcDiv, targetDiv].forEach(div => {
-    div.classList.add('swapping');
-    setTimeout(() => div.classList.remove('swapping'), 600);
+    if (div) div.classList.add('scs-swap-target');
   });
 
   setTimeout(() => {
@@ -3025,6 +3308,7 @@ function handleTeamSwapAcrossCourts(src, target, data, index) {
 
     // Refresh the round
     showRound(index);
+    _showSwapFeedback('team', [src, target]);
     _saveManualRoundChange();
 
     swapInProgress = false;
@@ -3184,7 +3468,7 @@ function undoStartRound() {
   const textEl = document.getElementById('btnText');
   const icon   = btn ? btn.querySelector('.icon') : null;
   if (btn)    { btn.classList.add('start-state'); btn.classList.remove('end', 'round-active'); }
-  if (textEl) textEl.textContent = currentRoundIndex === 0 ? (t('startGame') || 'Start') : (t('playRound') || 'Play Round');
+  if (textEl) textEl.textContent = t('playRound') || 'Play Round';
   if (icon)   icon.textContent = ' ▶';
 
   document.getElementById('roundsPage')?.classList.remove('active-mode');
@@ -3197,6 +3481,7 @@ function _syncModeBanner() {
   const badge = document.getElementById('roundModeBadge');
 
   // Show/hide stop pill
+  syncRoundPlayControls();
   const stopBtn = document.getElementById('stopRoundBtn');
   if (stopBtn) stopBtn.style.display = currentState === 'active' ? 'flex' : 'none';
 
@@ -3214,13 +3499,35 @@ function _syncModeBanner() {
   }
 }
 
+// V859: show the existing generation mode on the existing shuffle action.
+function syncShuffleModeLabel(mode){
+ const button=document.getElementById('roundShufle');if(!button)return;
+ const selected=(mode||getGameGenerationMode())==='balanced'?'balanced':'standard',key=selected==='balanced'?'balancedMode':'standardMode',fallback=selected==='balanced'?'Balanced':'Standard';
+ const translated=typeof t==='function'?t(key):fallback,label=translated&&translated!==key?translated:fallback;
+ button.dataset.generationMode=selected;
+ const icon=button.querySelector('[data-shuffle-mode-icon]'),text=document.querySelector('#roundShuffleMode [data-shuffle-mode-label]');
+ if(icon)icon.textContent='🎲';
+ if(text){text.textContent=label;text.setAttribute('data-i18n',key);}
+ const control=document.getElementById('roundShuffleControl');if(control)control.dataset.generationMode=selected;
+ const modeButton=document.getElementById('roundShuffleMode');if(modeButton){modeButton.setAttribute('aria-label',fallback+' mode. Tap to change to '+(selected==='balanced'?'Standard':'Balanced'));modeButton.title='Change mode without shuffling';}
+ button.setAttribute('aria-label','Shuffle current round using '+fallback+' mode');button.title='Shuffle using '+fallback;
+
+}
+function toggleLiveShuffleMode(){
+ if(currentState==='active')return;
+ setGameGenerationMode(getGameGenerationMode()==='balanced'?'standard':'balanced',true);
+}
 // ── Shuffle button sync ───────────────────────────────────────
 function _syncShuffleBtn() {
   const btn = document.getElementById('roundShufle');
   if (!btn) return;
+  syncShuffleModeLabel();
   // Shuffle allowed in idle regardless of lock state; disabled during active round
   const allow = currentState !== "active";
   btn.disabled = !allow;
+  btn.hidden = false;
+  const control=document.getElementById('roundShuffleControl');if(control)control.hidden=false;
+  const modeButton=document.getElementById('roundShuffleMode');if(modeButton)modeButton.disabled=!allow;
   btn.classList.toggle('disabled-btn', !allow);
 }
 
@@ -3233,9 +3540,11 @@ function _syncShuffleBtn() {
 
 
 function getPlayMode() {
-  return document.getElementById("modeToggle").checked
-    ? "competitive"
-    : "random";
+  // modeToggle is the single authority. Round Manager and Round Live both
+  // synchronize their visible Mark Winner switches into this control.
+  const modeControl = document.getElementById('modeToggle');
+  if (modeControl) return modeControl.checked ? "competitive" : "random";
+  return localStorage.getItem('playMode') === 'competitive' ? "competitive" : "random";
 }
 
 function getGameGenerationMode() {
@@ -3250,13 +3559,13 @@ function getStandardGamesMode() {
 }
 
 function getUniquePairMode() {
-  // Default ON to preserve the established Standard behaviour.
-  return localStorage.getItem("uniquePairMode") !== "off";
+  // Unique Pair is now an app rule: always ON.
+  return true;
 }
 
 function setUniquePairMode(enabled, persist) {
-  const on = enabled !== false;
-  if (persist !== false) localStorage.setItem("uniquePairMode", on ? "on" : "off");
+  const on = true;
+  if (persist !== false) localStorage.setItem("uniquePairMode", "on");
   if (typeof schedulerState !== "undefined") schedulerState.uniqueGamesMode = on;
   if (persist !== false && typeof allRounds !== "undefined" && allRounds.length && typeof saveSnapshot === "function") {
     saveSnapshot();
@@ -3275,6 +3584,29 @@ function syncGameGenerationRadios(mode) {
       radio.checked = true;
     }
   });
+  // Keep the visible Round Manager selection in sync with Round Live.
+  ['sampleGameMode', 'sampleRollingGameMode'].forEach(prefix => {
+    ['Standard', 'Balanced'].forEach(suffix => {
+      const button = document.getElementById(prefix + suffix);
+      if (!button) return;
+      const selected = suffix.toLowerCase() === mode;
+      button.classList.toggle('is-active', selected);
+      button.setAttribute('aria-checked', String(selected));
+      const marker = button.querySelector('span');
+      if (marker) marker.textContent = selected ? '◉' : '○';
+    });
+  });
+  // A Live selection must not be overridden by an older pending setup value.
+  if (typeof _orgPendingGameStyle !== 'undefined') _orgPendingGameStyle = mode;
+  ['standard', 'balanced'].forEach(value => {
+    const button = document.getElementById('roundGameMode' + (value === 'standard' ? 'Standard' : 'Balanced'));
+    if (!button) return;
+    const selected = value === mode;
+    button.setAttribute('aria-pressed', String(selected));
+    button.style.background = selected ? '#6754e8' : 'transparent';
+    button.style.color = selected ? '#fff' : '';
+  });
+  syncShuffleModeLabel(mode);
 }
 
 function setGameGenerationMode(mode, persist) {
@@ -3282,7 +3614,13 @@ function setGameGenerationMode(mode, persist) {
   // Any legacy "unique" value is migrated to Standard.
   const selected = mode === "balanced" ? "balanced" : "standard";
   syncGameGenerationRadios(selected);
-  if (persist !== false) localStorage.setItem("gameGenerationMode", selected);
+  if (persist !== false) {
+    localStorage.setItem("gameGenerationMode", selected);
+    // Round Manager UI is the single authority for Standard/Balanced.
+    // Keep the hidden template selector in sync at the moment the user changes
+    // the UI, so template matching/generation can never pull an older mode back.
+    localStorage.setItem("scsOfflineRoundAlgorithm", selected);
+  }
 
   // Standard uses the existing combined standard + unique-game scheduler path.
   const standardEnabled = selected === "standard";
@@ -3321,26 +3659,76 @@ document.addEventListener("click", function (event) {
   }
 });
 
+// V886: existing main action starts/completes; separate compact Stop cancels start.
+function syncRoundPlayControls(){
+ const stop=document.getElementById('stopRoundBtn'),next=document.getElementById('nextBtn');
+ if(!stop||!next)return;
+ const template=!!(window.SCSOfflineRounds&&SCSOfflineRounds.isTemplateEditorActive&&SCSOfflineRounds.isTemplateEditorActive());
+ const enabled=!template&&!document.body.classList.contains('full-schedule-readonly');
+ next.closest('.action-card')?.classList.toggle('scs-play-controls',enabled);
+ const active=currentState==='active';
+ if(enabled){
+   const text=document.getElementById('btnText'),icon=next.querySelector('.icon');
+   const label=active?'Next':'Play',symbol=active?' ✓':' ▶';
+   if(text&&text.textContent!==label){text.removeAttribute('data-i18n');text.textContent=label;}
+   if(icon&&icon.textContent!==symbol)icon.textContent=symbol;
+   next.setAttribute('aria-label',active?'Complete round and continue':'Play round');
+   next.removeAttribute('aria-disabled');next.tabIndex=0;
+   stop.disabled=!active;
+   stop.setAttribute('aria-label','Stop round');stop.title='Stop round';
+ }else{stop.disabled=false;}
+}
+
+// V857: shortcut to the existing Round Settings winner switch.
+function syncLiveWinnerCup(){
+ const cup=document.getElementById('roundWinnerCup'),control=document.getElementById('modeToggle');if(!cup||!control)return;
+ syncRoundPlayControls();
+ const on=control.checked;cup.hidden=typeof currentState==='undefined'||document.body.classList.contains('full-schedule-readonly');
+ cup.setAttribute('aria-pressed',String(on));cup.title='Mark Winner: '+(on?'On':'Off');cup.setAttribute('aria-label','Turn '+(on?'off':'on')+' Mark Winner');
+}
+function toggleLiveMarkWinner(){
+ const control=document.getElementById('modeToggle');if(!control||typeof currentState==='undefined'||document.body.classList.contains('full-schedule-readonly'))return false;
+ control.checked=!control.checked;control.dispatchEvent(new Event('change',{bubbles:true}));return true;
+}
 const modeToggle = document.getElementById("modeToggle");
 const modeLabel  = document.getElementById("modeLabel");
 
 // Restore saved winner-marking mode
 modeToggle.checked = localStorage.getItem("playMode") === "competitive";
+['stepModeToggle', 'sampleRoundWinner', 'sampleRollingWinner'].forEach(id => {
+  const control = document.getElementById(id);
+  if (control) control.checked = modeToggle.checked;
+});
 updateModeLabel();
 toggleMinRoundsVisibility(); // ← restore on load
+syncLiveWinnerCup();
+const liveWinnerAction=document.getElementById('nextBtn'),liveWinnerText=document.getElementById('btnText');
+if(liveWinnerAction)new MutationObserver(syncLiveWinnerCup).observe(liveWinnerAction,{attributes:true,attributeFilter:['class','style','disabled']});
+if(liveWinnerText)new MutationObserver(syncLiveWinnerCup).observe(liveWinnerText,{childList:true,subtree:true,characterData:true});
+
 
 modeToggle.addEventListener("change", () => {
-  localStorage.setItem("playMode", getPlayMode());
+  syncLiveWinnerCup();
+  if(window.SCSOfflineRounds&&SCSOfflineRounds.isIModeActive&&SCSOfflineRounds.isIModeActive())SCSOfflineRounds.setWinner(modeToggle.checked);
+
+  localStorage.setItem("playMode", modeToggle.checked ? 'competitive' : 'random');
   updateModeLabel();
   toggleMinRoundsVisibility();
-  document.querySelectorAll('#stepModeToggle').forEach(toggle => { toggle.checked = modeToggle.checked; });
+  ['stepModeToggle', 'sampleRoundWinner', 'sampleRollingWinner'].forEach(id => {
+    const control = document.getElementById(id);
+    if (control) control.checked = modeToggle.checked;
+  });
   if (currentState === "active") {
+    if(typeof showRound==='function')showRound(currentRoundIndex);
     const isComp = getPlayMode() === 'competitive';
     document.querySelectorAll('.win-cup').forEach(cup => {
       cup.style.display       = isComp ? ''        : 'none';
       cup.style.visibility    = isComp ? 'visible'  : 'hidden';
       cup.style.pointerEvents = isComp ? 'auto'     : 'none';
     });
+    // Round Live can change Mark Winner after the session has started. Persist
+    // that setting immediately so Score a Match sees the same live games.
+    if (typeof dbSyncRoundsData === 'function') dbSyncRoundsData();
   }
 });
 
@@ -3385,6 +3773,13 @@ function toggleRoundSettings() {
     closeRoundSettings();
   } else {
     overlay.style.display = 'flex';
+    document.body.classList.add('round-settings-open');
+    // Always display the currently selected Round Manager settings on open.
+    syncGameGenerationRadios(getGameGenerationMode());
+    const liveWinner = document.getElementById('modeToggle');
+    const managerWinner = document.getElementById('sampleRoundWinner');
+    if (liveWinner && managerWinner) managerWinner.checked = liveWinner.checked;
+    if (typeof syncLiveFixedPairsToggle === 'function') syncLiveFixedPairsToggle();
     updateGearPairsSub();
     // Sync courts variable from schedulerState before updating buttons
     if (typeof courts !== 'undefined' && schedulerState && schedulerState.numCourts) {
@@ -3401,12 +3796,14 @@ function closeRoundSettings(e) {
   if (e && e.target !== document.getElementById('roundSettingsOverlay')) return;
   const overlay = document.getElementById('roundSettingsOverlay');
   if (overlay) overlay.style.display = 'none';
+  document.body.classList.remove('round-settings-open');
 }
 
 function showRoundHistory() {
   renderRoundHistory();
   const overlay = document.getElementById('roundHistoryOverlay');
-  if (overlay) overlay.style.display = 'flex';
+  if (overlay) { overlay.style.display = 'block'; const list = document.getElementById('roundHistoryContainer'); if (list) list.scrollTop = 0; }
+  document.body.classList.add('scs-round-history-page');
 }
 
 function closeRoundHistory(e) {
@@ -3414,6 +3811,7 @@ function closeRoundHistory(e) {
   if (e && e.target !== document.getElementById('roundHistoryOverlay')) return;
   const overlay = document.getElementById('roundHistoryOverlay');
   if (overlay) overlay.style.display = 'none';
+  document.body.classList.remove('scs-round-history-page');
 }
 
 /* ── Update Fixed Pairs subtitle in gear panel ── */
@@ -3421,10 +3819,10 @@ function updateGearPairsSub() {
   const el = document.getElementById('gearSubPairs');
   if (!el) return;
   const n = (typeof schedulerState !== 'undefined' && schedulerState.fixedPairs)
-    ? schedulerState.fixedPairs.length : 0;
-  el.textContent = n > 0
+    ? (schedulerState.fixedPairsEnabled === false ? (schedulerState.registeredFixedPairs || []).length : schedulerState.fixedPairs.length) : 0;
+  el.textContent = (schedulerState.fixedPairsEnabled === false ? 'OFF · ' : '') + (n > 0
     ? n + ' ' + (n === 1 ? (t('pairSet')||'pair set') : (t('pairsSet')||'pairs set'))
-    : (t('optional')||'Optional');
+    : (t('optional')||'Optional'));
 }
 
 /* ── Round History -- same style as Summary, no ranking, newest first ── */
@@ -3446,15 +3844,6 @@ function renderRoundHistory() {
   }
 
   if (!pastRounds.length) return;
-
-  // Visual separator between settings and rounds history
-  const sep = document.createElement('div');
-  sep.style.cssText = 'margin:14px 0 10px;border-top:1px solid var(--border2);padding-top:12px;';
-  const sepLabel = document.createElement('div');
-  sepLabel.style.cssText = 'font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-weight:600;margin-bottom:8px;';
-  sepLabel.textContent = t('roundsLabel') || 'Round History';
-  sep.appendChild(sepLabel);
-  container.appendChild(sep);
 
   // Set _vRoundsData so _vBuildRound can work
   window._vRoundsData = allRounds;
@@ -3741,3 +4130,46 @@ document.addEventListener('DOMContentLoaded', function () {
   try { expanded = localStorage.getItem('scsOrgRoundSettingsExpanded') === '1'; } catch (_) {}
   setOrgRoundSettingsExpanded(expanded, false);
 });
+
+// Live fixed-pair switch: registered pairs survive OFF and are restored by ON.
+// Both modes use schedulerState.fixedPairs as their effective generator input.
+function syncLiveFixedPairsToggle() {
+  const input = document.getElementById('roundFixedPairsToggle');
+  if (input) input.checked = schedulerState.fixedPairsEnabled !== false;
+  const tile = document.getElementById('roundFixedPairsCard');
+  if (tile) {
+    tile.classList.toggle('scs-fixed-pairs-disabled', schedulerState.fixedPairsEnabled === false);
+    tile.setAttribute('aria-disabled', schedulerState.fixedPairsEnabled === false ? 'true' : 'false');
+  }
+}
+async function setLiveFixedPairsEnabled(enabled) {
+  if (schedulerState.fixedPairsEnabled !== false && enabled) return;
+  if (schedulerState.fixedPairsEnabled === false && !enabled) return;
+  if (!enabled) {
+    schedulerState.registeredFixedPairs = (schedulerState.fixedPairs || []).map(p => p.slice());
+    schedulerState.fixedPairs = [];
+    schedulerState.fixedMap = new Map();
+  } else {
+    const active = new Set(schedulerState.activeplayers || []);
+    schedulerState.fixedPairs = (schedulerState.registeredFixedPairs || []).filter(p => p.length === 2 && active.has(p[0]) && active.has(p[1])).map(p => p.slice());
+    schedulerState.fixedMap = new Map();
+    schedulerState.fixedPairs.forEach(([a,b]) => { schedulerState.fixedMap.set(a,b); schedulerState.fixedMap.set(b,a); });
+  }
+  schedulerState.fixedPairsEnabled = !!enabled;
+  syncLiveFixedPairsToggle();
+  if (typeof updateGearPairsSub === 'function') updateGearPairsSub();
+  if (typeof saveSnapshot === 'function') saveSnapshot();
+  if (typeof allRounds !== 'undefined' && allRounds.length && typeof currentRoundIndex !== 'undefined') {
+    const current = allRounds[currentRoundIndex];
+    const canUpdate = current && Array.isArray(current.games) && current.games.length &&
+      !(typeof roundActive !== 'undefined' && roundActive && typeof currentState !== 'undefined' && currentState === 'completed');
+    if (canUpdate && window.confirm('Update Now?')) {
+      window._roundStructureDirty = true;
+      try {
+        if (typeof syncCurrentRoundSetupState === 'function') syncCurrentRoundSetupState();
+        if (typeof regenerateCurrentRoundForCourtSetup === 'function') await regenerateCurrentRoundForCourtSetup();
+      } catch (err) { console.error('Fixed-pair round regeneration failed', err); }
+    }
+  }
+  if (typeof saveSnapshot === 'function') saveSnapshot();
+}

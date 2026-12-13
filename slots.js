@@ -1091,7 +1091,7 @@ function vaultSlotsOpenDateSheet(dateStr) {
                       '<div class="vs-slot-venue">' + _vsEscape(_vsSlotVisibilityLabel(s)) +
                         ' <span class="vs-status-badge ' + statusClass + '">' + statusLabel + '</span>' +
                       '</div>' +
-                      '<div class="vs-slot-time">' + _vsFormatTime(s.start_time) + ' – ' + _vsFormatTime(s.end_time) + '</div>' +
+                      '<div class="vs-slot-time">' + _vsEscape(_mcsFormatDateTitle(s.slot_date)) + ' · ' + _vsFormatTime(s.start_time) + ' – ' + _vsFormatTime(s.end_time) + '</div>' +
                       _vsSlotVenueHtml(s) +
                       _vsSessionMetaHtml(s) +
                     '</div>' +
@@ -1102,7 +1102,7 @@ function vaultSlotsOpenDateSheet(dateStr) {
                   '</div>' +
                   '<div class="vs-slot-actions">' +
                     ((isDraft || isScheduled) ? '<button class="vs-btn vs-btn-post" onclick="vaultSlotsViewSlot(\'' + s.id + '\')">' + (t('post') || 'Post') + '</button>' : '') +
-                    '<button class="vs-btn vs-btn-primary" onclick="vaultSlotsViewSlot(\'' + s.id + '\')">' + (t('manage') || 'Manage') + '</button>' +
+                    (!isPlayed ? '<button class="vs-btn vs-btn-primary" onclick="vaultSlotsViewSlot(\'' + s.id + '\')">' + (t('manage') || 'Manage') + '</button>' : '') +
                     '<button class="vs-btn vs-btn-danger" onclick="vaultSlotsDeleteSlot(\'' + s.id + '\')">' + (t('delete') || 'Delete') + '</button>' +
                   '</div>' +
                 '</div>' +
@@ -1129,40 +1129,85 @@ function _vsCreateSectionsComplete() {
   var venue = document.getElementById('vsFormVenue');
   var start = document.getElementById('vsFormStart');
   var end = document.getElementById('vsFormEnd');
-  var sessionComplete = !!(venue && String(venue.value || '').trim() && start && end && _vsTimeMinutes(end.value) > _vsTimeMinutes(start.value));
-  var playersComplete = !!(_vsInitialPlayers && _vsInitialPlayers.length);
-  // Adding players before posting is optional. Players can join after the slot is posted.
-  return { session: sessionComplete, players: playersComplete, post: sessionComplete };
+  var startMinutes = _vsTimeMinutes(start && start.value);
+  var endMinutes = _vsTimeMinutes(end && end.value);
+  var sessionComplete = !!(venue && String(venue.value || '').trim() && startMinutes !== null && endMinutes !== null && endMinutes > startMinutes);
+
+  var maxPlayers = parseInt(document.getElementById('vsFormMaxValue')?.textContent || '', 10);
+  var courts = parseInt(document.getElementById('vsFormCourtValue')?.textContent || '', 10);
+  var setupComplete = Number.isFinite(maxPlayers) && maxPlayers >= 2 && Number.isFinite(courts) && courts >= 1 &&
+    !!_vsFormSessionModeChoice && !!_vsFormGenderChoice && _vsFormRatingChoice !== null && _vsFormRatingChoice !== undefined && String(_vsFormRatingChoice) !== '';
+
+  // Players are explicitly optional, so this section is always complete.
+  return { session: sessionComplete, setup: setupComplete, players: true, post: sessionComplete && setupComplete };
+}
+
+function vaultSlotsRefreshCreateDoneButtons() {
+  var complete = _vsCreateSectionsComplete();
+  document.querySelectorAll('#vsDateSheetContent [data-vs-done]').forEach(function(btn) {
+    var key = btn.getAttribute('data-vs-done');
+    var enabled = key === 'players' ? true : !!complete[key];
+    btn.disabled = !enabled;
+    btn.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  });
 }
 
 function vaultSlotsRefreshCreateTabs() {
   var form = document.querySelector('#vsDateSheetContent .vs-post-sample-layout');
   if (!form) return;
-  var state = _vsCreateSectionsComplete();
-  var post = form.querySelector('.vs-create-tab-post');
-  if (post) {
-    post.disabled = !state.post;
-    post.classList.toggle('is-locked', !state.post);
-    post.setAttribute('aria-disabled', state.post ? 'false' : 'true');
-  }
+  vaultSlotsRefreshCreateSummary();
+}
+
+function vaultSlotsRefreshCreateSummary() {
+  var form = document.querySelector('#vsDateSheetContent .vs-post-sample-layout');
+  if (!form) return;
+  var venue = document.getElementById('vsFormVenue');
+  var start = document.getElementById('vsFormStart');
+  var end = document.getElementById('vsFormEnd');
+  var vt = document.getElementById('vsSummaryVenueTime');
+  if (vt) vt.textContent = venue && venue.value ? venue.value + ' · ' + (start?.value || '') + '–' + (end?.value || '') : 'Select venue and time';
+  var max = document.getElementById('vsFormMaxValue')?.textContent || '8';
+  var courts = document.getElementById('vsFormCourtValue')?.textContent || '1';
+  var setup = document.getElementById('vsSummarySetup');
+  if (setup) setup.textContent = max+' players · '+courts+' court'+(courts==='1'?'':'s')+' · '+(_vsFormSessionModeChoice==='balanced'?'Balanced':'Standard')+' · '+(_vsFormGenderChoice==='all'?'Both':_vsFormGenderChoice)+' · '+(_vsFormRatingChoice==='0'?'Any rating':_vsFormRatingChoice+'.0+');
+  var players = document.getElementById('vsSummaryPlayers');
+  if (players) players.textContent = _vsInitialPlayers.length ? _vsInitialPlayers.length+' player'+(_vsInitialPlayers.length===1?'':'s')+' added' : 'No players added';
+  var pub = document.getElementById('vsSummaryPublish');
+  var sched = document.getElementById('vsFormScheduledPostAt');
+  if (pub) pub.textContent = (_vsFormVisibilityChoice==='public'?'Public':'Private')+' · '+(sched && sched.value ? 'Scheduled' : 'Post now');
+  var note = document.getElementById('vsSummaryNote');
+  if (note) { var ok=_vsCreateSectionsComplete().session; note.textContent=ok?'Ready to review and publish.':'Select a venue and valid time to continue.'; note.classList.toggle('is-ready',ok); }
+  vaultSlotsRefreshCreateDoneButtons();
 }
 
 function vaultSlotsSetCreateTab(tab) {
   var form = document.querySelector('#vsDateSheetContent .vs-post-sample-layout');
   if (!form) return;
-  vaultSlotsRefreshCreateTabs();
-  if (tab === 'post' && !_vsCreateSectionsComplete().post) return;
-  var tabs = form.querySelectorAll('.vs-create-tab');
-  var panels = form.querySelectorAll('.vs-create-tab-panel');
-  tabs.forEach(function(btn){ btn.classList.toggle('is-active', btn.getAttribute('data-tab') === tab); });
+  vaultSlotsRefreshCreateSummary();
+  var summary=form.querySelector('.vs-create-summary');
+  var panels=form.querySelectorAll('.vs-create-tab-panel');
+  if (summary) summary.style.display = tab === 'summary' ? '' : 'none';
   panels.forEach(function(panel){ panel.classList.toggle('is-active', panel.getAttribute('data-panel') === tab); });
-  var scroll = document.getElementById('vsDateSheetContent');
-  if (scroll) scroll.scrollTop = 0;
+  var scroll=document.getElementById('vsDateSheetContent'); if(scroll) scroll.scrollTop=0;
 }
 
 function vaultSlotsShowPostForm() {
   const contentEl = document.getElementById('vsDateSheetContent');
-  if (contentEl) contentEl.innerHTML = _vsPostFormHtml();
+  if (contentEl) { contentEl.innerHTML = _vsPostFormHtml(); setTimeout(vaultSlotsRefreshCreateSummary, 0); }
+}
+
+function vaultSlotsChangeCreateDate(dateStr) {
+  var today = _vsTodayStr();
+  var input = document.getElementById('vsCreateSlotDate');
+  // The date belongs to the slot being created, not the calendar's current day.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) || dateStr < today) {
+    if (input) input.value = _vsSelectedDateStr || today;
+    return;
+  }
+  _vsSelectedDateStr = dateStr;
+  _vhsSelectedDateStr = dateStr;
+  var title = document.getElementById('vsDateSheetTitle');
+  if (title) title.textContent = _mcsFormatDateTitle(dateStr);
 }
 
 function _vsPostFormHtml() {
@@ -1177,7 +1222,8 @@ function _vsPostFormHtml() {
   if (!html) {
     html = '<div class="vs-post-form-compact"><div class="vs-form-feedback">Slot form template missing.</div></div>';
   }
-  html = html.replace(/__SLOT_DATE__/g, _vsSelectedDateStr ? _vsEscape(_vsSelectedDateStr) : 'New Slot');
+  html = html.replace(/__SLOT_DATE__/g, _vsSelectedDateStr ? _vsEscape(_vsSelectedDateStr) : _vsTodayStr());
+  html = html.replace(/__MIN_SLOT_DATE__/g, _vsTodayStr());
   html = html.replace(/__INITIAL_PLAYERS__/g, _vsInitialPlayersHtml());
   html = html.replace(/__SCHEDULE_VALUE__/g, _vsScheduledPostInputValue(null));
   const defaultTimes = _vsDefaultSlotTimes();
@@ -1444,6 +1490,9 @@ function vaultSlotsScheduleSoftRefresh(slotId) {
   clearTimeout(_vsSoftRefreshTimer);
   _vsSoftRefreshTimer = setTimeout(function() {
     if (typeof myCardSlotsScheduleRefresh === 'function') myCardSlotsScheduleRefresh(true);
+    if (typeof renderLauncherStartSessionCard === 'function') renderLauncherStartSessionCard().catch(function(){});
+    var overview=document.getElementById('vaultSlotsPage');
+    if(overview&&overview.getClientRects().length&&typeof renderVaultHomeSlotsUI==='function')renderVaultHomeSlotsUI(true).catch(function(){});
   }, 250);
 }
 
@@ -1471,6 +1520,7 @@ function _vsFormSelectGender(val) {
   if (!c) return;
   c.querySelectorAll('.vs-pill').forEach(btn => btn.classList.toggle('vs-pill-active', btn.dataset.val === val));
   _vsPositionSegThumb(c);
+  vaultSlotsRefreshCreateSummary();
 }
 function _vsFormSelectRating(val) {
   _vsFormRatingChoice = val;
@@ -1478,6 +1528,7 @@ function _vsFormSelectRating(val) {
   if (!c) return;
   c.querySelectorAll('.vs-pill').forEach(btn => btn.classList.toggle('vs-pill-active', btn.dataset.val === val));
   _vsPositionSegThumb(c);
+  vaultSlotsRefreshCreateSummary();
 }
 function _vsFormSelectVisibility(val) {
   _vsFormVisibilityChoice = val;
@@ -1487,6 +1538,7 @@ function _vsFormSelectVisibility(val) {
   _vsPositionSegThumb(c);
   var hint = document.getElementById('vsFormVisibilityHint');
   if (hint) hint.textContent = val === 'public' ? (t('publicSlotHint') || 'Anyone can see and join this slot') : (t('privateSlotHint') || 'Only club players can see and join');
+  vaultSlotsRefreshCreateSummary();
 }
 function _vsFormSelectSessionMode(val) {
   _vsFormSessionModeChoice = _vsSlotSessionMode({ session_mode: val });
@@ -1494,6 +1546,7 @@ function _vsFormSelectSessionMode(val) {
   if (!c) return;
   c.querySelectorAll('.vs-pill').forEach(btn => btn.classList.toggle('vs-pill-active', btn.dataset.val === _vsFormSessionModeChoice));
   _vsPositionSegThumb(c);
+  vaultSlotsRefreshCreateSummary();
 }
 
 /* ══════════════════════════════════════════════
@@ -1623,6 +1676,8 @@ function vsTimePickerSelect(t24) {
   if (_vsTimePickerTarget === 'mgStart') _vsKeepEndAfterStart('mgStart', 'mgEnd');
   if (_vsTimePickerTarget === 'mgStart' || _vsTimePickerTarget === 'mgEnd') {
     vaultSlotsDraftFieldChanged();
+  } else if (_vsTimePickerTarget === 'start' || _vsTimePickerTarget === 'end') {
+    vaultSlotsRefreshCreateSummary();
   }
   vsTimePickerClose();
 }
@@ -1640,6 +1695,7 @@ function vaultSlotsAdjustMax(delta) {
   if (val < 2) val = 2;
   if (val > 20) val = 20;
   el.textContent = val;
+  vaultSlotsRefreshCreateSummary();
 }
 
 function vaultSlotsAdjustCourts(delta) {
@@ -1649,6 +1705,7 @@ function vaultSlotsAdjustCourts(delta) {
   if (val < 1) val = 1;
   if (val > 20) val = 20;
   el.textContent = val;
+  vaultSlotsRefreshCreateSummary();
 }
 
 async function vaultSlotsSubmitNewSlot(mode) {
@@ -1832,9 +1889,9 @@ function vaultSlotsManagePlayersHtml(draft) {
       const name = claimDisplayName(c);
       const isGuest = !!(c.player && (c.player.guest || c.player.unrated)) || /\(guest(?:\s+[a-z0-9]+)?\)$/i.test(String(name || ''));
       const ratingNum = Number(c.player && c.player.clubRating);
-      const paidHtml = _vsClaimPaid(c)
-        ? '<span class="mc-slot-paid-badge">' + _vsEscape(t('paid') || 'Paid') + '</span>'
-        : (rowKind === 'confirmed' && _vsSlotCostPerPlayer(slot) ? '<span class="mc-slot-unpaid-badge">' + _vsEscape(t('unpaid') || 'Unpaid') + '</span>' : '');
+      const paidHtml = rowKind === 'confirmed' && _vsSlotCostPerPlayer(slot)
+        ? '<button type="button" class="vs-payment-toggle ' + (_vsClaimPaid(c) ? 'mc-slot-paid-badge' : 'mc-slot-unpaid-badge') + '" onclick="vaultSlotsToggleClaimPaid(\'' + _vsEscape(c.id) + '\',\'' + _vsEscape(slotId) + '\')" aria-pressed="' + (_vsClaimPaid(c) ? 'true' : 'false') + '" title="Toggle paid / unpaid">' + _vsEscape(_vsClaimPaid(c) ? (t('paid') || 'Paid') : (t('unpaid') || 'Unpaid')) + '</button>'
+        : '';
       const ratingHtml = (!isGuest && Number.isFinite(ratingNum)) ? '<span class="mc-slot-rating-badge">' + ratingNum.toFixed(1) + '</span>' : '';
       const prefix = rowKind === 'waitlist'
         ? '<span class="mc-slot-wait-num">⏳' + (i + 1) + '</span>'
@@ -2007,9 +2064,9 @@ function vaultSlotsRenderManageDraft(draft) {
       const isGuest = !!(c.player && (c.player.guest || c.player.unrated)) || /\(guest(?:\s+[a-z0-9]+)?\)$/i.test(String(name || ''));
       const ratingRaw = c.player && c.player.clubRating;
       const ratingNum = Number(ratingRaw);
-      const paidHtml = _vsClaimPaid(c)
-        ? `<span class="mc-slot-paid-badge">${_vsEscape(t('paid') || 'Paid')}</span>`
-        : (rowKind === 'confirmed' && _vsSlotCostPerPlayer(slot) ? `<span class="mc-slot-unpaid-badge">${_vsEscape(t('unpaid') || 'Unpaid')}</span>` : '');
+      const paidHtml = rowKind === 'confirmed' && _vsSlotCostPerPlayer(slot)
+        ? `<button type="button" class="vs-payment-toggle ${_vsClaimPaid(c) ? 'mc-slot-paid-badge' : 'mc-slot-unpaid-badge'}" onclick="vaultSlotsToggleClaimPaid('${_vsEscape(c.id)}','${_vsEscape(slotId)}')" aria-pressed="${_vsClaimPaid(c) ? 'true' : 'false'}" title="Toggle paid / unpaid">${_vsEscape(_vsClaimPaid(c) ? (t('paid') || 'Paid') : (t('unpaid') || 'Unpaid'))}</button>`
+        : '';
       const ratingHtml = (!isGuest && isFinite(ratingNum)) ? `<span class="mc-slot-rating-badge">${ratingNum.toFixed(1)}</span>` : '';
       const prefix = rowKind === 'waitlist'
         ? `<span class="mc-slot-wait-num">⏳${i + 1}</span>`
@@ -2485,6 +2542,131 @@ async function vaultSlotsDeleteFromManage(slotId) {
   }
 }
 
+var _vsPaymentToggleBusy = new Set();
+
+function _vsSetClaimPaidInSlotList(slots, claimId, slotId, paidAt) {
+  if (!Array.isArray(slots)) return false;
+  var changed = false;
+  slots.forEach(function(slot) {
+    if (!slot || String(slot.id || '') !== String(slotId)) return;
+    var claims = Array.isArray(slot.claims) ? slot.claims : [];
+    claims.forEach(function(c) {
+      if (c && String(c.id || '') === String(claimId)) {
+        c.paid_at = paidAt;
+        changed = true;
+      }
+    });
+  });
+  return changed;
+}
+
+async function _vsApplyClaimPaidLocal(claimId, slotId, paidAt) {
+  claimId = String(claimId || '');
+  slotId = String(slotId || '');
+  if (!claimId || !slotId) return;
+
+  // 1) Update every live in-memory view first so all pages see the same value
+  // immediately, without waiting for Supabase or a manual refresh.
+  if (_vsManageDraft && String(_vsManageDraft.slotId) === slotId) {
+    _vsSetClaimPaidInSlotList([_vsManageDraft.slot], claimId, slotId, paidAt);
+    _vsSetClaimPaidInSlotList([_vsManageDraft.originalSlot], claimId, slotId, paidAt);
+  }
+  _vsSetClaimPaidInSlotList(_mcsRawSlotsCache, claimId, slotId, paidAt);
+  if (_vhsLocalCache && Array.isArray(_vhsLocalCache.slots)) {
+    _vsSetClaimPaidInSlotList(_vhsLocalCache.slots, claimId, slotId, paidAt);
+    _vhsLocalCache.syncedAt = Date.now();
+  }
+
+  // 2) Persist the same mutation into both local slot stores.
+  var clubId = '';
+  try {
+    var club = (typeof getMyClub === 'function') ? getMyClub() : null;
+    clubId = String((club && club.id) || localStorage.getItem('kbrr_my_club_id') || '');
+  } catch (_) {}
+
+  if (clubId && window.SCSOfflineDB) {
+    try {
+      var vaultRow = await SCSOfflineDB.getVaultSlotsCache(clubId).catch(function(){ return null; });
+      if (vaultRow && Array.isArray(vaultRow.slots)) {
+        _vsSetClaimPaidInSlotList(vaultRow.slots, claimId, slotId, paidAt);
+        await SCSOfflineDB.saveVaultSlotsCache(clubId, vaultRow.slots).catch(function(){});
+        _vhsLocalCache = { clubId:clubId, syncedAt:Date.now(), slots:vaultRow.slots };
+        _vhsLocalCacheClubId = clubId;
+      }
+    } catch (_) {}
+
+    try {
+      var snapRow = await SCSOfflineDB.getClubSnapshot(clubId).catch(function(){ return null; });
+      var snap = snapRow && snapRow.data ? snapRow.data : null;
+      if (snap) {
+        if (Array.isArray(snap.slotClaims)) {
+          snap.slotClaims.forEach(function(c) {
+            if (c && String(c.id || '') === claimId) c.paid_at = paidAt;
+          });
+        }
+        _vsSetClaimPaidInSlotList(snap.slots, claimId, slotId, paidAt);
+        snap.syncedAt = Date.now();
+        await SCSOfflineDB.saveClubSnapshot(clubId, snap).catch(function(){});
+      }
+    } catch (_) {}
+  }
+
+  // 3) Repaint any already-mounted local views from the updated cache only.
+  try {
+    if (Array.isArray(_mcsRawSlotsCache) && _mcsRawSlotsCache.length) {
+      _mcsApplyCachedSlotView();
+      var mcSection = document.getElementById('mcUpcomingSlots');
+      if (mcSection) renderMyCardSlotsUI(false);
+    }
+  } catch (_) {}
+  try {
+    var vaultPage = document.getElementById('vaultSlotsPage');
+    if (vaultPage) renderVaultHomeSlotsUI(false);
+  } catch (_) {}
+  try {
+    if (typeof myHubRenderQuickSlots === 'function') myHubRenderQuickSlots();
+  } catch (_) {}
+
+  try {
+    window.dispatchEvent(new CustomEvent('scs:local-claim-updated', {
+      detail:{ claimId:claimId, slotId:slotId, paid_at:paidAt, clubId:clubId }
+    }));
+  } catch (_) {}
+}
+
+async function vaultSlotsToggleClaimPaid(claimId, slotId) {
+  claimId = String(claimId || '');
+  slotId = String(slotId || '');
+  if (!claimId || !slotId || _vsPaymentToggleBusy.has(claimId)) return;
+  if (typeof sbPatch !== 'function') return;
+
+  // Reuse the existing confirmed slot_claims row, also for unregistered players.
+  var draft = _vsManageDraft && String(_vsManageDraft.slotId) === slotId ? _vsManageDraft : null;
+  var sources = [draft && draft.slot].concat(
+    _vhsLocalCache && Array.isArray(_vhsLocalCache.slots) ? _vhsLocalCache.slots : [],
+    Array.isArray(_mcsRawSlotsCache) ? _mcsRawSlotsCache : []
+  );
+  var sourceSlot = sources.find(function(row) { return row && String(row.id) === slotId; });
+  var claim = sourceSlot && Array.isArray(sourceSlot.claims)
+    ? sourceSlot.claims.find(function(c) { return c && String(c.id) === claimId; }) : null;
+  if (!claim || claim._draftAdded || String(claim.status || '').toLowerCase() !== 'confirmed') return;
+
+  var nextPaidAt = _vsClaimPaid(claim) ? null : new Date().toISOString();
+  _vsPaymentToggleBusy.add(claimId);
+  try {
+    // Confirm the server write before updating any local view.
+    await sbPatch('slot_claims', 'id=eq.' + encodeURIComponent(claimId) + '&slot_id=eq.' + encodeURIComponent(slotId), { paid_at: nextPaidAt });
+    await _vsApplyClaimPaidLocal(claimId, slotId, nextPaidAt);
+    if (draft) vaultSlotsRefreshManagePlayers(draft);
+    if (typeof showToast === 'function') showToast(nextPaidAt ? (t('paymentMarkedPaid') || 'Payment marked paid') : (t('unpaid') || 'Unpaid'));
+  } catch (e) {
+    if (typeof showToast === 'function') showToast(e.message || 'Unable to update payment');
+    else alert(e.message || 'Unable to update payment');
+  } finally {
+    _vsPaymentToggleBusy.delete(claimId);
+  }
+}
+
 async function vaultSlotsSaveManage(slotId, andPost) {
   const draft = vaultSlotsDraftReadForm();
   const slotData = (draft && String(draft.slotId) === String(slotId)) ? draft.slot : null;
@@ -2569,6 +2751,20 @@ async function vaultSlotsRemoveClaim(claimId, slotId) {
   } catch(e) { alert('Failed to remove: ' + e.message); }
 }
 
+// Club access permits conducting the slot without occupying a player place.
+async function scsCanConductClubSlot(clubId, userOverride) {
+  const user=userOverride || (typeof authGetUser==='function'?authGetUser():null);
+  if(!user?.id||!clubId)return false;
+  await window.SCSClubSport?.ensure(clubId);
+  const scope='club_id=eq.'+encodeURIComponent(clubId)+'&user_account_id=eq.'+encodeURIComponent(user.id);
+  const [members,grants,owned]=await Promise.all([
+    sbGet('memberships',scope+'&select=player_id').catch(()=>[]),
+    sbGet('user_club_roles',scope+'&select=vault_verified,organiser_verified').catch(()=>[]),
+    sbGet('clubs','id=eq.'+encodeURIComponent(clubId)+'&created_by=eq.'+encodeURIComponent(user.id)+'&select=id').catch(()=>[])
+  ]);
+  return !!members.length||!!owned.length||grants.some(g=>g.vault_verified===true||g.organiser_verified===true);
+}
+
 async function vaultSlotsStartRoundsFromSlot(slotId) {
   const club = (typeof getMyClub === 'function') ? getMyClub() : null;
   if (!club || !club.id) { alert(t('noClubSelected') || 'No club selected'); return; }
@@ -2593,19 +2789,10 @@ async function vaultSlotsStartRoundsFromSlot(slotId) {
     const sessionMode = _vsSlotSessionMode(slot);
     const claims = (slot.claims || []).filter(c => c.status === 'confirmed');
 
-    // Use the same permission rule as the Dashboard Start Session action:
-    // the signed-in player must be one of the confirmed slot players.
-    const authUser = (typeof authGetUser === 'function') ? authGetUser() : null;
-    if (authUser && authUser.id) {
-      const myMemberships = await sbGet('memberships',
-        `club_id=eq.${club.id}&user_account_id=eq.${authUser.id}&select=player_id`
-      ).catch(() => []);
-      const myPlayerIds = new Set((myMemberships || []).map(m => String(m.player_id || '')).filter(Boolean));
-      const joined = claims.some(c => myPlayerIds.has(String(c.player_id || '')));
-      if (!joined) {
-        alert(t('joinSlotToStart') || 'Join this slot to start');
-        return;
-      }
+    if(String(slot.club_id||club.id)!==String(club.id))throw new Error('Select this slot’s club before starting its rounds.');
+    if(!await scsCanConductClubSlot(club.id)) {
+      alert('Sign in to this club to start its rounds.');
+      return;
     }
     const playerIds = [...new Set((claims || []).map(c => c.player_id).filter(Boolean).map(String))];
     if (playerIds.length < 4) {
@@ -2656,6 +2843,9 @@ async function vaultSlotsStartRoundsFromSlot(slotId) {
     if (hasExistingSession && !confirm(t('startSlotReplaceConfirm') || 'Start rounds from this slot? This will replace the current session players and reset current rounds.')) {
       return;
     }
+
+    // Slot booking/payment workflows keep their existing Normal session behavior.
+    if(window.SCSRoundStorage&&!SCSRoundStorage.begin('normal'))return;
 
     // Create and link the live session before changing the local round state.
     // This prevents a failed DB start from merely importing players and allows
@@ -2743,6 +2933,18 @@ async function vaultSlotsRefresh() {
 function vaultSlotsCloseDateSheet(e) {
   if (e && e.target !== document.getElementById('vsDateSheetOverlay')) return;
 
+  // Build 1135: the title-bar X acts as Back while editing a Create Slot
+  // section.  Return to the Summary menu instead of closing the entire
+  // composer.  Clicking the dimmed overlay still performs a full close.
+  if (!e) {
+    var createForm = document.querySelector('#vsDateSheetContent .vs-post-sample-layout');
+    var summary = createForm && createForm.querySelector('.vs-create-summary');
+    if (createForm && summary && getComputedStyle(summary).display === 'none') {
+      if (typeof vaultSlotsSetCreateTab === 'function') vaultSlotsSetCreateTab('summary');
+      return;
+    }
+  }
+
   // Create Slot is a child sheet of Slot Manager.  Closing this sheet must
   // always return to Slot Manager, including when Slot Manager itself was
   // opened from Assist.  The Slot Manager close button is responsible for
@@ -2760,6 +2962,14 @@ function vaultSlotsCloseDateSheet(e) {
 
   const overlay = document.getElementById('vsDateSheetOverlay');
   if (overlay) overlay.style.display = 'none';
+
+  // Build 1136: Create Slot was launched from the Add Slot calendar.
+  // Closing the composer from its Summary returns to that same Add Slot page,
+  // not to the normal Upcoming/Completed overview.
+  window._scsVaultAddSlotMode = true;
+  if (typeof renderVaultHomeSlotsUI === 'function') {
+    Promise.resolve(renderVaultHomeSlotsUI(false)).catch(function(){});
+  }
 }
 
 /* ══════════════════════════════════════════════
@@ -2819,11 +3029,38 @@ var _mcsDebugInfo = null; // temporary diagnostics for club filtering
 var _mcsRefreshQueued = false;
 var _mcsRefreshTimer = null;
 var _mcsDataSignature = '';
+// Build 1121: keep the raw local/server slot collection in memory so the
+// Upcoming / All toggle is a pure local filter + render. It must never trigger
+// a network fetch just because the user changes the view.
+var _mcsRawSlotsCache = [];
 var _mcsManualRefreshBusy = false;
 var _mcsSlotView = (function() {
   try { return localStorage.getItem('scs_my_slots_view') === 'all' ? 'all' : 'upcoming'; }
   catch (e) { return 'upcoming'; }
 })();
+var _mcsSlotLayout = (function() {
+  try { return localStorage.getItem('scs_my_slots_layout') === 'calendar' ? 'calendar' : 'compact'; }
+  catch (e) { return 'compact'; }
+})();
+
+function _mcsUpdateLayoutControls() {
+  var compactBtn = document.getElementById('mcSlotsLayoutCompact');
+  var calendarBtn = document.getElementById('mcSlotsLayoutCalendar');
+  var panel = document.querySelector('#mcUpcomingSlots .mc-slots-calendar-panel');
+  var isCalendar = _mcsSlotLayout === 'calendar';
+  if (compactBtn) { compactBtn.classList.toggle('is-active', !isCalendar); compactBtn.setAttribute('aria-selected', isCalendar ? 'false' : 'true'); }
+  if (calendarBtn) { calendarBtn.classList.toggle('is-active', isCalendar); calendarBtn.setAttribute('aria-selected', isCalendar ? 'true' : 'false'); }
+  if (panel) panel.hidden = !isCalendar;
+}
+
+function myCardSlotsSetLayout(layout) {
+  var next = layout === 'calendar' ? 'calendar' : 'compact';
+  if (_mcsSlotLayout === next) return;
+  _mcsSlotLayout = next;
+  try { localStorage.setItem('scs_my_slots_layout', next); } catch (e) {}
+  _mcsUpdateLayoutControls();
+  renderMyCardSlotsUI(false);
+}
 
 function _mcsIsPlayedForViewer(slot) {
   if (!_mcsIsPlayedSlot(slot)) return false;
@@ -2862,7 +3099,10 @@ function myCardSlotsSetView(view) {
   _mcsCarouselSlotId = null;
   _mcsSelectedDateStr = null;
   _mcsUpdateViewControls();
-  renderMyCardSlotsUI(true);
+  // Build 1121: switch views from the already downloaded in-memory/local
+  // dataset. Server sync is handled separately by the existing sync gateway.
+  _mcsApplyCachedSlotView();
+  renderMyCardSlotsUI(false);
 }
 
 
@@ -3153,126 +3393,29 @@ async function _mcsGetPlayerClubMemberships() {
   var user = (typeof authGetUser === 'function') ? authGetUser() : null;
   if (!user || typeof sbGet !== 'function') return [];
 
-  // Profile/MyCard is player based.  The correct first source of truth is
-  // memberships.user_account_id, because this is how the logged-in app user is
-  // linked to a club player.  Do not depend on Vault/getMyClub() here.
-  var userIds = [];
-  function addUserId(v) {
-    v = String(v || '').trim();
-    if (v && userIds.indexOf(v) < 0) userIds.push(v);
-  }
-  addUserId(user.id);
-  addUserId(user.userId);
-  addUserId(user.account_id);
-  addUserId(user.user_account_id);
-
-  var selectPlain = 'select=id,club_id,player_id,nickname,club_rating,user_account_id';
-  var rows = [];
-  var seen = {};
-
-  function addRows(list) {
-    (list || []).forEach(function(m) {
-      if (!m || !m.club_id) return;
-      var playerKey = m.player_id ? String(m.player_id) : ('nick:' + String(m.nickname || ''));
-      var key = String(m.club_id) + '|' + playerKey;
-      if (seen[key]) return;
-      seen[key] = true;
-      rows.push(m);
-    });
-  }
-
-  // Use the same simple membership source as the My Clubs screen first.  A club
-  // membership is enough to show private slots, even if older rows are missing
-  // player_id or rating details.
-  if (user.id) {
-    var simpleLinked = await sbGet('memberships',
-      'user_account_id=eq.' + user.id + '&select=id,club_id,player_id,nickname,club_rating,user_account_id'
-    ).catch(function(e) {
-      console.log('[MyCardSlots] simple membership lookup failed', e);
-      return [];
-    });
-    addRows(simpleLinked);
-  }
-
-  // 1) Normal path: linked memberships for this logged-in account.
-  for (var ui = 0; ui < userIds.length; ui++) {
-    var linked = await sbGet('memberships',
-      'user_account_id=eq.' + encodeURIComponent(userIds[ui]) + '&' + selectPlain + '&order=nickname.asc'
-    ).catch(function(e) {
-      console.log('[MyCardSlots] linked membership lookup failed', e);
-      return [];
-    });
-    addRows(linked);
-  }
-
-  // 2) Nickname fallback for older rows that are not linked yet. This must only
-  // accept unlinked rows or rows already linked to this login.
-  var names = [];
-  function addName(v) {
-    v = String(v || '').trim();
-    if (!v) return;
-    var exists = names.some(function(n){ return n.toLowerCase() === v.toLowerCase(); });
-    if (!exists) names.push(v);
-  }
+  // V212: use the canonical account UUID, never the display name / username.
+  // A linked account is the source of MyCard membership data. Unlinked legacy
+  // player records require explicit linking; viewing slots must not claim them.
+  var accountId = String(user.id || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId)) return [];
   var profile = (typeof getMyPlayer === 'function') ? getMyPlayer() : null;
-  addName(user.nickname);
-  addName(user.displayName);
-  addName(user.name);
-  addName(profile && profile.name);
-  addName(profile && profile.nickname);
-  addName(profile && profile.displayName);
-  (rows || []).forEach(function(m){ addName(m.nickname); });
-
-  for (var ni = 0; ni < names.length; ni++) {
-    var byNick = await sbGet('memberships',
-      'nickname=ilike.' + encodeURIComponent(names[ni]) + '&' + selectPlain + '&order=nickname.asc'
-    ).catch(function(){ return []; });
-
-    byNick = (byNick || []).filter(function(m) {
-      if (!m.user_account_id) return true;
-      return userIds.indexOf(String(m.user_account_id)) >= 0;
-    });
-    addRows(byNick);
-  }
-
-  // 3) Player-account fallback, for schemas where players are linked but
-  // memberships are not.
-  for (var pi = 0; pi < userIds.length; pi++) {
-    var linkedPlayers = await sbGet('players',
-      'user_account_id=eq.' + encodeURIComponent(userIds[pi]) + '&select=id,gender,global_rating'
-    ).catch(function(){ return []; });
-    var pids = [...new Set((linkedPlayers || []).map(function(p){ return p && p.id; }).filter(Boolean).map(String))];
-    if (pids.length) {
-      var byPlayer = await sbGet('memberships',
-        'player_id=in.(' + pids.join(',') + ')&' + selectPlain + '&order=nickname.asc'
-      ).catch(function(){ return []; });
-      addRows(byPlayer);
-    }
-  }
-
-  if (!rows.length) {
-    console.log('[MyCardSlots] no memberships found for user', user);
-    return [];
-  }
-
-  var bestByClub = {};
-  rows.forEach(function(m) {
-    var cid = String(m.club_id || '');
-    if (!cid) return;
-    var existing = bestByClub[cid];
-    if (!existing || (!existing.player_id && m.player_id)) bestByClub[cid] = m;
+  var rows = await sbGet('memberships',
+    'user_account_id=eq.' + encodeURIComponent(accountId) +
+    '&select=id,club_id,player_id,nickname,club_rating,user_account_id&order=nickname.asc');
+  // Do not use nickname matching or automatically mutate membership links.
+  // Return only records explicitly linked to this account, even if a cached
+  // response or old data contains another account's row.
+  rows = (Array.isArray(rows) ? rows : []).filter(function(m) {
+    return m && m.club_id && String(m.user_account_id || '').toLowerCase() === accountId.toLowerCase();
   });
-  rows = Object.keys(bestByClub).map(function(cid) { return bestByClub[cid]; });
-
-  // Best effort: link unlinked nickname matches to this account.
-  var primaryUserId = userIds[0] || null;
-  if (primaryUserId && typeof sbPatch === 'function') {
-    rows.forEach(function(m) {
-      if (!m.user_account_id && m.id) {
-        sbPatch('memberships', 'id=eq.' + m.id, { user_account_id: primaryUserId }).catch(function(){});
-      }
-    });
-  }
+  var bestByClub = new Map();
+  rows.forEach(function(m) {
+    var cid = String(m.club_id);
+    var existing = bestByClub.get(cid);
+    if (!existing || (!existing.player_id && m.player_id)) bestByClub.set(cid, m);
+  });
+  rows = Array.from(bestByClub.values());
+  if (!rows.length) return [];
 
   var playerIds = [...new Set(rows.map(function(m){ return m.player_id; }).filter(Boolean).map(String))];
   var playerMap = {};
@@ -3673,6 +3816,66 @@ async function dbGetVisibleSlotsForRange(startDateStr, endDateStr) {
   });
 }
 
+function _mcsMergeRawSlots(a, b) {
+  var map = new Map();
+  ;(a || []).concat(b || []).forEach(function(slot) {
+    if (!slot) return;
+    var key = String(slot.id || '') || [slot.club_id, slot.slot_date, slot.start_time].join('|');
+    if (key) map.set(key, slot);
+  });
+  return Array.from(map.values());
+}
+
+function _mcsApplyCachedSlotView() {
+  var clubIds = Object.keys(_mcsCurrentPlayersByClub || {});
+  var filteredSlots = (_mcsRawSlotsCache || []).filter(function(slot) {
+    var cid = String(slot.club_id || slot._viewerClubId || '').trim();
+    var isPrivate = String(slot.visibility || 'private').toLowerCase() !== 'public';
+    var isMyClub = clubIds.indexOf(cid) >= 0;
+    if (isPrivate && !isMyClub) return false;
+
+    var club = _mcsClubsById[cid];
+    if (club) {
+      slot._viewerClubId = cid;
+      slot._viewerClubName = club.name;
+      slot._viewerClubColor = club.color;
+    }
+    slot._clubFilterMatched = isMyClub;
+    if (_mcsIsPostedFutureSlot(slot)) return _mcsIsEligibleSlot(slot, _mcsPlayerForSlot(slot));
+    if (_mcsSlotView === 'all') return _mcsIsPlayedForViewer(slot);
+    return _mcsIsPlayedUnpaidForViewer(slot);
+  });
+
+  _mcsSlotsByDate = _mcsGroupSlotsByDate(filteredSlots);
+  _mcsDataSignature = _mcsBuildSlotsSignature(_mcsSlotsByDate);
+}
+
+async function _mcsReadSelectedClubSnapshotSlots() {
+  try {
+    if (typeof scsGetLocalClubSnapshot !== 'function') return [];
+    var club = (typeof getMyClub === 'function') ? getMyClub() : null;
+    var clubId = String((club && club.id) || localStorage.getItem('kbrr_my_club_id') || '').trim();
+    if (!clubId) return [];
+    var snap = await scsGetLocalClubSnapshot(clubId);
+    if (!snap || !Array.isArray(snap.slots)) return [];
+
+    var claimsBySlot = {};
+    ;(snap.slotClaims || []).forEach(function(claim) {
+      if (!claim || !claim.slot_id) return;
+      var sid = String(claim.slot_id);
+      (claimsBySlot[sid] = claimsBySlot[sid] || []).push(claim);
+    });
+    return snap.slots.map(function(slot) {
+      if (!slot) return slot;
+      var copy = Object.assign({}, slot);
+      if (!Array.isArray(copy.claims)) copy.claims = claimsBySlot[String(copy.id)] || [];
+      return copy;
+    });
+  } catch (e) {
+    return [];
+  }
+}
+
 async function _mcsLoadMonthSlots() {
   var monthFirst = _vsDateStr(_mcsCalYear, _mcsCalMonth, 1);
   var last = _mcsMonthDataEndDateStr(_mcsCalYear, _mcsCalMonth);
@@ -3725,27 +3928,10 @@ async function _mcsLoadMonthSlots() {
     // Important: load visible slots first, then filter in JS by club_id.
     // This avoids PostgREST query differences and proves the calendar/render path
     // is independent from membership lookup.
-    var allSlots = _mcsApplyPendingProbabilities(await dbGetVisibleSlotsForRange(first, last));
-    var filteredSlots = (allSlots || []).filter(function(slot) {
-      var cid = String(slot.club_id || slot._viewerClubId || '').trim();
-      var isPrivate = String(slot.visibility || 'private').toLowerCase() !== 'public';
-      var isMyClub = clubIds.indexOf(cid) >= 0;
-      if (isPrivate && !isMyClub) return false;
-
-      var club = _mcsClubsById[cid];
-      if (club) {
-        slot._viewerClubId = cid;
-        slot._viewerClubName = club.name;
-        slot._viewerClubColor = club.color;
-      }
-      slot._clubFilterMatched = isMyClub;
-      if (_mcsIsPostedFutureSlot(slot)) return _mcsIsEligibleSlot(slot, _mcsPlayerForSlot(slot));
-      if (_mcsSlotView === 'all') return _mcsIsPlayedForViewer(slot);
-      return _mcsIsPlayedUnpaidForViewer(slot);
-    });
-
-    _mcsSlotsByDate = _mcsGroupSlotsByDate(filteredSlots);
-    _mcsDataSignature = _mcsBuildSlotsSignature(_mcsSlotsByDate);
+    var localSnapshotSlots = await _mcsReadSelectedClubSnapshotSlots();
+    var serverSlots = _mcsApplyPendingProbabilities(await dbGetVisibleSlotsForRange(first, last));
+    _mcsRawSlotsCache = _mcsMergeRawSlots(localSnapshotSlots, serverSlots);
+    _mcsApplyCachedSlotView();
     _mcsMaybeShowSlotAnnouncement();
     _mcsFlushProbabilityQueue();
   } catch (e) {
@@ -3941,7 +4127,7 @@ function _mcsGenderIcon(claim) {
   return '<img src="' + img + '" class="gender-icon mc-slot-gender-img" alt="' + (gender === 'female' ? 'Female' : 'Male') + '">';
 }
 
-function _mcsRenderClaimRow(claim, idx, kind) {
+function _mcsRenderClaimRow(claim, idx, kind, managerSlot) {
   var name = _mcsClaimPlayerName(claim);
   var rating = _mcsClaimRatingText(claim);
   var probability = Number(claim && claim.join_probability);
@@ -3954,17 +4140,20 @@ function _mcsRenderClaimRow(claim, idx, kind) {
     : (kind === 'late_cancelled'
       ? '<span class="mc-slot-wait-num">Late</span><span class="mc-slot-avatar mc-slot-gender-avatar">' + _mcsGenderIcon(claim) + '</span>'
       : '<span class="mc-slot-confirm-icon' + probabilityClass + '">✓</span><span class="mc-slot-avatar mc-slot-gender-avatar">' + _mcsGenderIcon(claim) + '</span>');
-  var paidHtml = _vsClaimPaid(claim)
-    ? '<span class="mc-slot-paid-badge">' + _vsEscape(t('paid') || 'Paid') + '</span>'
-    : '<span class="mc-slot-unpaid-badge">' + _vsEscape(t('unpaid') || 'Unpaid') + '</span>';
+  var canTogglePayment = !!(managerSlot && claim && claim.id && kind === 'confirmed' && String(claim.status || '').toLowerCase() === 'confirmed');
+  var paidHtml = canTogglePayment
+    ? '<button type="button" class="vs-payment-toggle ' + (_vsClaimPaid(claim) ? 'mc-slot-paid-badge' : 'mc-slot-unpaid-badge') + '" onclick="event.stopPropagation();vaultSlotsToggleClaimPaid(\'' + _vsEscape(claim.id) + '\',\'' + _vsEscape(managerSlot.id) + '\')" aria-pressed="' + (_vsClaimPaid(claim) ? 'true' : 'false') + '">' + _vsEscape(_vsClaimPaid(claim) ? (t('paid') || 'Paid') : (t('unpaid') || 'Unpaid')) + '</button>'
+    : (_vsClaimPaid(claim)
+      ? '<span class="mc-slot-paid-badge">' + _vsEscape(t('paid') || 'Paid') + '</span>'
+      : '<span class="mc-slot-unpaid-badge">' + _vsEscape(t('unpaid') || 'Unpaid') + '</span>');
   var probabilityHtml = hasProbability
     ? '<span class="mc-slot-probability-badge probability-' + probability + '">' + probability + '%</span>'
     : '<span class="mc-slot-probability-badge is-pending">—</span>';
   var metaParts = [];
   if (probabilityHtml) metaParts.push(probabilityHtml);
-  if (paidHtml) metaParts.push(paidHtml);
   if (rating) metaParts.push('<span class="mc-slot-rating-badge"><span class="mc-slot-rating-star">★</span>' + _vsEscape(rating) + '</span>');
-  var metaHtml = metaParts.join('<span class="mc-slot-meta-separator" aria-hidden="true">•</span>');
+  if (paidHtml) metaParts.push(paidHtml);
+  var metaHtml = metaParts.join('');
   return '<div class="mc-slot-player-row mc-slot-player-row-two-line' + rowClass + '">' +
     '<div class="mc-slot-player-icons">' + prefix + '</div>' +
     '<div class="mc-slot-player-content">' +
@@ -3974,7 +4163,7 @@ function _mcsRenderClaimRow(claim, idx, kind) {
   '</div>';
 }
 
-function _mcsRenderClaimList(slot, canReviewPending) {
+function _mcsRenderClaimList(slot, canReviewPending, managerPayment) {
   var claims = _vsSortClaimsQueue(slot.claims || []);
   var maxPlayers = Math.max(0, Number(slot.max_players || 0));
   var queue = claims.filter(_vsIsQueuedClaim);
@@ -3986,7 +4175,7 @@ function _mcsRenderClaimList(slot, canReviewPending) {
     ? '<div class="mc-slot-payment-summary"><span>' + _vsEscape(t('cost') || 'Cost') + '</span><strong>' + _vsEscape(costLabel) + '</strong></div>'
     : '';
   var renderQueueRow = function(c, i, kind) {
-    if (c.status !== 'pending') return _mcsRenderClaimRow(c, i, kind);
+    if (c.status !== 'pending') return _mcsRenderClaimRow(c, i, kind, managerPayment ? slot : null);
     var combined = !!(c.player && c.player.clubJoinRequest);
     var approveLabel = combined ? _vsT('approveClubAndSlot', 'Approve Club & Slot') : _vsT('approveSlot', 'Approve Slot');
     var actions = canReviewPending
@@ -4075,7 +4264,7 @@ function _mcsRenderSlotCard(slot, opts) {
       '</div>'
     : '';
 
-  return '<div class="mc-slot-card' + (isOpen ? ' is-expanded' : '') + joinedClass + compactClass + playedClass + unpaidClass + (genderClass ? ' ' + genderClass : '') + '" data-slot-id="' + sid + '" style="--mc-club-color:' + _vsEscape(clubColor) + ';--slot-fill:' + fillPct + '%;--slot-status-color:' + _vsEscape(fillColor) + '">' +
+  return '<div class="mc-slot-card' + (isOpen ? ' is-expanded' : '') + joinedClass + compactClass + playedClass + unpaidClass + (genderClass ? ' ' + genderClass : '') + '" data-slot-id="' + sid + '" data-club-id="' + _vsEscape(slot.club_id || club.id || '') + '" style="--mc-club-color:' + _vsEscape(clubColor) + ';--slot-fill:' + fillPct + '%;--slot-status-color:' + _vsEscape(fillColor) + '">' +
     '<div class="mc-slot-titlebar"><span>' + _vsEscape(club.name || 'Club') + '</span><strong>' + _vsEscape(_vsSlotGenderLabel(slot)) + '</strong></div>' +
     _mcsRenderProbabilityDistribution(slot) +
     _mcsRenderJoinProbability(slot, viewerClaim) +
@@ -4086,7 +4275,7 @@ function _mcsRenderSlotCard(slot, opts) {
       '</div>' +
       '<div class="mc-slot-main">' +
         '<div>' +
-          '<div class="mc-slot-time">' + _vsFormatTime(slot.start_time) + ' – ' + _vsFormatTime(slot.end_time) + '</div>' +
+          '<div class="mc-slot-time">' + _vsEscape(_mcsFormatDateTitle(slot.slot_date)) + ' · ' + _vsFormatTime(slot.start_time) + ' – ' + _vsFormatTime(slot.end_time) + '</div>' +
           _vsSlotVenueHtml(slot) +
           '<div class="mc-slot-info-row">' +
             _vsSessionMetaHtml(slot, true) +
@@ -4334,6 +4523,7 @@ async function renderMyCardSlotsUI(loadFresh) {
   var countEl = document.getElementById('mcSlotsCount');
   if (!section || !listEl) return;
   _mcsUpdateViewControls();
+  _mcsUpdateLayoutControls();
   _vsRenderWeekdayLabels(section);
 
   var today = new Date();
@@ -4379,13 +4569,14 @@ async function renderMyCardSlotsUI(loadFresh) {
   if (countEl) countEl.textContent = dateCount;
 
 
-  _mcsRenderCalendarGrid();
+  if (_mcsSlotLayout === 'calendar') _mcsRenderCalendarGrid();
 
   var slots = _vsFlattenSlotsByDate(_mcsSlotsByDate);
   if (!slots.length) {
     if (titleEl) titleEl.textContent = _mcsFormatDateTitle(_mcsSelectedDateStr);
     listEl.innerHTML = '<div class="mc-slots-empty">' + (_mcsSlotView === 'all' ? (t('noSlots') || 'No slots') : (t('noUpcomingSlots') || 'No upcoming slots')) + '</div>';
     _mcsNormalizeSlotActionLabels(listEl);
+    if (typeof myHubRenderQuickSlots === 'function') myHubRenderQuickSlots();
     return;
   }
   var focusedIndex = _mcsCarouselSlotId
@@ -4393,9 +4584,18 @@ async function renderMyCardSlotsUI(loadFresh) {
     : -1;
   var startIndex = focusedIndex >= 0 ? focusedIndex : _vsFindFirstSlideForDate(slots, _mcsSelectedDateStr);
   _mcsCarouselIndex = startIndex;
+  if (_mcsSlotLayout === 'compact') {
+    if (titleEl) titleEl.textContent = '';
+    listEl.innerHTML = slots.map(function(slot) { return _mcsRenderSlotCard(slot); }).join('');
+    _mcsNormalizeSlotActionLabels(listEl);
+    if (typeof myHubRenderQuickSlots === 'function') myHubRenderQuickSlots();
+    return;
+  }
+
   if (titleEl) titleEl.textContent = _mcsFormatDateTitle(slots[startIndex].__carouselDate);
   listEl.innerHTML = _vsRenderSlotCarousel(slots, function(slot) { return _mcsRenderSlotCard(slot); }, 'mcSlotsCarousel');
   _mcsNormalizeSlotActionLabels(listEl);
+  if (typeof myHubRenderQuickSlots === 'function') myHubRenderQuickSlots();
   _vsInitSlotCarousel('mcSlotsCarousel', startIndex, function(index) {
     _mcsCarouselIndex = index;
     if (slots[index] && slots[index].__carouselDate) {
@@ -4592,6 +4792,18 @@ var _vhsExpandedSlotId = null;
 var _vhsCarouselSlotId = null;
 var _vhsLoadGeneration = 0;
 var _vhsSlotView = 'upcoming';
+var _vhsExpandedOverview = 'upcoming';
+var _vhsCompletedShowAll = false;
+var _vhsCompletedInitialLimit = 10;
+var _vhsCompletedPaymentFilter = 'all';
+// Build 1099: Club Manager slots are local-first. Supabase is the sync source,
+// IndexedDB is the render source, so expanding Completed / changing payment
+// filters never waits on the network.
+var _vhsLocalCache = null;
+var _vhsLocalCacheClubId = '';
+var _vhsSyncPromise = null;
+var _vhsCacheMaxAgeMs = 60 * 1000;
+window._scsVaultAddSlotMode = false;
 
 function _vhsUpdateViewControls() {
   var upcomingBtn = document.getElementById('vaultSlotsFilterUpcoming');
@@ -4623,6 +4835,121 @@ function vaultHomeSlotsSetView(view) {
   _vhsCalMonth = today.getMonth();
   _vhsUpdateViewControls();
   renderVaultHomeSlotsUI(true);
+}
+
+async function vaultHomeSlotsToggleSection(view) {
+  var next = view === 'completed' ? 'completed' : 'upcoming';
+  _vhsExpandedOverview = next;
+  var panel = document.getElementById('vaultSlotExpandedPanel');
+  var up = document.getElementById('vaultUpcomingCollapse');
+  var done = document.getElementById('vaultCompletedCollapse');
+  if (up) { up.setAttribute('aria-expanded', next === 'upcoming' ? 'true' : 'false'); up.setAttribute('aria-selected', next === 'upcoming' ? 'true' : 'false'); up.classList.toggle('is-active', next === 'upcoming'); }
+  if (done) { done.setAttribute('aria-expanded', next === 'completed' ? 'true' : 'false'); done.setAttribute('aria-selected', next === 'completed' ? 'true' : 'false'); done.classList.toggle('is-active', next === 'completed'); }
+  if (panel) panel.hidden = false;
+  if (next === 'completed') { _vhsCompletedShowAll = false; _vhsCompletedPaymentFilter = 'all'; }
+  _vhsSlotView = next;
+  _vhsSelectedDateStr = null;
+  _vhsCarouselSlotId = null;
+  _vhsExpandedSlotId = null;
+  await renderVaultHomeSlotsUI(true);
+}
+
+function vaultHomeSlotsToggleCompletedHistory() {
+  _vhsCompletedShowAll = !_vhsCompletedShowAll;
+  _vhsExpandedSlotId = null;
+  renderVaultHomeSlotsUI(false);
+}
+
+function vaultHomeSlotsSetCompletedPaymentFilter(filter) {
+  _vhsCompletedPaymentFilter = filter === 'unpaid' ? 'unpaid' : 'all';
+  _vhsCompletedShowAll = false;
+  _vhsExpandedSlotId = null;
+  renderVaultHomeSlotsUI(false);
+}
+
+function _vhsCompletedSlotHasUnpaid(slot) {
+  if (!slot || !_mcsIsPlayedSlot(slot)) return false;
+  var claims = Array.isArray(slot.claims) ? slot.claims : [];
+  return claims.some(function(claim) {
+    return claim && String(claim.status || '').toLowerCase() === 'confirmed' && !_vsClaimPaid(claim);
+  });
+}
+
+function _vhsMergeSlotCollections(a, b) {
+  var map = new Map();
+  ;(a || []).concat(b || []).forEach(function(slot) {
+    if (!slot) return;
+    var key = String(slot.id || '') || [slot.club_id, slot.slot_date, slot.start_time].join('|');
+    map.set(key, slot);
+  });
+  return Array.from(map.values());
+}
+
+async function _vhsReadLocalSlotsCache(clubId) {
+  clubId = String(clubId || '');
+  if (!clubId) return null;
+  if (_vhsLocalCache && _vhsLocalCacheClubId === clubId) return _vhsLocalCache;
+  if (!(window.SCSOfflineDB && typeof SCSOfflineDB.getVaultSlotsCache === 'function')) return null;
+  var row = await SCSOfflineDB.getVaultSlotsCache(clubId).catch(function(){ return null; });
+  if (row) {
+    _vhsLocalCache = row;
+    _vhsLocalCacheClubId = clubId;
+  }
+  return row;
+}
+
+async function _vhsSyncSlotsToLocal(force, strict = false) {
+  var club = (typeof getMyClub === 'function') ? getMyClub() : null;
+  if (!club || !club.id) return null;
+  var clubId = String(club.id);
+  var cached = await _vhsReadLocalSlotsCache(clubId);
+  if (!force && cached && cached.syncedAt && (Date.now() - Number(cached.syncedAt) < _vhsCacheMaxAgeMs)) return cached;
+  if (_vhsSyncPromise) return _vhsSyncPromise;
+
+  _vhsSyncPromise = (async function() {
+    var now = new Date();
+    var first = new Date(now.getFullYear(), now.getMonth(), 1);
+    var last = new Date(now.getFullYear(), now.getMonth() + 2, 0);
+    var startStr = _vsDateStr(first.getFullYear(), first.getMonth(), first.getDate());
+    var endStr = _vsDateStr(last.getFullYear(), last.getMonth(), last.getDate());
+    var todayStr = _vsTodayStr();
+
+    // History and upcoming are fetched once per sync, in parallel. The UI never
+    // blocks on these calls when a local snapshot already exists.
+    var results = await Promise.all([
+      dbGetSlotsForRange(clubId, '2000-01-01', todayStr).catch(function(error){ if(strict)throw error; return []; }),
+      dbGetSlotsForRange(clubId, startStr, endStr).catch(function(error){ if(strict)throw error; return []; })
+    ]);
+    var slots = _vhsMergeSlotCollections(results[0], results[1]);
+    var row = { clubId:clubId, syncedAt:Date.now(), slots:slots };
+    _vhsLocalCache = row;
+    _vhsLocalCacheClubId = clubId;
+    if (window.SCSOfflineDB && typeof SCSOfflineDB.saveVaultSlotsCache === 'function') {
+      await SCSOfflineDB.saveVaultSlotsCache(clubId, slots).catch(function(){});
+    }
+    return row;
+  })().finally(function(){ _vhsSyncPromise = null; });
+
+  return _vhsSyncPromise;
+}
+
+function _vhsOverviewFromLocalSlots(allSlots, view) {
+  var slotsByDate = {};
+  var todayStr = _vsTodayStr();
+  ;(allSlots || []).forEach(function(slot) {
+    if (!slot || !slot.slot_date) return;
+    var status = String(slot.status || '').toLowerCase();
+    var isCompleted = status === 'played' || status === 'completed' || status === 'cancelled' || !!slot.played_session_id;
+    if (view === 'completed') {
+      if (!isCompleted) return;
+    } else {
+      if (isCompleted) return;
+      if (!(status === 'draft' || status === 'scheduled' || status === 'posted')) return;
+      if (String(slot.slot_date || '') < todayStr) return;
+    }
+    (slotsByDate[slot.slot_date] = slotsByDate[slot.slot_date] || []).push(slot);
+  });
+  return { dates:Object.keys(slotsByDate).sort(), slotsByDate:slotsByDate };
 }
 
 function homeToggleMoreTilesVault() {
@@ -4787,8 +5114,8 @@ function _vhsRenderCalendarDay(dateStr, dayNumber, extraClass) {
     'onclick="vaultHomeSlotsSelectDate(\'' + dateStr + '\')"><span class="vs-cal-num">' + dayNumber + '</span></div>';
 }
 
-function _vhsRenderCalendarGrid() {
-  var gridEl = document.getElementById('vaultSlotsCalGrid');
+function _vhsRenderCalendarGrid(targetId) {
+  var gridEl = document.getElementById(targetId || 'vaultSlotsCalGrid');
   if (!gridEl) return;
   var firstOfMonth = new Date(_vhsCalYear, _vhsCalMonth, 1);
   var lastOfMonth = new Date(_vhsCalYear, _vhsCalMonth + 1, 0);
@@ -4873,7 +5200,7 @@ function _vhsRenderSlotCard(slot) {
   var fillPct = _vsSlotFillPercent(slot);
   var fillColor = _vsSlotFillColor(slot);
 
-  return '<div class="mc-slot-card' + (isOpen ? ' is-expanded' : '') + compactClass + statusClass + (genderClass ? ' ' + genderClass : '') + '" data-slot-id="' + sid + '" style="--mc-club-color:' + _vsEscape(statusColor) + ';--slot-fill:' + fillPct + '%;--slot-status-color:' + _vsEscape(fillColor) + '">' +
+  var legacyCard = '<div class="mc-slot-card' + (isOpen ? ' is-expanded' : '') + compactClass + statusClass + (genderClass ? ' ' + genderClass : '') + '" data-slot-id="' + sid + '" data-club-id="' + _vsEscape(slot.club_id || club.id || '') + '" style="--mc-club-color:' + _vsEscape(statusColor) + ';--slot-fill:' + fillPct + '%;--slot-status-color:' + _vsEscape(fillColor) + '">' +
     '<div class="mc-slot-titlebar"><span>' + _vsEscape(club.name || 'Club') + '</span><strong>' + _vsEscape(_vsSlotGenderLabel(slot)) + '</strong></div>' +
     '<div class="mc-slot-card-head" onclick="vaultHomeSlotsToggleDetails(\'' + sid + '\')">' +
       '<div class="mc-slot-time-row">' +
@@ -4882,7 +5209,7 @@ function _vhsRenderSlotCard(slot) {
       '</div>' +
       '<div class="mc-slot-main">' +
         '<div>' +
-          '<div class="mc-slot-time">' + _vsFormatTime(slot.start_time) + ' – ' + _vsFormatTime(slot.end_time) + '</div>' +
+          '<div class="mc-slot-time">' + _vsEscape(_mcsFormatDateTitle(slot.slot_date)) + ' · ' + _vsFormatTime(slot.start_time) + ' – ' + _vsFormatTime(slot.end_time) + '</div>' +
           _vsSlotVenueHtml(slot) +
           '<div class="mc-slot-info-row">' +
             _vsSessionMetaHtml(slot) +
@@ -4892,10 +5219,35 @@ function _vhsRenderSlotCard(slot) {
         '</div>' +
       '</div>' +
       '<div class="mc-slot-footer"><span>' + _vsEscape(_mcsSlotLevelText ? _mcsSlotLevelText(slot) : (t('allLevel') || 'All levels')) + '</span><span class="mc-slot-footer-actions" onclick="event.stopPropagation()">' +
-        '<button class="mc-slot-action-btn" onclick="vaultSlotsViewSlot(\'' + sid + '\')">' + _vsEscape(t('manage') || 'Manage') + '</button></span></div>' +
+        (!isPlayedSlot ? '<button class="mc-slot-action-btn" onclick="vaultSlotsViewSlot(\'' + sid + '\')">' + _vsEscape(t('manage') || 'Manage') + '</button>' : '') + '</span></div>' +
     '</div>' +
-    (isOpen ? _mcsRenderClaimList(slot, true) : '') +
+    (isOpen ? _mcsRenderClaimList(slot, true, true) : '') +
   '</div>';
+  var timeLabel = _vsEscape(_mcsFormatDateTitle(slot.slot_date)) + ' · ' + _vsFormatTime(slot.start_time) + ' – ' + _vsFormatTime(slot.end_time);
+  var venueLabel = _vsEscape(slot.venue_name || slot.venue || slot.location_name || slot.location || '');
+  var metaLabel = _vsEscape((slot.num_courts || slot.courts || '—') + ' courts') + ' · ' + _vsEscape(slot.algorithm || slot.mode || 'Balanced') + ' · ' + countText;
+  // Payment counts use the same confirmed claims and paid predicate as the
+  // existing payment pills; pending and waitlisted players are excluded.
+  var confirmedPaymentClaims = Array.isArray(slot.claims) ? slot.claims.filter(function(claim) {
+    return claim && String(claim.status || '').toLowerCase() === 'confirmed';
+  }) : [];
+  var paidCount = confirmedPaymentClaims.filter(_vsClaimPaid).length;
+  var unpaidCount = confirmedPaymentClaims.length - paidCount;
+  var paymentCountsHtml = '<span class="scs-simple-slot-payment-counts">' +
+    '<span class="scs-simple-slot-paid-count">Paid ' + paidCount + '</span>' +
+    '<span class="scs-simple-slot-unpaid-count">Unpaid ' + unpaidCount + '</span>' +
+    '</span>';
+  var simpleRow = '<div class="scs-simple-slot-row" data-slot-id="' + sid + '" data-club-id="' + _vsEscape(slot.club_id || club.id || '') + '">' +
+    '<button type="button" class="scs-simple-slot-toggle" aria-expanded="' + (isOpen ? 'true' : 'false') + '" onclick="vaultHomeSlotsToggleDetails(\'' + sid + '\')">' +
+      '<span class="scs-simple-slot-calendar" aria-hidden="true">📅</span>' +
+      '<span class="scs-simple-slot-copy"><strong>' + timeLabel + '</strong>' +
+      (venueLabel ? '<span>' + venueLabel + '</span>' : '') +
+      '<small>' + metaLabel + '</small>' + paymentCountsHtml + '</span>' +
+      '<span class="scs-simple-slot-chevron" aria-hidden="true">' + (isOpen ? '⌄' : '›') + '</span>' +
+    '</button>' +
+    (isOpen ? '<div class="scs-simple-slot-detail">' + legacyCard + '</div>' : '') +
+    '</div>';
+  return simpleRow;
 }
 
 function _vhsRenderNext30SlotsSection(selectedDateStr) {
@@ -4924,91 +5276,117 @@ function _vhsRenderNext30SlotsSection(selectedDateStr) {
   return html + '</div>';
 }
 
+var _vhsOverviewRenderSerial = 0;
 async function renderVaultHomeSlotsUI(loadFresh) {
+  var renderSerial = ++_vhsOverviewRenderSerial;
   var section = document.getElementById('vaultUpcomingSlots');
-  var labelEl = document.getElementById('vaultSlotsMonthLabel');
   var listEl = document.getElementById('vaultSlotsList');
-  var titleEl = document.getElementById('vaultSlotsSelectedTitle');
-  var summaryEl = document.getElementById('vaultSlotsSummary');
-  var countEl = document.getElementById('vaultSlotsCount');
   if (!section || !listEl) return;
-  _vhsUpdateViewControls();
-  _vsRenderWeekdayLabels(section);
+
+  var addMode = !!window._scsVaultAddSlotMode;
+  section.classList.toggle('is-add-slot-mode', addMode);
+  var addCalendar = document.getElementById('vaultAddSlotCalendar');
+  if (addCalendar) addCalendar.hidden = !addMode;
+  // Manager overview also offers the existing Add Slot composer directly.
+  // Hide this shortcut in Post a Slot mode, which already has its own button.
+  var managerAddBtn = document.getElementById('vaultManagerAddSlotBtn');
+  if (managerAddBtn) managerAddBtn.hidden = addMode;
 
   var today = new Date();
   if (_vhsCalYear === null || _vhsCalMonth === null) {
-    _vhsCalYear = today.getFullYear();
-    _vhsCalMonth = today.getMonth();
-  }
-  section.style.display = '';
-  if (labelEl) labelEl.textContent = _vsMonthLabel(_vhsCalYear, _vhsCalMonth);
-
-  if (loadFresh !== false) {
-    if (summaryEl) summaryEl.textContent = t('loadingSlots') || 'Loading slots...';
-    if (countEl) countEl.textContent = '—';
-    listEl.innerHTML = '<div class="mc-slots-empty">' + (t('loadingSlots') || 'Loading slots...') + '</div>';
-    await _vhsLoadMonthSlots();
+    _vhsCalYear = today.getFullYear(); _vhsCalMonth = today.getMonth();
   }
 
-  var dates = Object.keys(_vhsSlotsByDate).sort();
-  if (!_vhsSelectedDateStr) {
-    var todayStr = _vsTodayStr();
-    if (_vhsSlotView === 'completed') {
-      var completedThroughToday = dates.filter(function(dateStr) { return dateStr <= todayStr; });
-      _vhsSelectedDateStr = completedThroughToday[completedThroughToday.length - 1] || dates[dates.length - 1] || todayStr;
-    } else {
-      var nextUpcomingDate = dates.find(function(dateStr) { return dateStr >= todayStr; });
-      _vhsSelectedDateStr = (_vhsSlotsByDate[todayStr] || []).length ? todayStr : (nextUpcomingDate || todayStr);
-      var selectedUpcomingDate = new Date(_vhsSelectedDateStr + 'T00:00:00');
-      if (!isNaN(selectedUpcomingDate.getTime())) {
-        _vhsCalYear = selectedUpcomingDate.getFullYear();
-        _vhsCalMonth = selectedUpcomingDate.getMonth();
-        if (labelEl) labelEl.textContent = _vsMonthLabel(_vhsCalYear, _vhsCalMonth);
-      }
-    }
+  if (addMode) {
+    _vhsSlotView = 'upcoming';
+    if (!_vhsSelectedDateStr || _vhsSelectedDateStr < _vsTodayStr()) _vhsSelectedDateStr = _vsTodayStr();
+    var labelEl = document.getElementById('vaultSlotsMonthLabel');
+    if (labelEl) labelEl.textContent = _vsMonthLabel(_vhsCalYear, _vhsCalMonth);
+    if (loadFresh !== false) await _vhsLoadMonthSlots();
+    _vhsRenderCalendarGrid();
+    return;
   }
 
-  if (summaryEl) summaryEl.textContent = _vhsSlotView === 'completed'
-    ? (dates.length ? dates.length + ' ' + (t('completedDates') || 'completed date(s)') : (t('noCompletedSlots') || 'No completed slots'))
-    : _vsUpcomingDateText(dates.length);
-  if (countEl) countEl.textContent = dates.length;
-  _vhsRenderCalendarGrid();
-  if (titleEl) titleEl.textContent = _mcsFormatDateTitle(_vhsSelectedDateStr);
+  // Local-first overview: read IndexedDB immediately, then sync Supabase in the
+  // background. Expanding cards and switching All / Not Paid use only this cache.
+  var club = (typeof getMyClub === 'function') ? getMyClub() : null;
+  var cacheRow = club && club.id ? await _vhsReadLocalSlotsCache(club.id) : null;
+  if (renderSerial !== _vhsOverviewRenderSerial) return;
+  if (!cacheRow) cacheRow = await _vhsSyncSlotsToLocal(true).catch(function(){ return null; });
+  if (renderSerial !== _vhsOverviewRenderSerial) return;
+  var localSlots = cacheRow && Array.isArray(cacheRow.slots) ? cacheRow.slots : [];
+  var upcoming = _vhsOverviewFromLocalSlots(localSlots, 'upcoming');
+  var completed = _vhsOverviewFromLocalSlots(localSlots, 'completed');
+  // Build 1138: opening Slot Manager must render the selected tab immediately.
+  // A stale/falsy overview state previously updated the tab counts but cleared
+  // the list until the user tapped Upcoming/Completed. Normalize it here so
+  // the default Upcoming tab and its cards are painted on first entry.
+  if (_vhsExpandedOverview !== 'upcoming' && _vhsExpandedOverview !== 'completed') {
+    _vhsExpandedOverview = 'upcoming';
+  }
+  var wanted = _vhsExpandedOverview;
+  var upCount = _vsFlattenSlotsByDate(upcoming.slotsByDate).length;
+  var doneCount = _vsFlattenSlotsByDate(completed.slotsByDate).length;
+  var upCountEl = document.getElementById('vaultSlotsCount');
+  var doneCountEl = document.getElementById('vaultCompletedSlotsCount');
+  var upSummary = document.getElementById('vaultSlotsSummary');
+  var doneSummary = document.getElementById('vaultCompletedSlotsSummary');
+  if (upCountEl) upCountEl.textContent = upCount;
+  if (doneCountEl) doneCountEl.textContent = doneCount;
+  if (upSummary) upSummary.textContent = upCount ? upCount + ' upcoming session' + (upCount === 1 ? '' : 's') : 'No upcoming sessions';
+  if (doneSummary) doneSummary.textContent = doneCount ? doneCount + ' completed session' + (doneCount === 1 ? '' : 's') : 'No completed sessions';
 
-  var slots = _vsFlattenSlotsByDate(_vhsSlotsByDate);
-  var todayStr = _vsTodayStr();
-  var canAdd = _vhsSlotView === 'upcoming' && _vhsSelectedDateStr >= todayStr;
-  var addDate = _vsEscape(_vhsSelectedDateStr);
-  var addBtn = canAdd
-    ? '<button class="vault-inline-add-slot-btn" onclick="vaultHomeSlotsAddSlot(\'' + addDate + '\')">+ ' + (t('addSlot') || t('addAnotherSlot') || 'Add Slot') + '</button>'
-    : '';
-  var selectedDateHasSlots = !!((_vhsSlotsByDate[_vhsSelectedDateStr] || []).length);
+  // Refresh stale data after paint. Do not make the user wait for Supabase.
+  var cacheAge = cacheRow && cacheRow.syncedAt ? Date.now() - Number(cacheRow.syncedAt) : Infinity;
+  if ((loadFresh !== false || cacheAge > _vhsCacheMaxAgeMs) && !_vhsSyncPromise) {
+    _vhsSyncSlotsToLocal(true).then(function(row) {
+      if (!row) return;
+      var page = document.getElementById('vaultSlotsPage');
+      if (page && page.style.display !== 'none') renderVaultHomeSlotsUI(false);
+    }).catch(function(){});
+  }
+  var panel = document.getElementById('vaultSlotExpandedPanel');
+  var completedCalendar = document.getElementById('vaultCompletedCalendar');
+  var upBtn = document.getElementById('vaultUpcomingCollapse');
+  var doneBtn = document.getElementById('vaultCompletedCollapse');
+  if (upBtn) { upBtn.setAttribute('aria-expanded', wanted === 'upcoming' ? 'true' : 'false'); upBtn.setAttribute('aria-selected', wanted === 'upcoming' ? 'true' : 'false'); upBtn.classList.toggle('is-active', wanted === 'upcoming'); }
+  if (doneBtn) { doneBtn.setAttribute('aria-expanded', wanted === 'completed' ? 'true' : 'false'); doneBtn.setAttribute('aria-selected', wanted === 'completed' ? 'true' : 'false'); doneBtn.classList.toggle('is-active', wanted === 'completed'); }
+  if (panel) panel.hidden = false;
+  if (completedCalendar) completedCalendar.hidden = true;
+  var data = wanted === 'completed' ? completed : upcoming;
+  _vhsSlotView = wanted;
+  _vhsSlotsByDate = data.slotsByDate;
+
+  var slots = wanted === 'completed'
+    ? _vsFlattenSlotsByDate(_vhsSlotsByDate).sort(function(a, b) {
+        var dateCompare = String(b.slot_date || '').localeCompare(String(a.slot_date || ''));
+        return dateCompare || String(b.start_time || '').localeCompare(String(a.start_time || ''));
+      })
+    : _vsFlattenSlotsByDate(_vhsSlotsByDate);
   if (!slots.length) {
-    listEl.innerHTML = '<div class="mc-slots-empty">' + (_vhsSlotView === 'completed' ? (t('noCompletedSlots') || 'No completed slots') : (t('noUpcomingSlots') || 'No upcoming slots')) + '</div>' + addBtn;
+    listEl.innerHTML = '<div class="mc-slots-empty">' + (wanted === 'completed' ? 'No completed sessions' : 'No upcoming sessions') + '</div>';
     return;
   }
-  if (!selectedDateHasSlots) {
-    listEl.innerHTML = '<div class="mc-slots-empty">' + (t('noSlotsThisDate') || 'No slots were posted on this date.') + '</div>' + addBtn;
-    return;
-  }
-  var focusedIndex = _vhsCarouselSlotId
-    ? slots.findIndex(function(slot) { return String(slot && slot.id) === String(_vhsCarouselSlotId); })
-    : -1;
-  var startIndex = focusedIndex >= 0 ? focusedIndex : _vsFindFirstSlideForDate(slots, _vhsSelectedDateStr);
-  _vhsCarouselIndex = startIndex;
-  // Keep an empty tapped date selected so Add Slot creates on that exact date.
-  // Only use the carousel slot date as the title when the tapped date already has slots.
-  if (titleEl && selectedDateHasSlots) titleEl.textContent = _mcsFormatDateTitle(slots[startIndex].__carouselDate);
-  listEl.innerHTML = _vsRenderSlotCarousel(slots, _vhsRenderSlotCard, 'vaultSlotsCarousel') + addBtn;
-  _vsInitSlotCarousel('vaultSlotsCarousel', startIndex, function(index) {
-    _vhsCarouselIndex = index;
-    if (selectedDateHasSlots && slots[index] && slots[index].__carouselDate) {
-      _vhsCarouselSlotId = String(slots[index].id || '');
-      _vhsSelectedDateStr = slots[index].__carouselDate;
-      if (titleEl) titleEl.textContent = _mcsFormatDateTitle(_vhsSelectedDateStr);
-      _vhsRenderCalendarGrid();
+  if (wanted === 'completed') {
+    var paymentFilter = '<div class="vault-completed-payment-filter" role="tablist" aria-label="Completed session payment filter">' +
+      '<button type="button" class="' + (_vhsCompletedPaymentFilter === 'all' ? 'is-active' : '') + '" onclick="vaultHomeSlotsSetCompletedPaymentFilter(\'all\')" aria-selected="' + (_vhsCompletedPaymentFilter === 'all' ? 'true' : 'false') + '">All</button>' +
+      '<button type="button" class="' + (_vhsCompletedPaymentFilter === 'unpaid' ? 'is-active' : '') + '" onclick="vaultHomeSlotsSetCompletedPaymentFilter(\'unpaid\')" aria-selected="' + (_vhsCompletedPaymentFilter === 'unpaid' ? 'true' : 'false') + '">Not Paid</button>' +
+    '</div>';
+    if (_vhsCompletedPaymentFilter === 'unpaid') slots = slots.filter(_vhsCompletedSlotHasUnpaid);
+    if (!slots.length) {
+      listEl.innerHTML = paymentFilter + '<div class="mc-slots-empty">' + (_vhsCompletedPaymentFilter === 'unpaid' ? 'No not paid sessions' : 'No completed sessions') + '</div>';
+      return;
     }
-  }, !selectedDateHasSlots);
+    var visibleSlots = _vhsCompletedShowAll ? slots : slots.slice(0, _vhsCompletedInitialLimit);
+    var historyControl = slots.length > _vhsCompletedInitialLimit
+      ? '<button type="button" class="vault-completed-history-toggle" onclick="vaultHomeSlotsToggleCompletedHistory()" aria-expanded="' + (_vhsCompletedShowAll ? 'true' : 'false') + '">' +
+          (_vhsCompletedShowAll ? 'Show recent 10' : 'Show all ' + slots.length + ' sessions') +
+        '<span aria-hidden="true">' + (_vhsCompletedShowAll ? '⌃' : '⌄') + '</span></button>'
+      : '';
+    listEl.innerHTML = paymentFilter + visibleSlots.map(_vhsRenderSlotCard).join('') + historyControl;
+    return;
+  }
+  listEl.innerHTML = slots.map(_vhsRenderSlotCard).join('');
 }
 
 // Refresh the Viewer-style Vault calendar after creating/updating/deleting from
@@ -5048,17 +5426,7 @@ async function renderLauncherStartSessionCard() {
   if (!clubId || typeof dbGetSlotsForRange !== 'function') return;
 
   var authUser = (typeof authGetUser === 'function') ? authGetUser() : null;
-  var organiserPlayerIds = new Set();
-  if (authUser && authUser.id && typeof sbGet === 'function') {
-    var memberships = await sbGet('memberships',
-      'club_id=eq.' + clubId + '&user_account_id=eq.' + authUser.id + '&select=player_id')
-      .catch(function() { return null; });
-    if (memberships !== null) {
-      organiserPlayerIds = new Set((memberships || []).map(function(membership) {
-        return membership && membership.player_id ? String(membership.player_id) : '';
-      }).filter(Boolean));
-    }
-  }
+  var hasClubAccess = await scsCanConductClubSlot(clubId,authUser).catch(function(){return false;});
 
   var now = new Date();
   var today = typeof localDateStr === 'function' ? localDateStr(now) : now.toISOString().slice(0, 10);
@@ -5115,24 +5483,22 @@ async function renderLauncherStartSessionCard() {
   var confirmedClaims = (slot.claims || []).filter(function(claim) {
     return claim && claim.status === 'confirmed';
   });
-  var organiserJoined = confirmedClaims.some(function(claim) {
-    return organiserPlayerIds.has(String(claim.player_id || ''));
-  });
   var slotDateText = String(slot.slot_date || '');
   var isTodaySlot = slotDateText === today;
   var startParts = String(slot.start_time || '').split(':');
   var slotStartMinutes = (parseInt(startParts[0], 10) || 0) * 60 + (parseInt(startParts[1], 10) || 0);
   var isWithinStartWindow = isTodaySlot && minutesNow >= slotStartMinutes - 15;
-  var canStart = isTodaySlot && isWithinStartWindow && confirmedClaims.length >= 4 && organiserJoined;
+  var canStart = isTodaySlot && isWithinStartWindow && confirmedClaims.length >= 4 && hasClubAccess;
 
   function buildFreshDashboardCard() {
     if (typeof _buildDashboardSlotCard !== 'function') return null;
     var dashboardCard = _buildDashboardSlotCard(slot);
     dashboardCard.classList.add('organiser-dashboard-slot-card');
+    dashboardCard.classList.toggle('is-today-organiser-slot', isTodaySlot);
     var startBtn = dashboardCard.querySelector('.mc-slot-action-btn');
     if (startBtn) {
       var reason = '';
-      if (!organiserJoined) reason = t('joinSlotToStart') || 'Join this slot to start';
+      if (!hasClubAccess) reason = 'Sign in to this club to start its rounds.';
       else if (!isTodaySlot) reason = slotDateText;
       else if (!isWithinStartWindow) {
         var unlock = (slotStartMinutes - 15 + 1440) % 1440;
@@ -6091,3 +6457,78 @@ async function scsJoinProbabilityCheckNow(force) {
   else setTimeout(run, 0);
   setInterval(run, 60000);
 })();
+
+// Build 1050: keep the Add Slot / Slots header aligned with the selected
+// Slot Manager club and provide the same one-tap club-change entry used by
+// Round Manager. Existing slot functions remain unchanged.
+function vaultSlotsUpdateClubPill() {
+  var pill = document.getElementById('vaultSlotsClubPill');
+  if (!pill) return;
+  var name = localStorage.getItem('kbrr_vault_club_name') || localStorage.getItem('kbrr_my_club_name') || 'Club';
+  var nameEl = pill.querySelector('.welcome-club-pill-name');
+  if (nameEl) nameEl.textContent = name;
+  pill.title = 'Change club: ' + name;
+}
+
+(function() {
+  var originalOpen = window.vaultSlotsOpenPage;
+  if (typeof originalOpen !== 'function') return;
+  window.vaultSlotsOpenPage = async function() {
+    vaultSlotsUpdateClubPill();
+    return await originalOpen.apply(this, arguments);
+  };
+})();
+
+/* Build 51: render actionable slot summaries inside My Hub Home without navigating to Slots. */
+function myHubRenderQuickSlots() {
+  var newList=document.getElementById('myHubNewSlotsList'), todayList=document.getElementById('myHubTodaySlotsList');
+  var newCount=document.getElementById('myHubNewSlotsCount'), todayCount=document.getElementById('myHubTodaySlotsCount');
+  if (!newList || !todayList || !newCount || !todayCount) return;
+  var today=_vsTodayStr();
+  var all=_vsFlattenSlotsByDate(_mcsSlotsByDate || {});
+  var newSlots=all.filter(function(slot){
+    var d=String(slot.slot_date || slot.__carouselDate || '');
+    if (d < today || _mcsIsPlayedSlot(slot)) return false;
+    return !_mcsViewerClaim(slot);
+  });
+  var todaySlots=all.filter(function(slot){
+    var d=String(slot.slot_date || slot.__carouselDate || '');
+    var claim=_mcsViewerClaim(slot);
+    return d===today && !!claim;
+  });
+  newCount.textContent=newSlots.length;
+  todayCount.textContent=todaySlots.length;
+  var todayGroup=document.getElementById('myHubTodaySlotsGroup');
+  if (todayGroup) { todayGroup.hidden=!todaySlots.length; if (!todaySlots.length) todayGroup.classList.remove('is-open'); }
+  newList.innerHTML=newSlots.length ? newSlots.map(function(s){return _mcsRenderSlotCard(s,{compact:true});}).join('') : '<div class="myhub-home-empty">' + (typeof t === 'function' ? t('scsNoNewSlots') : 'No new slots to join') + '</div>';
+  todayList.innerHTML=todaySlots.length ? todaySlots.map(function(s){return _mcsRenderSlotCard(s,{compact:true});}).join('') : '<div class="myhub-home-empty">No joined slots today</div>';
+  _mcsNormalizeSlotActionLabels(newList); _mcsNormalizeSlotActionLabels(todayList);
+}
+
+/* Build 1099: warm the Club Manager local slot cache shortly after app load.
+   This runs quietly so the first Manage-page open can render from IndexedDB. */
+document.addEventListener('DOMContentLoaded', function() {
+  function warmVaultSlotCache() {
+    try {
+      var club = (typeof getMyClub === 'function') ? getMyClub() : null;
+      if (club && club.id && typeof _vhsSyncSlotsToLocal === 'function') {
+        _vhsSyncSlotsToLocal(false).catch(function(){});
+      }
+    } catch (e) {}
+  }
+  setTimeout(warmVaultSlotCache, 1200);
+  setTimeout(warmVaultSlotCache, 5000);
+});
+
+// Explicit refresh awaits the server and keeps the selected Upcoming/Completed tab.
+async function scsRefreshSlotManager(button) {
+  if(button?.disabled)return;
+  if(button){button.disabled=true;button.setAttribute('aria-busy','true');}
+  try {
+    if(navigator.onLine===false)throw new Error('Connect to refresh slots. Your saved slots are still available.');
+    if(_vhsSyncPromise)await _vhsSyncPromise;
+    await _vhsSyncSlotsToLocal(true,true);
+    await renderVaultHomeSlotsUI(false);
+  } catch(error) { alert(error.message||'Could not refresh slots. Please try again.'); }
+  finally {if(button){button.disabled=false;button.removeAttribute('aria-busy');}}
+}

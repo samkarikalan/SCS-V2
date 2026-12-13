@@ -1,0 +1,8 @@
+/*
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: connect-src 'self' https://scs-app-v2.karikalan-indo.workers.dev; frame-ancestors 'none'; base-uri 'self'
+/sw.js
+  Cache-Control: no-cache
+/version.json
+  Cache-Control: no-store

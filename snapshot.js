@@ -42,7 +42,19 @@ function buildSchedulerBlob() {
   if (!Array.isArray(allRounds) || allRounds.length === 0) return null;
   const ss = schedulerState;
   return {
-    version:           2,
+    version:           3,
+    roundStorage: window.SCSRoundStorage?.isLocal()?'local':'normal',
+    userId: typeof authGetUser==='function' ? String((authGetUser()||{}).id||(authGetUser()||{}).email||'') : '',
+    clubId: typeof getMyClub==='function' ? String((getMyClub()||{}).id||'') : '',
+    clubName: typeof getMyClub==='function' ? String((getMyClub()||{}).name||'') : '',
+    lastRound: typeof lastRound!=='undefined'&&Array.isArray(lastRound)?lastRound.slice():[],
+    resetRest:typeof resetRest!=='undefined'?!!resetRest:false,
+    proposalOpen:typeof roundOneProposalOpen!=='undefined'?!!roundOneProposalOpen:false,
+    roleWorkspace: document.body.dataset.scsRoleWorkspace || localStorage.getItem('scs_active_role_workspace') || 'member',
+    playMode: typeof getPlayMode==='function'?getPlayMode():'random',
+    temporaryPlayers: !!window.SCSRoundAssistantTemporary,
+    offlineContext: {inProgress:localStorage.getItem('scsOfflineRoundSessionInProgress')==='1',dataset:localStorage.getItem('scsOfflineSessionDataset'),live:localStorage.getItem('scsIModeLiveSessionContext')},
+    scoreEntryDrafts: typeof _roundScoreDrafts!=='undefined' ? allRounds.flatMap((r,ri)=>(r.games||[]).flatMap((g,gi)=>_roundScoreDrafts.has(g)?[{round:ri,game:gi,values:_roundScoreDrafts.get(g)}]:[])) : [],
     timestamp:         Date.now(),
     page:              'roundsPage',
     appMode:           typeof appMode !== 'undefined' ? appMode : 'organiser',
@@ -51,10 +63,15 @@ function buildSchedulerBlob() {
     currentState:      typeof currentState !== 'undefined' ? currentState : 'idle',
     interactionLocked: typeof interactionLocked !== 'undefined' ? interactionLocked : false,
     roundActive:       typeof roundActive !== 'undefined' ? roundActive : false,
-    sessionDbId:       localStorage.getItem(SESSION_ID_KEY) || null,
+    sessionDbId:       window.SCSRoundStorage?.isLocal()?null:(localStorage.getItem(SESSION_ID_KEY) || null),
     gameGenerationMode: typeof getGameGenerationMode === 'function' ? getGameGenerationMode() : 'standard',
     allRounds: JSON.parse(JSON.stringify(allRounds)),
     schedulerState: {
+      courtTypes: (ss.courtTypes||[]).slice(),
+      courtFormats: (ss.courtFormats||[]).slice(),
+      typePlayCount: Object.fromEntries(Object.entries(ss.typePlayCount||{}).map(([k,v])=>[k,_serializeMap(v)])),
+      balancedRandomRestOrderLocked: !!ss.balancedRandomRestOrderLocked,resetRest:!!ss.resetRest,
+      standardGamesMode:ss.standardGamesMode,uniqueGamesMode:ss.uniqueGamesMode,balancedGamesMode:ss.balancedGamesMode,
       numCourts:      ss.numCourts,
       courts:         ss.courts,
       roundIndex:     ss.roundIndex,
@@ -65,6 +82,8 @@ function buildSchedulerBlob() {
         Array.isArray(ss.activeplayers) ? ss.activeplayers : Array.from(ss.activeplayers || [])
       )),
       fixedPairs:     JSON.parse(JSON.stringify(ss.fixedPairs || [])),
+      fixedPairsEnabled: ss.fixedPairsEnabled !== false,
+      registeredFixedPairs: JSON.parse(JSON.stringify(ss.fixedPairsEnabled === false ? (ss.registeredFixedPairs || []) : (ss.fixedPairs || []))),
       PlayedCount:    _serializeMap(ss.PlayedCount),
       restCount:      _serializeMap(ss.restCount),
       restQueue:      Array.isArray(ss.restQueue) ? ss.restQueue.slice() : [],
@@ -92,7 +111,7 @@ function buildSchedulerBlob() {
 function saveSnapshot() {
   try {
     const blob = buildSchedulerBlob();
-    if (!blob) return;
+    if (!blob || window.__scsRestoringSnapshot || window.__scsRecoveryEnded) return;
     localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(blob));
     // Mirror the same working snapshot into IndexedDB. This is deliberately
     // non-blocking so an IndexedDB failure can never interrupt the live round.
@@ -108,6 +127,7 @@ function saveSnapshot() {
 
 /* ── Clear snapshot (called on normal end session) ── */
 function clearSnapshot() {
+  window.__scsRecoveryEnded=true;
   localStorage.removeItem(SNAPSHOT_KEY);
   localStorage.removeItem(SESSION_ID_KEY);
   if (window.SCSOfflineDB && typeof window.SCSOfflineDB.clearSnapshot === 'function') {
@@ -123,9 +143,26 @@ function persistSessionId(id) {
 
 /* ── Restore full snapshot into live app state ── */
 async function restoreSnapshot(blob) {
+  if(!scsValidRoundSnapshot(blob))return false;
+  window.__scsRestoringSnapshot=true;
   try {
     _showResumeToast('Resuming session…');
 
+    window.SCSRoundStorage?.restore(blob);
+
+    // Restore settings before rendering, without generating or advancing rounds.
+    if(blob.playMode){localStorage.setItem('playMode',blob.playMode);const winner=document.getElementById('modeToggle');if(winner)winner.checked=blob.playMode==='competitive';}
+    window.SCSRoundAssistantTemporary=!!blob.temporaryPlayers;
+    if(blob.offlineContext?.inProgress){
+      localStorage.setItem('scsOfflineRoundSessionInProgress','1');
+      if(blob.offlineContext.dataset)localStorage.setItem('scsOfflineSessionDataset',blob.offlineContext.dataset);else localStorage.removeItem('scsOfflineSessionDataset');
+      if(blob.offlineContext.live)localStorage.setItem('scsIModeLiveSessionContext',blob.offlineContext.live);
+      window.SCSOfflineRounds?.activate?.();
+    }
+    if(blob.clubId&&typeof setMyClub==='function')setMyClub(blob.clubId,blob.clubName||'');
+    if(typeof lastRound!=='undefined'&&Array.isArray(lastRound)){lastRound.length=0;lastRound.push(...(blob.lastRound||[]));}
+    if(typeof resetRest!=='undefined')resetRest=!!blob.resetRest;
+    if(typeof roundOneProposalOpen!=='undefined')roundOneProposalOpen=blob.currentState!=='active'&&!!blob.proposalOpen;
     // Restore simple globals
     if (typeof appMode        !== 'undefined') appMode        = blob.appMode || 'organiser';
     if (typeof currentLang    !== 'undefined') currentLang    = blob.currentLang || 'en';
@@ -147,16 +184,28 @@ async function restoreSnapshot(blob) {
       (blob.allRounds || []).forEach(r => allRounds.push(r));
     }
 
+    if(typeof _roundScoreDrafts!=='undefined'){
+      _roundScoreDrafts=new WeakMap();(blob.scoreEntryDrafts||[]).forEach(d=>{const game=allRounds[d.round]?.games?.[d.game];if(game&&Array.isArray(d.values))_roundScoreDrafts.set(game,d.values);});
+    }
     // Restore schedulerState
     const s = blob.schedulerState;
     if (typeof schedulerState !== 'undefined' && s) {
+      schedulerState.courtTypes=(s.courtTypes||[]).slice();schedulerState.courtFormats=(s.courtFormats||[]).slice();
+      schedulerState.typePlayCount=Object.fromEntries(Object.entries(s.typePlayCount||{}).map(([k,v])=>[k,_deserializeMap(v)]));
+      ['MD','LD','XD'].forEach(k=>{if(!schedulerState.typePlayCount[k])schedulerState.typePlayCount[k]=new Map();});
+      schedulerState.balancedRandomRestOrderLocked=!!s.balancedRandomRestOrderLocked;schedulerState.resetRest=!!s.resetRest;
+      schedulerState.standardGamesMode=s.standardGamesMode!==false;schedulerState.uniqueGamesMode=s.uniqueGamesMode!==false;schedulerState.balancedGamesMode=!!s.balancedGamesMode;
       schedulerState.numCourts       = s.numCourts || 1;
-      schedulerState.courts          = s.courts || 1;
+      schedulerState.courts          = s.courts || s.numCourts || 1;
+      if(typeof courts!=='undefined')courts=s.numCourts||1;
       schedulerState.roundIndex      = s.roundIndex || 0;
       schedulerState.gameGenerationMode = s.gameGenerationMode || blob.gameGenerationMode || 'standard';
       schedulerState.markingWinnerMode = s.markingWinnerMode || false;
       schedulerState.allPlayers      = s.allPlayers || [];
       schedulerState.fixedPairs      = s.fixedPairs || [];
+      schedulerState.fixedPairsEnabled = s.fixedPairsEnabled !== false;
+      schedulerState.registeredFixedPairs = s.registeredFixedPairs || s.fixedPairs || [];
+      if (!schedulerState.fixedPairsEnabled) schedulerState.fixedPairs = [];
       schedulerState.PlayedCount     = _deserializeMap(s.PlayedCount);
       schedulerState.restCount       = _deserializeMap(s.restCount);
       schedulerState.restQueue       = Array.isArray(s.restQueue) ? s.restQueue.slice() : [];
@@ -178,6 +227,7 @@ async function restoreSnapshot(blob) {
       schedulerState.iModeRecordedRounds = Array.isArray(s.iModeRecordedRounds) ? s.iModeRecordedRounds.slice() : [];
 
       // Restore activeplayers (plain array, not proxy for restore)
+      if(!Array.isArray(schedulerState.activeplayers))schedulerState.activeplayers=[];
       schedulerState.activeplayers.splice(0, schedulerState.activeplayers.length,
         ...(s.activeplayers || []));
 
@@ -192,6 +242,11 @@ async function restoreSnapshot(blob) {
     if (typeof updateModePill === 'function') updateModePill(blob.appMode || 'organiser');
     if (typeof loadHomeStyle === 'function') loadHomeStyle();
 
+    ['scsRoleWorkspaceChooser','modeSelectOverlay','scsStartupSplash'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display='none';});
+    ['scsActivityHome','scsTournamentManager'].forEach(id=>{const e=document.getElementById(id);if(e)e.hidden=true;});
+    if(typeof sessionFinished!=='undefined')sessionFinished=false;
+    if(typeof _lastRenderedRoundIndex!=='undefined')_lastRenderedRoundIndex=-1;
+    if(typeof closeRoundOneProposal==='function'&&blob.currentState==='active')closeRoundOneProposal();
     // Navigate to roundsPage and render
     document.querySelectorAll('.page').forEach(p => p.style.display = 'none');
     const rp = document.getElementById('roundsPage');
@@ -211,19 +266,19 @@ async function restoreSnapshot(blob) {
       // Re-apply active mode visuals
       document.getElementById('roundsPage')?.classList.add('active-mode');
       document.querySelectorAll('.win-cup').forEach(cup => {
-        cup.style.visibility    = 'visible';
-        cup.style.pointerEvents = 'auto';
+        const enabled=typeof getPlayMode==='function'&&getPlayMode()==='competitive';const selected=cup.classList.contains('active');
+        cup.style.display=enabled?'':'none';if(!selected&&cup.style.visibility==='hidden')return;cup.style.pointerEvents=enabled&&!selected?'auto':'none';
       });
       // Disable buttons except nextBtn/endBtn
       document.querySelectorAll('button, .player-btn, .mode-card, .lock-icon').forEach(el => {
-        const keep = el.id === 'nextBtn' || el.id === 'endBtn' || el.classList.contains('win-cup');
+        const keep = el.id === 'nextBtn' || el.id === 'endBtn' || el.id==='stopRoundBtn' || el.id==='roundWinnerCup' || el.classList.contains('win-cup') || !!el.closest('.round-score-dashboard') || el.classList.contains('bottom-sheet-x');
         if (!keep) { el.style.pointerEvents = 'none'; el.classList.add('disabled'); }
       });
       // Update Next button label
       const nextBtn = document.getElementById('nextBtn');
       const btnText = document.getElementById('btnText');
-      if (nextBtn) nextBtn.classList.remove('start-state');
-      if (btnText) { btnText.removeAttribute('data-i18n'); btnText.textContent = 'Next'; }
+      if(nextBtn){nextBtn.classList.remove('start-state','end');nextBtn.classList.add('round-active');const icon=nextBtn.querySelector('.icon');if(icon)icon.textContent=' ✓';}
+      if (btnText) { btnText.removeAttribute('data-i18n'); btnText.textContent = 'Mark Completed'; }
     }
 
     // Restore lock state
@@ -237,32 +292,34 @@ async function restoreSnapshot(blob) {
     if (typeof updateSessionLiveBar === 'function') updateSessionLiveBar();
     if (typeof resumeRoundTimer === 'function') resumeRoundTimer();
 
-    // Restored local snapshots can contain the ID of a session that was
-    // already completed in the database. Validate it and register a fresh
-    // live session before restarting synchronization.
-    if (blob.currentState === 'active' && typeof ensureLiveSession === 'function') {
-      await ensureLiveSession();
-    }
-
-    // Restart heartbeat
-    if (typeof startSessionHeartbeat === 'function') startSessionHeartbeat();
+    // Recovery never creates a replacement server session or changes ownership.
+    if(blob.sessionDbId&&typeof startSessionHeartbeat==='function')startSessionHeartbeat();
 
     // Sync shuffle button
     if (typeof _syncShuffleBtn === 'function') _syncShuffleBtn();
 
     setTimeout(() => _hideResumeToast(), 1500);
+    if(typeof _syncModeBanner==='function')_syncModeBanner();
+    if(typeof syncLiveWinnerCup==='function')syncLiveWinnerCup();
+    if(typeof scsRefreshPracticeHeader==='function')scsRefreshPracticeHeader();
     console.log('✅ Session restored from snapshot');
+    return true;
 
   } catch(e) {
     console.error('restoreSnapshot failed:', e);
-    clearSnapshot();
+    // Retain the last working recovery copy so a transient render failure is retryable.
+    _hideResumeToast();
     // Fallback to normal start
     if (typeof showHomeScreen === 'function') showHomeScreen();
-  }
+    return false;
+  } finally {window.__scsRestoringSnapshot=false;}
 }
 
 /* ── Check on startup: DB-first restore or local fallback ── */
 async function checkAndResume() {
+  return scsResumeSavedRounds();
+}
+async function scsLegacyHandoverRecovery() {
   const club = (typeof getMyClub === 'function') ? getMyClub() : null;
 
   // ── Step 1: Check DB for a live session for this club ──
@@ -285,7 +342,7 @@ async function checkAndResume() {
         const lastBeat    = new Date(dbSession.updated_at || 0).getTime();
         const isActive    = (Date.now() - lastBeat) < 90 * 1000;
 
-        if (isActive && !isMySession) {
+        if (!isMySession) {
           // Another organiser is live — show locked message with PIN takeover option
           var lockResult = await _showSessionLockedPrompt(dbSession);
           if (lockResult === 'pin') {
@@ -309,7 +366,7 @@ async function checkAndResume() {
         }
 
         // ── My own session, heartbeat fresh — restore silently on app open ──
-        if (isMySession && isActive) {
+        if (isMySession) {
           if (dbBlob && dbBlob.schedulerState) {
             dbBlob.sessionDbId = dbSession.id;
             persistSessionId(dbSession.id);
@@ -609,3 +666,84 @@ function _hideResumeToast() {
   const t = document.getElementById('resumeToast');
   if (t) t.style.display = 'none';
 }
+
+/* V873: recover only this device/account's unfinished session, never another organiser's. */
+function scsValidRoundSnapshot(blob){
+ if(!blob||!blob.schedulerState||!Array.isArray(blob.allRounds)||!blob.allRounds.length)return false;
+ const index=Number(blob.currentRoundIndex||0),round=blob.allRounds[index];
+ return Number.isInteger(index)&&index>=0&&!!round&&Array.isArray(round.games)&&round.games.length>0&&round.games.every(g=>Array.isArray(g.pair1)&&g.pair1.length>0&&Array.isArray(g.pair2)&&g.pair2.length>0)&&Array.isArray(blob.schedulerState.activeplayers)&&blob.schedulerState.activeplayers.length>0;
+}
+async function scsFindSavedRoundSnapshot(){
+ if(window.__scsRecoveryEnded)return null;
+  const user=typeof authGetUser==='function'?authGetUser():null;
+  if(!user)return null;
+  const userId=String(user.id||user.email||'');
+  let sessionId=localStorage.getItem(SESSION_ID_KEY)||sessionStorage.getItem('kbrr_session_db_id');
+  const club=typeof getMyClub==='function'?(getMyClub()||{}):{};
+  let local=null;try{local=JSON.parse(localStorage.getItem(SNAPSHOT_KEY)||'null');}catch(_){}
+  let mirror=null;
+  if(window.SCSOfflineDB?.getSnapshot){try{mirror=await scsRecoveryTimeout(window.SCSOfflineDB.getSnapshot(),2000,null);}catch(_){}}
+  const owned=blob=>scsValidRoundSnapshot(blob)&&(!blob.clubId||!club.id||String(blob.clubId)===String(club.id))&&(blob.userId?blob.userId===userId:!!(sessionId&&String(blob.sessionDbId)===String(sessionId)));
+  if(!owned(local))local=null;
+  if(owned(mirror)&&(!local||Number(mirror.timestamp)>Number(local.timestamp)))local=mirror;
+  // Local Only is restored exclusively from this account/club's device backup.
+  if(window.SCSRoundStorage?.isLocal())return local?.roundStorage==='local'?local:null;
+  if(local?.roundStorage==='local')return local;
+  let candidate=local,serverSession=null;
+  if(!sessionId&&candidate?.sessionDbId)sessionId=String(candidate.sessionDbId);
+  // Older saves may contain complete ready-to-play rounds without a server ID.
+  // If the marker was lost, recover only a server snapshot explicitly owned by this account.
+  if(!sessionId&&typeof sbGet==='function'&&navigator.onLine!==false){
+   try{
+    const filter='status=eq.live&scheduler_state->>userId=eq.'+encodeURIComponent(userId)+(club.id?'&club_id=eq.'+encodeURIComponent(club.id):'')+'&select=id,club_id,status,scheduler_state&order=updated_at.desc&limit=5';
+    const rows=await scsRecoveryTimeout(sbGet('sessions',filter),4000,null);
+    const own=(rows||[]).find(row=>row.status==='live'&&row.scheduler_state?.userId===userId&&scsValidRoundSnapshot(row.scheduler_state)&&(!club.id||String(row.club_id)===String(club.id)));
+    if(own){sessionId=own.id;serverSession=own;const remote=Object.assign({},own.scheduler_state,{sessionDbId:own.id});if(!candidate||Number(remote.timestamp)>Number(candidate.timestamp))candidate=remote;}
+   }catch(error){console.warn('Owned live-session lookup unavailable',error.message);}
+  }
+  if(sessionId&&!serverSession&&typeof sbGet==='function'&&navigator.onLine!==false){
+   try{
+    const rows=await scsRecoveryTimeout(sbGet('sessions','id=eq.'+encodeURIComponent(sessionId)+'&select=id,club_id,status,scheduler_state,rounds_data'),4000,null);
+    if(rows&&rows.length){
+     serverSession=rows[0];
+     if(serverSession.status!=='live'||(club.id&&serverSession.club_id&&String(club.id)!==String(serverSession.club_id))){return null;}
+     const remote=serverSession.scheduler_state;
+     if(scsValidRoundSnapshot(remote)&&(remote.userId===userId||(!remote.userId&&candidate&&String(candidate.sessionDbId)===String(sessionId)))){
+      if(!candidate||Number(remote.timestamp)>Number(candidate.timestamp))candidate=Object.assign({},remote,{sessionDbId:serverSession.id});
+     }
+    }
+   }catch(error){console.warn('Live-session verification unavailable; using local recovery.',error.message);}
+  }
+  if(!candidate)return null;
+  if(!serverSession&&Date.now()-Number(candidate.timestamp||0)>24*60*60*1000)return null;
+  if(candidate.currentState==='done'&&!candidate.sessionDbId&&!candidate.offlineContext?.inProgress)return null;
+  return candidate;
+}
+var _scsResumePromise=null;
+async function scsResumeSavedRounds(options){
+ if(!options?.reopen&&!window.__scsRecoveryEnded&&typeof allRounds!=='undefined'&&allRounds.length&&typeof currentState!=='undefined'&&currentState==='active'){
+  const user=typeof authGetUser==='function'?authGetUser():null;let saved=null;try{saved=JSON.parse(localStorage.getItem(SNAPSHOT_KEY)||'null');}catch(_){}
+  if(user&&saved?.userId===String(user.id||user.email||''))return true;
+ }
+ if(_scsResumePromise)return _scsResumePromise;
+ _scsResumePromise=(async function(){
+  const candidate=await scsFindSavedRoundSnapshot();
+  if(!candidate)return false;
+  const role=candidate.roleWorkspace==='manager'?'manager':'member';
+  localStorage.setItem('scs_active_role_workspace',role);
+  window.SCSRoleWorkspaces?.syncMenu?.(role);
+  const restored=await restoreSnapshot(candidate);
+  if(restored){localStorage.setItem(SNAPSHOT_KEY,JSON.stringify(candidate));window.__scsRecoveryEnded=false;}
+  return restored;
+ })();
+ try{return await _scsResumePromise;}finally{_scsResumePromise=null;}
+}
+function scsRecoveryTimeout(promise,ms,fallback){let timer;return Promise.race([Promise.resolve(promise),new Promise(resolve=>timer=setTimeout(()=>resolve(fallback),ms))]).finally(()=>clearTimeout(timer));}
+function scsSaveBeforeBackground(){
+ if(window.__scsRecoveryEnded||window.__scsRestoringSnapshot)return;
+ if(typeof sessionFinished!=='undefined'&&sessionFinished)return;
+ if(window.SCSOfflineRounds?.isTemplateEditorActive?.())return;
+ if(typeof allRounds!=='undefined'&&allRounds.length)saveSnapshot();
+}
+window.addEventListener('pagehide',scsSaveBeforeBackground);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')scsSaveBeforeBackground();});

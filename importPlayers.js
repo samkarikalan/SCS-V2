@@ -190,10 +190,11 @@ function newImportShowModal() {
   newImportLoadFavorites();
   _newImportFilterToClub(); // filter both to current club (async, refreshes cards when done)
 
-  // Pre-populate selected list with currently active players
+  // V918: selection is the whole roster, not its active-for-this-round subset.
+  // Keep inactive players selected so Update does not treat them as removals.
   newImportState.selectedPlayers = [];
   if (typeof schedulerState !== 'undefined' && schedulerState.allPlayers) {
-    schedulerState.allPlayers.filter(p => p.active).forEach(function(p) {
+    schedulerState.allPlayers.forEach(function(p) {
       newImportState.selectedPlayers.push({ displayName: p.name, gender: p.gender || 'Male' });
     });
   }
@@ -211,7 +212,7 @@ function newImportShowModal() {
   var addBtn = document.getElementById('newImportAddBtn');
   if (addBtn) {
     var hasPlayers = typeof schedulerState !== 'undefined' &&
-      schedulerState.allPlayers && schedulerState.allPlayers.some(p => p.active);
+      schedulerState.allPlayers && schedulerState.allPlayers.length > 0;
     addBtn.textContent = t(hasPlayers ? 'update' : 'add');
   }
   // Load availability status in background -- refresh cards when done
@@ -857,6 +858,9 @@ function newImportRefreshSelectedCards() {
   }
 
   newImportState.selectedPlayers.forEach((p, i) => {
+    const ratingValue = Number(getActiveRating(p.displayName));
+    const rating = Number.isFinite(ratingValue) ? ratingValue.toFixed(1) : '1.0';
+    const ratingTier = Number.isFinite(ratingValue) && ratingValue >= 3.5 ? ' rating-high' : ' rating-low';
     const card = document.createElement("div");
     card.className = "newImport-player-card " + (p.gender === "Female" ? "female" : "male") + " player-added";
     card.dataset.action = 'remove-selected';
@@ -870,7 +874,7 @@ function newImportRefreshSelectedCards() {
         ${playerAvailDot(p.displayName)}
       </div>
       <div class="newImport-player-actions newImport-selected-card-actions">
-        <span class="rating-badge" data-player="${p.displayName}">${getActiveRating(p.displayName).toFixed(1)}</span>
+        <span class="rating-badge${ratingTier}" data-player="${p.displayName}">${rating}</span>
       </div>
     `;
     newImportSelectedCards.appendChild(card);
@@ -1281,6 +1285,7 @@ function regAddToStaging() {
         name:   checked.name,
         gender: p.gender,
         rating: 1.0,
+        level: 5,
         status: "pending" // pending | success | duplicate | error
       });
     }
@@ -1315,7 +1320,7 @@ function regRenderStaging() {
   // Column header row
   const header = `<div class="reg-staging-header">
     <span class="reg-staging-header-name">Name</span>
-    <span class="reg-staging-header-rating">Rating</span>
+    <span class="reg-staging-header-rating">Rating / Level</span>
   </div>`;
 
   const rows = _regStagingList.map((p, i) => {
@@ -1351,6 +1356,9 @@ function regRenderStaging() {
                  title="${t('startingRating')}"
                  onchange="regUpdateRating(${i}, this.value)"
                  ${done ? "disabled" : ""}>
+          <label class="scs-reg-level-inline">Level <select aria-label="Level for player ${i+1}" onchange="regUpdateLevel(${i}, this.value)" ${done ? "disabled" : ""}>
+            ${[1,2,3,4,5].map(v=>`<option value="${v}" ${Number(p.level ?? 5)===v?'selected':''}>${v}</option>`).join('')}
+          </select></label>
           ${statusBadge}
           ${!done
             ? `<button class="circle-btn delete" onclick="regDeleteStaging(${i})" title="Remove">×</button>`
@@ -1381,6 +1389,12 @@ function regUpdateRating(i, val) {
   _regStagingList[i].rating = isNaN(r) ? 1 : Math.min(5, Math.max(1, r));
 }
 
+function regUpdateLevel(i, val) {
+  if (!_regStagingList[i]) return;
+  const level = Number(val);
+  if (Number.isInteger(level) && level >= 1 && level <= 5) _regStagingList[i].level = level;
+}
+
 function regDeleteStaging(i) {
   _regStagingList.splice(i, 1);
   regRenderStaging();
@@ -1407,7 +1421,7 @@ async function regRegisterAll() {
   if (!pending.length) return;
 
   btn.disabled = true;
-  if (feedback) { feedback.textContent = "Registering..."; feedback.className = "register-feedback"; }
+  if (feedback) { feedback.textContent = (typeof t === 'function' ? t('scsRegistering') : "Registering..."); feedback.className = "register-feedback"; }
 
   let successCount = 0;
   let failCount    = 0;
@@ -1536,7 +1550,9 @@ function newImportRenderFavorites() {
   source.forEach(p => {
     const nameNorm  = p.displayName.trim().toLowerCase();
     const added     = newImportState.selectedPlayers.some(sp => sp.displayName.trim().toLowerCase() === nameNorm);
-    const rating1   = getActiveRating(p.displayName).toFixed(1);
+    const ratingValue = Number(getActiveRating(p.displayName));
+    const rating1     = Number.isFinite(ratingValue) ? ratingValue.toFixed(1) : '1.0';
+    const ratingTier  = Number.isFinite(ratingValue) && ratingValue >= 3.5 ? ' rating-high' : ' rating-low';
     const statusDot = ``;
 
     const card = document.createElement('div');
@@ -1552,7 +1568,7 @@ function newImportRenderFavorites() {
         ${statusDot}
       </div>
       <div class="newImport-player-actions">
-        <span class="rating-badge" data-player="${p.displayName}">${rating1}</span>
+        <span class="rating-badge${ratingTier}" data-player="${p.displayName}">${rating1}</span>
         <button class="circle-btn favorite active-favorite"
           data-action="favorite" data-player="${p.displayName}">★</button>
         <button class="circle-btn delete" data-action="delete" data-player="${p.displayName}">×</button>
@@ -1682,10 +1698,12 @@ function addPlayersBrowseRender(players) {
     const isSelected = selectedNames.has(nameKey);
     const isBlocked  = blockedNames.has(nameKey);
     const fav        = (newImportState.favoritePlayers || []).some(fp => fp.displayName.trim().toLowerCase() === name.toLowerCase());
-    const rating     = getActiveRating(name).toFixed(1);
+    const ratingValue = Number(getActiveRating(name));
+    const rating      = Number.isFinite(ratingValue) ? ratingValue.toFixed(1) : '1.0';
+    const ratingTier  = Number.isFinite(ratingValue) && ratingValue >= 3.5 ? ' rating-high' : ' rating-low';
     const nameSafe   = name.replace(/'/g, "\\'");
     return `
-      <div class="newImport-player-card ${gender === 'Female' ? 'female' : 'male'}${isSelected ? ' player-added' : ''}${isBlocked ? ' player-busy' : ''}"
+      <div class="newImport-player-card ${gender === 'Female' ? 'female' : 'male'}${ratingTier}${isSelected ? ' player-added' : ''}${isBlocked ? ' player-busy' : ''}"
         ${isBlocked ? '' : `data-browse-action="${isSelected ? 'remove-by-name' : 'add'}" data-browse-player="${nameSafe}"`} style="cursor:${isBlocked ? 'default' : 'pointer'};${isBlocked ? 'opacity:0.55;' : ''}">
         <div class="newImport-player-top">
           <img src="${genderImg}" style="cursor:default">
@@ -1693,7 +1711,7 @@ function addPlayersBrowseRender(players) {
           ${playerAvailDot(name)}
         </div>
         <div class="newImport-player-actions">
-          <span class="rating-badge">${rating}</span>
+          <span class="rating-badge${ratingTier}">${rating}</span>
           <button class="circle-btn favorite ${fav ? 'active-favorite' : ''}"
             data-browse-action="favorite" data-browse-player="${nameSafe}">
             ${fav ? "★" : "☆"}

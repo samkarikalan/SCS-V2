@@ -455,6 +455,7 @@
   }
 
   async function checkNow(force) {
+    if (window.SCSRoundStorage?.networkPaused()) return;
     if (checking || document.hidden) return;
     if (typeof window.scsIsRoundManagerVisible === 'function' && window.scsIsRoundManagerVisible()) return;
     if (!isAppReady()) return;

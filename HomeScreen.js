@@ -67,7 +67,8 @@ function setMyCardDetailsOpen(open) {
   _myCardDetailsOpen = !!open;
 
   var panel = document.getElementById('mcDetailsPanel');
-  var arrow = document.getElementById('mcDetailsArrow');
+  var arrow = document.getElementById('homeUserProfileToggle');
+  var header = document.querySelector('#homePageOverlay .home-app-header');
   var ratingBreakdown = document.getElementById('mcRatingBreakdown');
   var pointsBreakdown = document.getElementById('mcPointsBreakdown');
 
@@ -80,6 +81,21 @@ function setMyCardDetailsOpen(open) {
     arrow.setAttribute('aria-expanded', _myCardDetailsOpen ? 'true' : 'false');
     arrow.classList.toggle('open', _myCardDetailsOpen);
   }
+  if (header) header.classList.toggle('profile-open', _myCardDetailsOpen);
+}
+
+function attachMyCardToUserHeader() {
+  var header = document.querySelector('#homePageOverlay .home-app-header');
+  var card = document.getElementById('myCardContent');
+  if (!header || !card || card.parentNode === header) return;
+  header.appendChild(card);
+  setMyCardDetailsOpen(false);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', attachMyCardToUserHeader);
+} else {
+  attachMyCardToUserHeader();
 }
 
 function toggleMyCardDetails() {
@@ -340,6 +356,7 @@ function clubInviteJoinClose() {
 
 /* ── Main entry: show home screen ── */
 function showHomeScreen() {
+  setTimeout(function(){window.SCSUnfinishedRounds?.refresh?.();},0);
   if (typeof qcStop === 'function') qcStop(); // stop QC when leaving a mode
   // Auth guard
   if (typeof authIsLoggedIn === 'function' && !authIsLoggedIn()) {
@@ -362,9 +379,32 @@ document.querySelectorAll('.page').forEach(function(page) {
 document.body.classList.add('home-open');
 
 homeEl.style.display = 'flex';
+// Club Manager home is opened only by its explicit home navigation.
+// Never implicitly reopen it while restoring another workspace.
 
-// Restore both top bars when back on home
-document.querySelectorAll('.home-topbar, .top-bar').forEach(function(b) { b.style.display = ''; });
+// Always reopen a workspace at its real top. Players and other child pages can
+// leave homePageOverlay with a previous scrollTop, which made Round Manager
+// reappear clipped under a large blank status-area region after closing Players.
+homeEl.scrollTop = 0;
+if (homeEl.scrollTo) { try { homeEl.scrollTo({ top: 0, left: 0, behavior: 'auto' }); } catch (_) { homeEl.scrollTop = 0; } }
+if (typeof setMyHubTopTabView === 'function') setMyHubTopTabView('home');
+
+// Build 1068: showHomeScreen() is shared by My Hub, Round Manager and Slot Manager.
+// Returning from Players calls this function directly, so it must restore the
+// workspace chrome itself instead of relying on the earlier switchMode() call.
+// Otherwise iOS can keep the blue Round iMode/Home colour in the status safe area.
+var activeWorkspace = (typeof appMode !== 'undefined' && appMode) ? appMode : 'viewer';
+if (typeof scsSetPrimarySafeArea === 'function') {
+  scsSetPrimarySafeArea(activeWorkspace === 'viewer' ? 'home' : 'nonhome');
+}
+
+// Restore the shared top bars, but the branded SCS header belongs to Home only.
+// Keeping it hidden here for organiser/vault also prevents a one-frame blue paint
+// while Players closes and the Round Manager is being rebuilt.
+document.querySelectorAll('.home-topbar, .top-bar').forEach(function(b) {
+  if (b.classList.contains('home-app-header')) b.style.display = activeWorkspace === 'viewer' ? '' : 'none';
+  else b.style.display = '';
+});
 
 // Mode + status bar
 var isOrganiser = (typeof appMode !== 'undefined') && appMode === 'organiser';
@@ -374,6 +414,9 @@ var statusName = document.getElementById('homeStatusName');
 var club   = (typeof getMyClub   === 'function') ? getMyClub()   : null;
 var player = (typeof getMyPlayer === 'function') ? getMyPlayer() : null;
 var isAdmin = (typeof isClubAdmin === 'function') ? isClubAdmin() : false;
+
+// V22: Home must use the live management workspace, never a stale shared club.
+scsRefreshHomeClubCard();
 
 if (club && club.name) {
 var modePrefix = isVault ? '🔑 ' : (isAdmin ? '★ ' : '');
@@ -390,6 +433,11 @@ if (statusBar)  statusBar.classList.add('disconnected');
 // Show correct flow and grids (3 modes: viewer / organiser / vault)
 var isVault   = (typeof appMode !== 'undefined') && appMode === 'vault';
 var isViewer  = !isOrganiser && !isVault;
+
+// Build 1044: keep the new persistent primary navigation in sync with the active hub.
+if (typeof scsSyncPrimaryBottomNav === 'function') {
+  scsSyncPrimaryBottomNav(isOrganiser ? 'organiser' : (isVault ? 'vault' : 'viewer'));
+}
 
 // My Hub always opens on current opportunities. "All Slots" remains
 // available during the visit, but is never restored as the entry view.
@@ -408,6 +456,14 @@ if (viewFlow)   viewFlow.style.display   = isViewer    ? '' : 'none';
 if (orgGrid)    orgGrid.style.display    = isOrganiser ? '' : 'none';
 if (viewerGrid) viewerGrid.style.display = isViewer    ? '' : 'none';
 if (vaultGrid)  vaultGrid.style.display  = isVault     ? '' : 'none';
+
+// Top + → Post a Slot now opens the existing Slot Manager page itself.
+// The proven calendar + "Add Slot" flow remains the only creation entry point.
+// Keep any legacy pending flag cleared so an older cached action cannot
+// unexpectedly open the composer over the Slot Manager page.
+if (isVault) {
+  try { sessionStorage.removeItem('scs_home_quick_action'); } catch (e) {}
+}
 var orgActionBar    = document.getElementById('homeMoreSectionOrg');
 var viewerActionBar = document.getElementById('homeMoreSectionV');
 var vaultActionBar  = document.getElementById('homeMoreSectionVault');
@@ -419,16 +475,19 @@ function setModeBarVisible(el, visible, displayValue) {
   el.style.display = visible ? (displayValue || 'block') : 'none';
   el.setAttribute('aria-hidden', visible ? 'false' : 'true');
 }
-setModeBarVisible(orgActionBar, isOrganiser, 'block');
-setModeBarVisible(viewerActionBar, isViewer, 'block');
-setModeBarVisible(vaultActionBar, isVault, 'block');
+// Build 1046: the global Home / Round / Slot / Settings bar replaces the
+// older per-hub shortcut bars. Keep those bars and their handlers in the DOM
+// for compatibility, but do not render them.
+setModeBarVisible(orgActionBar, false, 'block');
+setModeBarVisible(viewerActionBar, false, 'block');
+setModeBarVisible(vaultActionBar, false, 'block');
 // Apply player-count gates immediately, before optional home widgets render.
 // Some optional widgets can fail independently; setup controls must still
 // always match the same gate used by Round/Rolling Mode.
 if (isOrganiser) {
   homeUpdateStepper();
   orgInitSchedulingCarousel();
-  orgRefreshSchedulingControls();
+  if (typeof orgRefreshSchedulingControls === 'function') orgRefreshSchedulingControls();
 }
 var modeRefreshBtn = document.getElementById('homeModeRefreshBtn');
 if (modeRefreshBtn) modeRefreshBtn.style.display = '';
@@ -442,6 +501,9 @@ if (isViewer && typeof renderMyCardSlotsUI === 'function') {
   if (window.__scsWorkspacePrefetchReady) {
     setTimeout(function() { renderMyCardSlotsUI('quiet'); }, 0);
   }
+}
+if (isViewer && typeof scsRefreshHomeQuickApprovalAction === 'function') {
+  scsRefreshHomeQuickApprovalAction();
 }
 if (isViewer) {
   setMyCardDetailsOpen(false);
@@ -462,6 +524,7 @@ window.homeModeManualRefresh = async function() {
     if (isViewer) {
       if (typeof renderMyCard === 'function') await renderMyCard();
       if (typeof myCardSlotsManualRefresh === 'function') await myCardSlotsManualRefresh();
+      if (typeof scsRefreshHomeQuickApprovalAction === 'function') await scsRefreshHomeQuickApprovalAction();
     } else if (isVault) {
       if (typeof vaultHomeSlotsManualRefresh === 'function') await vaultHomeSlotsManualRefresh();
       if (typeof vaultSyncStatus === 'function') vaultSyncStatus();
@@ -486,12 +549,13 @@ if (isOrganiser) {
   if (moreLabel)   moreLabel.textContent = 'More ›';
 }
 
-// Viewer action bar is always visible and fixed at the bottom.
+// The former Viewer shortcut bar is retained for compatibility but hidden;
+// the global primary navigation is the only bottom bar.
 var moreSectionV = document.getElementById('homeMoreSectionV');
 var mcSlotsSection = document.getElementById('mcUpcomingSlots');
-if (mcSlotsSection) mcSlotsSection.style.display = isViewer ? '' : 'none';
+if (mcSlotsSection) mcSlotsSection.style.display = 'none';
 if (moreSectionV) {
-  setModeBarVisible(moreSectionV, isViewer, 'block');
+  setModeBarVisible(moreSectionV, false, 'block');
   moreSectionV.classList.remove('home-more-collapsed');
   moreSectionV.classList.add('home-more-expanded');
 }
@@ -554,6 +618,15 @@ function refreshOrganiserLocalNavCounts() {
   } catch (e) {}
   _setOrganiserNavCount('orgNavPlayersCount', playerCount);
   _setOrganiserNavCount('orgNavPairsCount', pairCount);
+  _setOrganiserNavCount('orgIModePlayersCount', playerCount);
+  _setOrganiserNavCount('orgIModePairsCount', pairCount);
+  // The roster count and iMode court-stepper limit must refresh together.
+  // Otherwise the badge can show 10 players while + stays disabled from an earlier roster.
+  try {
+    if (window.SCSOfflineRounds && typeof window.SCSOfflineRounds.refreshControls === 'function') {
+      window.SCSOfflineRounds.refreshControls();
+    }
+  } catch (_) {}
 
   // Keep Offline Start eligibility synchronized with the exact same player
   // refresh that drives the green Add Players badge.
@@ -590,6 +663,7 @@ function _isOrganiserWorkspaceVisible() {
 }
 
 async function refreshOrganiserRemoteNavCounts() {
+  if (window.SCSRoundStorage?.networkPaused()) return;
   if (_organiserBadgeRemoteBusy || !_isOrganiserWorkspaceVisible()) return;
   _organiserBadgeRemoteBusy = true;
   try {
@@ -664,6 +738,7 @@ startOrganiserBadgeSync();
 async function homeRefreshTiles() {
 refreshOrganiserLocalNavCounts();
 var isOrganiser = (typeof appMode !== 'undefined') && appMode === 'organiser';
+var isVault = (typeof appMode !== 'undefined') && appMode === 'vault';
 
 // ── Vault ──
 var club   = (typeof getMyClub   === 'function') ? getMyClub()   : null;
@@ -709,6 +784,13 @@ var vctDot   = document.getElementById('vctDot');
 if (vctName) {
 if (club && club.name) {
 vctName.textContent = club.name;
+var vaultWorkspaceTitle = document.getElementById('vaultWorkspaceTitle');
+if (vaultWorkspaceTitle) vaultWorkspaceTitle.textContent = club.name;
+// Build 1094: on the Manage / Club Slot workspace, the header title is the selected club name.
+if (isVault) {
+  var vaultHeaderName = document.getElementById('homeUserHeaderName');
+  if (vaultHeaderName) vaultHeaderName.textContent = club.name;
+}
 if (vctDot) vctDot.style.background = '#2dce89';
 if (vctBadge) {
 vctBadge.textContent = t('adminBadge') || 'ADMIN';
@@ -718,6 +800,8 @@ vctBadge.style.display = '';
 }
 } else {
 vctName.textContent = t('noClubSelected');
+var vaultWorkspaceTitleEmpty = document.getElementById('vaultWorkspaceTitle');
+if (vaultWorkspaceTitleEmpty) vaultWorkspaceTitleEmpty.textContent = t('noClubSelected') || 'No club selected';
 if (vctBadge) vctBadge.style.display = 'none';
 if (vctDot) vctDot.style.background = '#888';
 }
@@ -923,32 +1007,249 @@ function homeHideScreen() {
 var homeEl = document.getElementById('homePageOverlay');
 if (homeEl) homeEl.style.display = 'none';
 document.body.classList.remove('home-open');
+// Players/Register and every other inner page use the normal app safe area,
+// never the blue Home status-bar background.
+if (typeof scsSetPrimarySafeArea === 'function') scsSetPrimarySafeArea('nonhome');
+}
+
+var _myHubEmbeddedPages = {};
+
+function _myHubMountExistingPage(view) {
+  var map = {
+    clubs: { pageId: 'joinClubPage', hostId: 'myHubClubsView' },
+    report: { pageId: 'vaultReport2Page', hostId: 'myHubReportView' }
+  };
+  var cfg = map[view];
+  if (!cfg) return null;
+
+  var page = document.getElementById(cfg.pageId);
+  var host = document.getElementById(cfg.hostId);
+  if (!page || !host) return null;
+
+  if (!_myHubEmbeddedPages[cfg.pageId]) {
+    _myHubEmbeddedPages[cfg.pageId] = {
+      parent: page.parentNode,
+      next: page.nextSibling,
+      style: page.getAttribute('style') || '',
+      className: page.className
+    };
+  }
+
+  if (page.parentNode !== host) host.appendChild(page);
+  page.classList.add('myhub-embedded-page');
+  page.style.display = 'block';
+  return page;
+}
+
+function _myHubRestoreEmbeddedPages(exceptView) {
+  var keepId = exceptView === 'clubs' ? 'joinClubPage' : (exceptView === 'report' ? 'vaultReport2Page' : null);
+  ['joinClubPage','vaultReport2Page'].forEach(function(pageId) {
+    if (pageId === keepId) return;
+    var rec = _myHubEmbeddedPages[pageId];
+    var page = document.getElementById(pageId);
+    if (!rec || !page) return;
+    page.classList.remove('myhub-embedded-page');
+    page.setAttribute('style', rec.style);
+    if (rec.next && rec.next.parentNode === rec.parent) rec.parent.insertBefore(page, rec.next);
+    else rec.parent.appendChild(page);
+  });
+}
+
+function setMyHubTopTabView(view) {
+  if (!view) view = 'home';
+  // Personal My Slots gets its own page tint; all other user tabs keep the normal Home background.
+  document.body.classList.toggle('my-slots-view', view === 'slots');
+  // Clubs is a shared app-level page, not part of the Practice/My Hub tabs.
+  // Report remains embedded because it is personal activity content.
+  if (view === 'report') _myHubMountExistingPage(view);
+  _myHubRestoreEmbeddedPages(view);
+
+  document.querySelectorAll('.myhub-tab-view').forEach(function(panel) {
+    var active = panel.getAttribute('data-myhub-view') === view;
+    panel.classList.toggle('is-active', active);
+    panel.setAttribute('aria-hidden', active ? 'false' : 'true');
+  });
+
+  document.querySelectorAll('.myhub-top-tab').forEach(function(btn){
+    var label = btn.textContent.trim().toLowerCase();
+    var active = label === view;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  if (view === 'clubs' && typeof joinClubPageOpen === 'function') {
+    try { joinClubPageOpen(); } catch(e) { console.warn('My Hub clubs load failed', e); }
+  }
+  if (view === 'report' && typeof r2Init === 'function') {
+    try { r2Init(); } catch(e) { console.warn('My Hub report load failed', e); }
+  }
+  if (view === 'home' && typeof myHubRefreshLiveQuickList === 'function') {
+    try { myHubRefreshLiveQuickList(true); } catch(e) { console.warn('My Hub live load failed', e); }
+  }
+}
+
+function homeOpenMyHubTab(view) {
+  if (view === 'clubs') {
+    scsOpenStandaloneClubPage();
+    return;
+  }
+  if (typeof showHomeScreen === 'function') showHomeScreen();
+  setMyHubTopTabView(view);
+}
+
+function scsOpenStandaloneClubPage() {
+  // Undo any earlier My Hub mount so the page regains its own full-page
+  // positioning, header and close button.
+  _myHubRestoreEmbeddedPages();
+  homeHideScreen();
+  _navSource = 'scs-home';
+  if (typeof showPage === 'function') showPage('joinClubPage', null);
+  if (typeof _updateDynamicBackBtns === 'function') _updateDynamicBackBtns('joinClubPage');
 }
 
 /* Open the existing My Hub slot calendar instead of duplicating a slots page. */
 function homeOpenViewerSlots() {
-  if (typeof showHomeScreen === 'function') showHomeScreen();
+  homeOpenMyHubTab('slots');
   if (typeof myCardSlotsSetView === 'function') myCardSlotsSetView('upcoming');
   if (typeof renderMyCardSlotsUI === 'function') renderMyCardSlotsUI(false);
-  window.requestAnimationFrame(function() {
-    var slots = document.getElementById('mcUpcomingSlots');
-    if (slots) slots.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* ── Shared child-page return stack ──
+   A child page must always return to the exact UI state that opened it.
+   Players and Fixed Pairs use this instead of hard-coded return destinations. */
+window.__scsChildReturnStack = window.__scsChildReturnStack || [];
+
+function scsCaptureChildReturnState() {
+  var visiblePage = null;
+  document.querySelectorAll('.page').forEach(function(page) {
+    if (!visiblePage && page.id !== 'playersPage' && page.id !== 'fixedPairsPage' &&
+        getComputedStyle(page).display !== 'none') visiblePage = page.id;
   });
+  var home = document.getElementById('homePageOverlay');
+  var homeVisible = !!(home && getComputedStyle(home).display !== 'none');
+  var roundSettings = document.getElementById('roundSettingsOverlay');
+  var primary = 'viewer';
+  if (document.getElementById('scsNavRound') && document.getElementById('scsNavRound').classList.contains('is-active')) primary = 'organiser';
+  else if (document.getElementById('scsNavSlot') && document.getElementById('scsNavSlot').classList.contains('is-active')) primary = 'vault';
+  else if (document.getElementById('scsNavSettings') && document.getElementById('scsNavSettings').classList.contains('is-active')) primary = 'settings';
+
+  return {
+    pageId: visiblePage,
+    homeVisible: homeVisible,
+    appMode: (typeof appMode !== 'undefined' && appMode) ? appMode : 'viewer',
+    selectedWorkspace: (typeof welcomeSelectedWorkspace !== 'undefined' && welcomeSelectedWorkspace) ? welcomeSelectedWorkspace : null,
+    roundSettingsOpen: !!(roundSettings && getComputedStyle(roundSettings).display !== 'none'),
+    organiserSlide: (typeof _orgSchedulingSlide !== 'undefined') ? _orgSchedulingSlide : 0,
+    homeScrollTop: home ? home.scrollTop : 0,
+    documentScrollTop: document.scrollingElement ? document.scrollingElement.scrollTop : 0,
+    primary: primary
+  };
+}
+
+function scsPushChildReturnState(childPageId) {
+  var stack = window.__scsChildReturnStack || (window.__scsChildReturnStack = []);
+  stack.push({ childPageId: childPageId, state: scsCaptureChildReturnState() });
+}
+
+function scsPopChildReturnState(childPageId) {
+  var stack = window.__scsChildReturnStack || [];
+  for (var i = stack.length - 1; i >= 0; i--) {
+    if (stack[i] && stack[i].childPageId === childPageId) return stack.splice(i, 1)[0].state;
+  }
+  return null;
+}
+
+function scsRestoreChildReturnState(state) {
+  if (!state) return false;
+
+  // Clear the child and any transient Round Settings sheet before restoring.
+  ['playersPage','fixedPairsPage'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) { el.style.display = 'none'; el.classList.remove('scs-assist-child-page'); }
+  });
+  var roundSettings = document.getElementById('roundSettingsOverlay');
+  if (roundSettings) roundSettings.style.display = 'none';
+  document.body.classList.remove('round-settings-open');
+
+  if (state.appMode && typeof appMode !== 'undefined') appMode = state.appMode;
+  if (state.selectedWorkspace && typeof welcomeSelectedWorkspace !== 'undefined') welcomeSelectedWorkspace = state.selectedWorkspace;
+  try {
+    if (state.appMode) {
+      sessionStorage.setItem('appMode', state.appMode);
+      localStorage.setItem('kbrr_app_mode', state.appMode);
+    }
+  } catch (_) {}
+
+  // Exact workspace/setup source (including Round / Round iMode carousel).
+  if (state.homeVisible) {
+    if (typeof showHomeScreen === 'function') showHomeScreen();
+    if (state.appMode === 'organiser' && typeof orgSetSchedulingSlide === 'function') {
+      orgSetSchedulingSlide(state.organiserSlide || 0);
+    }
+    if (typeof scsSyncPrimaryBottomNav === 'function' && state.primary !== 'settings') {
+      scsSyncPrimaryBottomNav(state.primary || state.appMode || 'viewer');
+    }
+    var home = document.getElementById('homePageOverlay');
+    if (home) {
+      requestAnimationFrame(function() {
+        home.scrollTop = state.homeScrollTop || 0;
+        if (home.scrollTo) { try { home.scrollTo(0, state.homeScrollTop || 0); } catch (_) {} }
+      });
+    }
+    return true;
+  }
+
+  // Exact inner page source. Reopen Round Settings only if it was the caller.
+  if (state.pageId && document.getElementById(state.pageId)) {
+    if (typeof homeHideScreen === 'function') homeHideScreen();
+    if (typeof showPage === 'function') showPage(state.pageId, null);
+    else document.getElementById(state.pageId).style.display = 'block';
+    if (typeof scsSyncPrimaryBottomNav === 'function' && state.primary !== 'settings') {
+      scsSyncPrimaryBottomNav(state.primary || state.appMode || 'viewer');
+    }
+    if (state.roundSettingsOpen) {
+      requestAnimationFrame(function() {
+        var overlay = document.getElementById('roundSettingsOverlay');
+        if (overlay) {
+          overlay.style.display = 'flex';
+          document.body.classList.add('round-settings-open');
+          if (typeof updateGearPairsSub === 'function') updateGearPairsSub();
+          if (typeof updateCourtButtons === 'function') updateCourtButtons();
+        }
+      });
+    }
+    return true;
+  }
+  return false;
 }
 
 /* ── Navigate to an inner page ── */
 function homeGo(pageId, tabId) {
 if (!pageId) return;
+if (pageId === 'settingsPage' && typeof scsCaptureSettingsReturnState === 'function') scsCaptureSettingsReturnState();
+if (pageId === 'joinClubPage') { scsOpenStandaloneClubPage(); return; }
+if (pageId === 'vaultReport2Page') { homeOpenMyHubTab('report'); return; }
+if (pageId === 'playersPage' || pageId === 'fixedPairsPage') scsPushChildReturnState(pageId);
 homeHideScreen();
 _navSource = 'home';
 var tabEl = tabId ? document.getElementById(tabId) : null;
 showPage(pageId, tabEl);
+if(pageId==='vaultClubMgmtPage'&&typeof scsRefreshSubClubs==='function')scsRefreshSubClubs();
 _updateDynamicBackBtns(pageId);
 }
 
 /* ── Organiser navigation ── */
 function homeGuideOpenPlayersFromNav() {
-  homeGo('playersPage', 'tabBtnPlayers');
+  window.__scsPlayersFromRoundManager = true;
+  // Route by the screen that is actually visible, not just by organiser mode.
+  // This lets Round / Round iMode setup return to the exact setup card that opened Players.
+  var home = document.getElementById('homePageOverlay');
+  var homeVisible = !!(home && getComputedStyle(home).display !== 'none');
+  if (homeVisible) {
+    homeGo('playersPage', 'tabBtnPlayers');
+    return;
+  }
+  roundsGoPlayers();
 }
 
 function homeGuideOpenPairsFromNav() {
@@ -961,13 +1262,17 @@ function homeGuideOpenPairsFromNav() {
 
 function homeApplyPlayerSetupGates(enoughPlayers) {
   var courtsCard = document.getElementById('organiserCourtsCard');
-  var pairsBtn = document.getElementById('orgNavFixedPairs');
+  var pairsButtons = [document.getElementById('orgNavFixedPairs'), document.getElementById('orgIModeFixedPairs')].filter(Boolean);
 
-  if (pairsBtn) {
-    pairsBtn.disabled = !enoughPlayers;
-    pairsBtn.setAttribute('aria-disabled', enoughPlayers ? 'false' : 'true');
-    pairsBtn.classList.toggle('organiser-step-disabled', !enoughPlayers);
-  }
+  var guestLocked = !!(window.scsRoundPlayerSource && !window.scsRoundPlayerSource.controlsReady());
+  pairsButtons.forEach(function(pairsBtn) {
+    pairsBtn.disabled = !enoughPlayers || (guestLocked && pairsBtn.id === 'orgIModeFixedPairs');
+    pairsBtn.setAttribute('aria-disabled', pairsBtn.disabled ? 'true' : 'false');
+    pairsBtn.classList.toggle('organiser-step-disabled', pairsBtn.disabled);
+    pairsBtn.title = enoughPlayers ? 'Manage fixed pairs' : _homeT('addAtLeast4Step', 'Add at least 4 players first.');
+  });
+  var pairsHint = document.getElementById('orgNavPairsHint');
+  if (pairsHint) pairsHint.textContent = enoughPlayers ? _homeT('managePairs', 'Manage pairs') : _homeT('addAtLeast4Step', 'Add at least 4 players first.');
   if (courtsCard) {
     courtsCard.classList.toggle('organiser-step-disabled', !enoughPlayers);
     courtsCard.setAttribute('aria-disabled', enoughPlayers ? 'false' : 'true');
@@ -1088,7 +1393,12 @@ async function mbmGo() {
 function homeShowCourtsPanel() {
   var mainToggle = document.getElementById('modeToggle');
   var stepToggle = document.getElementById('stepModeToggle');
-  if (mainToggle && stepToggle) stepToggle.checked = mainToggle.checked;
+  var visibleToggle = document.getElementById('sampleRoundWinner');
+  // modeToggle/localStorage is authoritative. Never let a stale carousel copy
+  // overwrite the Mark Winner value selected on Round Manager.
+  var enabled = mainToggle ? mainToggle.checked : localStorage.getItem('playMode') === 'competitive';
+  if (stepToggle) stepToggle.checked = enabled;
+  if (visibleToggle) visibleToggle.checked = enabled;
 
   if (typeof setGameGenerationMode === 'function' && typeof getGameGenerationMode === 'function') {
     setGameGenerationMode(getGameGenerationMode(), false);
@@ -1097,12 +1407,7 @@ function homeShowCourtsPanel() {
 
 function stepSyncMode() {
   var stepToggle = document.getElementById('stepModeToggle');
-  var mainToggle = document.getElementById('modeToggle');
-  if (stepToggle && mainToggle) {
-    mainToggle.checked = stepToggle.checked;
-    localStorage.setItem('playMode', stepToggle.checked ? 'competitive' : 'random');
-    mainToggle.dispatchEvent(new Event('change'));
-  }
+  if (stepToggle) orgSetWinnerMode(stepToggle.checked);
 }
 
 function stepSyncGameGeneration(mode) {
@@ -1112,6 +1417,10 @@ function stepSyncGameGeneration(mode) {
 }
 
 var _orgSchedulingSlide = 0;
+// Preserve the last choice made in the visible setup UI. A late live-session
+// restore may update the persisted scheduler mode while this panel is open;
+// it must not replace the user's pending choice before Start/Continue.
+var _orgPendingGameStyle = null;
 function orgSetSchedulingSlide(index) {
   var requestedSlide = Math.max(0, Math.min(2, Number(index) || 0));
   if (window.SCSOfflineRounds &&
@@ -1132,54 +1441,32 @@ function orgSetSchedulingSlide(index) {
   });
 }
 
-function orgSetUniquePairMode(checked) {
-  if (typeof setUniquePairMode === 'function') setUniquePairMode(!!checked, true);
-  if (typeof requestRoundOneSetupRegeneration === 'function') requestRoundOneSetupRegeneration();
-  orgRefreshUniquePairControl();
-}
-
-function orgRefreshUniquePairControl() {
-  var rollingToggle = document.getElementById('sampleRollingUniquePairMode');
-  if (!rollingToggle) {
-    var sourceRow = document.querySelector('.org-mode-panel-round:not(.org-mode-panel-offline) .org-unique-pair-setting');
-    var rollingSection = document.querySelector('.org-mode-panel-rolling .org-color-algorithm-section');
-    if (sourceRow && rollingSection) {
-      var rollingRow = sourceRow.cloneNode(true);
-      rollingToggle = rollingRow.querySelector('input');
-      if (rollingToggle) {
-        rollingToggle.id = 'sampleRollingUniquePairMode';
-        rollingToggle.onchange = function() { orgSetUniquePairMode(this.checked); };
-      }
-      rollingSection.appendChild(rollingRow);
-    }
-  }
-  var enabled = (typeof getUniquePairMode === 'function') ? getUniquePairMode() : true;
-  var standard = (typeof getGameGenerationMode === 'function') ? getGameGenerationMode() !== 'balanced' : true;
-  ['sampleUniquePairMode', 'sampleRollingUniquePairMode'].forEach(function(id) {
-    var toggle = document.getElementById(id);
-    if (!toggle) return;
-    toggle.checked = !!enabled;
-    toggle.disabled = !standard;
-    var row = toggle.closest('.org-unique-pair-setting');
-    if (row) row.classList.toggle('is-disabled', !standard);
-  });
-}
-
 function orgSelectGameStyle(mode) {
-  var source = document.getElementById(mode === 'balanced' ? 'homeGameModeBalanced' : 'homeGameModeStandard');
-  if (source) {
-    source.checked = true;
-    source.dispatchEvent(new Event('change', { bubbles: true }));
+  // The visible Round Manager control is the source of truth. Do not depend on
+  // legacy hidden radios to commit the selected generation mode.
+  mode = mode === 'balanced' ? 'balanced' : 'standard';
+  _orgPendingGameStyle = mode;
+  if (typeof setGameGenerationMode === 'function') {
+    setGameGenerationMode(mode, true);
   }
   ['sampleGameModeStandard', 'sampleRollingGameModeStandard'].forEach(function(id) {
     var button = document.getElementById(id);
-    if (button) button.classList.toggle('is-active', mode !== 'balanced');
+    if (button) {
+      var selected = mode !== 'balanced';
+      button.classList.toggle('is-active', selected);
+      var marker = button.querySelector('span');
+      if (marker) marker.textContent = selected ? '◉' : '○';
+    }
   });
   ['sampleGameModeBalanced', 'sampleRollingGameModeBalanced'].forEach(function(id) {
     var button = document.getElementById(id);
-    if (button) button.classList.toggle('is-active', mode === 'balanced');
+    if (button) {
+      var selected = mode === 'balanced';
+      button.classList.toggle('is-active', selected);
+      var marker = button.querySelector('span');
+      if (marker) marker.textContent = selected ? '◉' : '○';
+    }
   });
-  orgRefreshUniquePairControl();
   orgUpdateModeSummaries();
 }
 
@@ -1203,13 +1490,19 @@ function orgPaintInitialPlayerOrder(mode) {
   });
   ['sampleRoundPlayerOrderToggle', 'sampleRollingPlayerOrderToggle'].forEach(function(id) {
     var toggle = document.getElementById(id);
-    if (toggle) toggle.checked = mode !== 'keep';
+    if (toggle) {
+      toggle.disabled = false;
+      toggle.checked = mode !== 'keep';
+      toggle.setAttribute('aria-disabled', 'false');
+    }
   });
 }
 
 function orgSelectInitialPlayerOrder(mode) {
   mode = mode === 'keep' ? 'keep' : 'random';
   localStorage.setItem('initialPlayerOrder', mode);
+  // Round Settings UI is authoritative; mirror it into the automatic-template key.
+  try { localStorage.setItem('scsOfflineRandomOrder', mode === 'random' ? '1' : '0'); } catch (_) {}
   orgPaintInitialPlayerOrder(mode);
   if (typeof requestRoundOneSetupRegeneration === 'function') requestRoundOneSetupRegeneration();
   orgUpdateModeSummaries();
@@ -1264,6 +1557,10 @@ function orgSetCourtCount(value) {
   if (roundCount) roundCount.textContent = String(next);
   orgRefreshCourtSelectors();
   if (typeof updateCourtButtons === 'function') updateCourtButtons();
+  if (typeof allRounds !== 'undefined' && allRounds.length) {
+    window._roundStructureDirty = true;
+    if (typeof requestRoundOneSetupRegeneration === 'function') requestRoundOneSetupRegeneration();
+  }
 }
 
 function orgRefreshCourtSelectors() {
@@ -1311,14 +1608,25 @@ function orgPaintRollingRoundFormat(mode) {
 }
 
 function orgSetWinnerMode(checked) {
+  var enabled = !!checked;
+  // The organiser screen used to rely on the hidden step toggle's inline
+  // change handler to forward this value. That synthetic hand-off could be
+  // skipped while the scheduling carousel was closing, leaving the visible
+  // switch on but starting the round in random (no-winner) mode.
+  var mainToggle = document.getElementById('modeToggle');
+  if (mainToggle) {
+    mainToggle.checked = enabled;
+    mainToggle.dispatchEvent(new Event('change', { bubbles: true }));
+  } else {
+    localStorage.setItem('playMode', enabled ? 'competitive' : 'random');
+  }
   var source = document.getElementById('stepModeToggle');
   if (source) {
-    source.checked = !!checked;
-    source.dispatchEvent(new Event('change', { bubbles: true }));
+    source.checked = enabled;
   }
   ['sampleRoundWinner', 'sampleRollingWinner'].forEach(function(id) {
     var toggle = document.getElementById(id);
-    if (toggle) toggle.checked = !!checked;
+    if (toggle) toggle.checked = enabled;
   });
   orgUpdateModeSummaries();
 }
@@ -1326,53 +1634,16 @@ function orgSetWinnerMode(checked) {
 function orgUpdateModeSummaries() {
   var format = orgGetRoundFormat();
   var formatText = format === 'doubles' ? 'Doubles' : (format === 'singles' ? 'Singles' : 'Both');
-  var style = (typeof getGameGenerationMode === 'function') ? getGameGenerationMode() : 'standard';
+  var style = _orgPendingGameStyle || ((typeof getGameGenerationMode === 'function') ? getGameGenerationMode() : 'standard');
   var styleText = style === 'balanced' ? 'Balanced' : 'Standard';
   var randomText = orgGetInitialPlayerOrder() === 'keep' ? 'Random OFF' : 'Random ON';
-  var winner = document.getElementById('stepModeToggle');
-  var winnerText = 'Winner ' + (winner && winner.checked ? 'ON' : 'OFF');
-  var text = [formatText, styleText, randomText, winnerText].join(' · ');
-  ['roundModeSummary','rollingModeSummary'].forEach(function(id) {
-    var el = document.getElementById(id);
-    if (el) el.textContent = text;
-  });
-  if (window.SCSOfflineRounds && typeof window.SCSOfflineRounds.refreshControls === 'function') window.SCSOfflineRounds.refreshControls();
-}
-
-function orgToggleModeDetails(button, event) {
-  if (event) event.stopPropagation();
-  var panel = button && button.closest('.org-mode-panel');
-  if (!panel) return;
-  var expanded = !panel.classList.contains('is-expanded');
-  document.querySelectorAll('.org-mode-panel-round, .org-mode-panel-rolling').forEach(function(modePanel) {
-    modePanel.classList.toggle('is-expanded', expanded);
-    var disclosure = modePanel.querySelector('.org-mode-summary');
-    if (!disclosure) return;
-    disclosure.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    var modeName = modePanel.classList.contains('org-mode-panel-rolling') ? 'Rolling Mode' : (modePanel.classList.contains('org-mode-panel-offline') ? 'Round Mode Offline' : 'Round Mode');
-    disclosure.setAttribute('aria-label', (expanded ? 'Hide ' : 'Show ') + modeName + ' settings');
-  });
-}
-
-function orgRefreshSchedulingControls() {
-  var style = (typeof getGameGenerationMode === 'function') ? getGameGenerationMode() : 'standard';
-  var standardButton = document.getElementById('sampleGameModeStandard');
-  var balancedButton = document.getElementById('sampleGameModeBalanced');
-  if (standardButton) standardButton.classList.toggle('is-active', style !== 'balanced');
-  if (balancedButton) balancedButton.classList.toggle('is-active', style === 'balanced');
-  var rollingStandardButton = document.getElementById('sampleRollingGameModeStandard');
-  var rollingBalancedButton = document.getElementById('sampleRollingGameModeBalanced');
-  if (rollingStandardButton) rollingStandardButton.classList.toggle('is-active', style !== 'balanced');
-  if (rollingBalancedButton) rollingBalancedButton.classList.toggle('is-active', style === 'balanced');
-  orgRefreshUniquePairControl();
-  orgPaintRoundFormat(orgGetRoundFormat());
-  orgRefreshCourtSelectors();
-  orgPaintRollingRoundFormat(orgGetRoundFormat());
-  orgPaintInitialPlayerOrder(orgGetInitialPlayerOrder());
-  var winner = document.getElementById('stepModeToggle');
-  ['sampleRoundWinner', 'sampleRollingWinner'].forEach(function(id) {
+  // Live and setup share the same winner authority. Never copy a stale
+  // manager checkbox back into the live control during a summary refresh.
+  var mainWinner = document.getElementById('modeToggle');
+  var enabledWinner = mainWinner ? mainWinner.checked : localStorage.getItem('playMode') === 'competitive';
+  ['sampleRoundWinner', 'sampleRollingWinner', 'stepModeToggle'].forEach(function(id) {
     var toggle = document.getElementById(id);
-    if (toggle && winner) toggle.checked = winner.checked;
+    if (toggle) toggle.checked = enabledWinner;
   });
   var selectedFormat = orgGetRoundFormat();
   var minimumPlayers = selectedFormat === 'singles' ? 2 : 4;
@@ -1414,6 +1685,18 @@ function orgInitSchedulingCarousel() {
 
 function orgStartOnlineRound() {
   if (window.SCSOfflineRounds && typeof window.SCSOfflineRounds.deactivate === 'function') window.SCSOfflineRounds.deactivate();
+  // Commit the switch that the user can actually see immediately before
+  // leaving setup, so the live renderer always receives the selected mode.
+  var balancedButton = document.getElementById('sampleGameModeBalanced');
+  var visibleGameStyle = _orgPendingGameStyle || (balancedButton && balancedButton.classList.contains('is-active')
+    ? 'balanced'
+    : 'standard');
+  if (typeof setGameGenerationMode === 'function') {
+    setGameGenerationMode(visibleGameStyle, true);
+  }
+  _orgPendingGameStyle = null;
+  var winnerToggle = document.getElementById('sampleRoundWinner');
+  if (winnerToggle) orgSetWinnerMode(winnerToggle.checked);
   stepCourtsDone();
 }
 
@@ -1423,6 +1706,7 @@ function orgStartRollingMode() {
 }
 
 function stepCourtsDone() {
+  if(window.SCSRoundStorage&&!SCSRoundStorage.begin())return;
 homeGo('roundsPage', 'tabBtnRounds');
 }
 
@@ -1440,18 +1724,136 @@ _updateDynamicBackBtns('summaryPage');
 }
 
 /* ── Players navigation from Rounds ── */
+function _roundSettingsIsOpen() {
+  var overlay = document.getElementById('roundSettingsOverlay');
+  return !!(overlay && getComputedStyle(overlay).display !== 'none');
+}
+
+function _restoreRoundWorkspace(openSettings) {
+  _navSource = 'rounds';
+  document.body.classList.remove('scs-guide-child-open');
+  if (typeof appMode !== 'undefined') appMode = 'organiser';
+  try {
+    sessionStorage.setItem('appMode', 'organiser');
+    localStorage.setItem('kbrr_app_mode', 'organiser');
+  } catch (_) {}
+
+  // Return to the live Rounds page itself, not to the Round Manager launcher.
+  // The v1207 path used showHomeScreen(), which left Round Settings hidden on
+  // roundsPage and caused that stale sheet to appear the next time Start Round
+  // opened the live page.
+  if (typeof homeHideScreen === 'function') homeHideScreen();
+  if (typeof showPage === 'function') {
+    showPage('roundsPage', document.getElementById('tabBtnRounds'));
+  } else {
+    var roundsPage = document.getElementById('roundsPage');
+    if (roundsPage) roundsPage.style.display = 'block';
+  }
+  if (typeof scsSyncPrimaryBottomNav === 'function') scsSyncPrimaryBottomNav('organiser');
+
+  // Always clear any stale hidden settings sheet first. Reopen it only when
+  // this child page was actually launched from Round Settings.
+  var overlay = document.getElementById('roundSettingsOverlay');
+  if (overlay) overlay.style.display = 'none';
+  document.body.classList.remove('round-settings-open');
+
+  if (openSettings) {
+    requestAnimationFrame(function() {
+      requestAnimationFrame(function() {
+        var settingsOverlay = document.getElementById('roundSettingsOverlay');
+        if (settingsOverlay) {
+          settingsOverlay.style.display = 'flex';
+          document.body.classList.add('round-settings-open');
+          if (typeof updateGearPairsSub === 'function') updateGearPairsSub();
+          if (typeof updateCourtButtons === 'function') updateCourtButtons();
+        }
+      });
+    });
+  }
+}
+
+function _scsRoundPlayerFixedSignature() {
+  try {
+    var players = (schedulerState.allPlayers || []).map(function(p) {
+      return [p.name, !!p.active, p.gender || '', Number(p.rating || p.activeRating || 0)];
+    });
+    var pairs = (schedulerState.fixedPairs || []).map(function(pair) { return (pair || []).slice(0, 2); });
+    return JSON.stringify({ players: players, pairs: pairs });
+  } catch (_) { return ''; }
+}
+
+function _scsAskRoundChangeScope() {
+  return new Promise(function(resolve) {
+    var old = document.getElementById('scsRoundChangeScopeDialog');
+    if (old) old.remove();
+    var overlay = document.createElement('div');
+    overlay.id = 'scsRoundChangeScopeDialog';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.48);display:flex;align-items:center;justify-content:center;padding:22px;';
+    overlay.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="scsRoundChangeScopeTitle" style="width:min(320px,100%);background:var(--surface,#1a1a22);color:var(--text,#f0f0f5);border:1px solid var(--border2,rgba(255,255,255,.12));border-radius:18px;padding:18px;box-shadow:0 18px 55px rgba(0,0,0,.28);font-family:inherit">' +
+      '<div id="scsRoundChangeScopeTitle" style="font-size:1.12rem;font-weight:750;text-align:center;margin-bottom:16px;color:var(--text,#f0f0f5)">Update this round?</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+      '<button type="button" data-scope="next" style="padding:12px 14px;border:1px solid var(--border2,rgba(255,255,255,.12));border-radius:12px;background:var(--surface2,#22222e);color:var(--text,#f0f0f5);font:inherit;font-weight:700;cursor:pointer">No</button>' +
+      '<button type="button" data-scope="this" style="padding:12px 14px;border:1px solid #0a84ff;border-radius:12px;background:#0a84ff;color:#fff;font:inherit;font-weight:700;cursor:pointer">Yes</button>' +
+      '</div></div>';
+    function finish(value) { overlay.remove(); resolve(value); }
+    overlay.querySelector('[data-scope="this"]').onclick = function() { finish('this'); };
+    overlay.querySelector('[data-scope="next"]').onclick = function() { finish('next'); };
+    overlay.addEventListener('click', function(e) { if (e.target === overlay) finish('cancel'); });
+    document.body.appendChild(overlay);
+  });
+}
+
+async function _scsResolvePlayerFixedRoundChange(pageId) {
+  if (!Array.isArray(allRounds) || !allRounds.length) return true;
+  var before = pageId === 'playersPage' ? window.__scsPlayersRoundEditSignature : window.__scsFixedPairsRoundEditSignature;
+  var changed = before != null && before !== _scsRoundPlayerFixedSignature();
+  if (!changed) return true;
+  var scope = await _scsAskRoundChangeScope();
+  if (scope === 'cancel') return false;
+  window.__scsDeferPlayerFixedRoundChange = false;
+  window._roundStructureDirty = true;
+  if (scope === 'this') {
+    if (typeof syncCurrentRoundSetupState === 'function') syncCurrentRoundSetupState();
+    try {
+      if (typeof regenerateCurrentRoundForCourtSetup === 'function') await regenerateCurrentRoundForCourtSetup();
+    } catch (error) {
+      console.error('Current round update failed; keeping the previous round:', error);
+      window.__scsDeferPlayerFixedRoundChange = true;
+      window._roundStructureDirty = true;
+      window.alert('Unable to update this round. Please retry.');
+      return false; // Keep Players open; never silently accept an incomplete match.
+    }
+  } else {
+    // Keep the visible current round exactly as it is. The edited schedulerState
+    // becomes the input when nextRound() generates the following round.
+    window._roundStructureDirty = false;
+  }
+  return true;
+}
+
 function roundsGoPlayers() {
-_navSource = 'rounds';
-homeHideScreen();
-showPage('playersPage', null);
-_updateDynamicBackBtns('playersPage');
+  window.__scsPlayersFromRoundManager = true;
+  window.__scsPlayersRoundEditSignature = _scsRoundPlayerFixedSignature();
+  window.__scsDeferPlayerFixedRoundChange = true;
+  scsPushChildReturnState('playersPage');
+  _navSource = 'rounds';
+  var fromRoundSettings = _roundSettingsIsOpen();
+  if (fromRoundSettings && typeof closeRoundSettings === 'function') closeRoundSettings();
+  homeHideScreen();
+  showPage('playersPage', null);
+  _updateDynamicBackBtns('playersPage');
 }
 
 function roundsGoFixedPairs() {
-_navSource = 'rounds';
-homeHideScreen();
-showPage('fixedPairsPage', null);
-_updateDynamicBackBtns('fixedPairsPage');
+  window.__scsFixedPairsRoundEditSignature = _scsRoundPlayerFixedSignature();
+  window.__scsDeferPlayerFixedRoundChange = true;
+  scsPushChildReturnState('fixedPairsPage');
+  _navSource = 'rounds';
+  var fromRoundSettings = _roundSettingsIsOpen();
+  if (fromRoundSettings && typeof closeRoundSettings === 'function') closeRoundSettings();
+  homeHideScreen();
+  showPage('fixedPairsPage', null);
+  _updateDynamicBackBtns('fixedPairsPage');
 }
 
 /* ── Update dynamic back button labels ── keep ✕ always */
@@ -1460,7 +1862,100 @@ function _updateDynamicBackBtns(pageId) {
 }
 
 /* ── Back navigation -- goes to correct origin ── */
-function navBack() {
+async function navBack() {
+if (window.__scsMyClubsFromWelcome && typeof window.scsReturnMyClubsToWelcome==='function' && window.scsReturnMyClubsToWelcome()) return;
+var fixedPairsPage = document.getElementById('fixedPairsPage');
+var playersPage = document.getElementById('playersPage');
+var fixedPairsVisibleNow = !!(fixedPairsPage && getComputedStyle(fixedPairsPage).display !== 'none');
+var playersVisibleNow = !!(playersPage && getComputedStyle(playersPage).display !== 'none');
+if (fixedPairsVisibleNow) {
+  if (!(await _scsResolvePlayerFixedRoundChange('fixedPairsPage'))) return;
+  window.__scsDeferPlayerFixedRoundChange = false;
+  var fixedState = scsPopChildReturnState('fixedPairsPage');
+  if (fixedState && scsRestoreChildReturnState(fixedState)) return;
+}
+if (playersVisibleNow && window.__scsTournamentManagerPlayersReturn) {
+  if (!(await _scsResolvePlayerFixedRoundChange('playersPage'))) return;
+  window.__scsDeferPlayerFixedRoundChange = false;
+  window.__scsTournamentManagerPlayersReturn = false;
+  if (typeof scsPopChildReturnState === 'function') scsPopChildReturnState('playersPage');
+  playersPage.style.display = 'none';
+  if (typeof scsOpenTournamentManager === 'function') scsOpenTournamentManager();
+  return;
+}
+if (playersVisibleNow && window.__scsTeamPlayersReturn) {
+  if (typeof scsPopChildReturnState === 'function') scsPopChildReturnState('playersPage');
+  playersPage.style.display='none';
+  if (window.SCSTeamTournament && SCSTeamTournament.playersManagerReturned) SCSTeamTournament.playersManagerReturned();
+  return;
+}
+if (playersVisibleNow && window.__scsGroupPlayersReturn) {
+  if (typeof scsPopChildReturnState === 'function') scsPopChildReturnState('playersPage');
+  playersPage.style.display='none';
+  if (window.SCSGroupTournament && SCSGroupTournament.playersManagerReturned) SCSGroupTournament.playersManagerReturned();
+  return;
+}
+if (playersVisibleNow && window.__scsTournamentPlayersReturn) {
+  if (typeof scsPopChildReturnState === 'function') scsPopChildReturnState('playersPage');
+  playersPage.style.display='none';
+  if (window.SCSTournament && SCSTournament.playersManagerReturned) SCSTournament.playersManagerReturned();
+  return;
+}
+if (playersVisibleNow) {
+  if (!(await _scsResolvePlayerFixedRoundChange('playersPage'))) return;
+  window.__scsDeferPlayerFixedRoundChange = false;
+  var playerState = scsPopChildReturnState('playersPage');
+  if (playerState && scsRestoreChildReturnState(playerState)) return;
+}
+var fixedPairsPage = document.getElementById('fixedPairsPage');
+var fixedPairsVisible = !!(fixedPairsPage && getComputedStyle(fixedPairsPage).display !== 'none');
+if (fixedPairsVisible && window.__scsFixedPairsReturnSource) {
+  var fixedPairReturn = window.__scsFixedPairsReturnSource;
+  window.__scsFixedPairsReturnSource = null;
+  if (fixedPairsPage) fixedPairsPage.style.display = 'none';
+  if (fixedPairReturn === 'round-settings') {
+    _restoreRoundWorkspace(true);
+    return;
+  }
+  if (fixedPairReturn === 'rounds') {
+    _restoreRoundWorkspace(false);
+    return;
+  }
+}
+
+playersPage = document.getElementById('playersPage');
+var playersVisible = !!(playersPage && getComputedStyle(playersPage).display !== 'none');
+if (playersVisible && window.__scsPlayersReturnSource) {
+  var playerReturn = window.__scsPlayersReturnSource;
+  window.__scsPlayersReturnSource = null;
+  if (playerReturn === 'round-settings') {
+    if (playersPage) {
+      playersPage.style.display = 'none';
+      playersPage.classList.remove('scs-assist-child-page');
+    }
+    _restoreRoundWorkspace(true);
+    return;
+  }
+  if (playerReturn === 'rounds') {
+    // Round Manager is a primary workspace on homePageOverlay, not the legacy
+    // roundsPage game screen. Returning Players to roundsPage left the new
+    // workspace hidden and could make the Players sheet appear not to close.
+    if (playersPage) {
+      playersPage.style.display = 'none';
+      playersPage.classList.remove('scs-assist-child-page');
+    }
+    _restoreRoundWorkspace(false);
+    return;
+  }
+  if (playerReturn === 'settings') {
+    _navSource = 'settings';
+    showPage('settingsPage', null);
+    return;
+  }
+  _navSource = 'home';
+  showHomeScreen();
+  return;
+}
 if (_navSource === 'rounds') {
   showPage('roundsPage', null);
 } else if (_navSource === 'settings') {
@@ -1488,7 +1983,12 @@ JOIN CLUB PAGE -- Viewer mode tile & full page
 
 /* Called every time home screen opens -- show/hide tile, refresh status */
 async function vclSetActiveClub(clubId, clubName) {
+try { await window.SCSClubSport?.ensure(clubId); } catch(error) { alert(error.message); return false; }
 if (typeof setMyClub === 'function') setMyClub(clubId, clubName);
+// The Clubs page owns the centralized app selection. An explicit switch here
+// updates both manager workspaces as well; background manager restoration does
+// not get to overwrite this choice.
+if (typeof syncRoundAndSlotManagerClub === 'function') syncRoundAndSlotManagerClub(clubId, clubName);
 localStorage.setItem('kbrr_club_mode', 'user');
 // Sync players from the newly active club
 if (typeof syncToLocal === 'function') syncToLocal();
@@ -1533,6 +2033,8 @@ var memberships = await sbGet('memberships',
 var pending = await sbGet('club_join_requests',
 'user_account_id=eq.' + user.id + '&status=eq.pending&select=club_id').catch(function(){ return []; });
 var pendingIds = (pending || []).map(function(p){ return p.club_id; });
+
+
 
   var allIds = [...new Set([
     ...(memberships||[]).map(function(m){ return m.club_id; }),
@@ -1601,20 +2103,86 @@ var pwEl = document.getElementById('joinClubPasswordSection');
 if (pwEl) pwEl.style.display = 'none';
 
 // Load all my clubs
+clubsPageRefreshAccount();
 await _renderMyClubsList();
 }
 
-function jcActivateClub(row) {
+function clubsPageSelectTab(tab) {
+  var panels = {owned:'clubsOwnedPanel',joined:'clubsJoinedPanel',access:'clubsAccessPanel'};
+  var tabs = {owned:'clubsOwnedTab',joined:'clubsJoinedTab',access:'clubsAccessTab'};
+  if (!panels[tab]) tab = 'owned';
+  Object.keys(panels).forEach(function(key) {
+    var panel = document.getElementById(panels[key]);
+    var button = document.getElementById(tabs[key]);
+    if (panel) panel.hidden = key !== tab;
+    if (button) {
+      button.classList.toggle('active', key === tab);
+      button.setAttribute('aria-selected', key === tab ? 'true' : 'false');
+    }
+  });
+  var accessPanel = document.getElementById('clubsAccessPanel');
+  if (tab === 'access' && accessPanel && !document.getElementById('clubSetupSheetOverlay')) {
+    // Reuse the proven join/create UI and its handlers, without a separate page.
+    if (typeof _showClubSetupSheet === 'function') _showClubSetupSheet('vault');
+    var overlay = document.getElementById('clubSetupSheetOverlay');
+    if (overlay) {
+      accessPanel.appendChild(overlay);
+      overlay.style.position = 'static';
+      overlay.style.inset = 'auto';
+      overlay.style.minHeight = '0';
+      overlay.style.zIndex = 'auto';
+      overlay.style.overflow = 'visible';
+    }
+  }
+  if (tab !== 'access' && accessPanel) {
+    var embedded = accessPanel.querySelector('#clubSetupSheetOverlay');
+    if (embedded) embedded.remove();
+  }
+}
+
+function clubsPageRefreshAccount() {
+  var user = typeof authGetUser === 'function' ? authGetUser() : null;
+  var name = user && (user.nickname || user.displayName || user.name || user.email) || 'Not signed in';
+  var email = user && user.email || 'Sign in to view your clubs';
+  var avatar = document.getElementById('clubsAccountAvatar');
+  var nameEl = document.getElementById('clubsAccountName');
+  var emailEl = document.getElementById('clubsAccountEmail');
+  var action = document.getElementById('clubsAccountAction');
+  if (avatar) avatar.textContent = String(name).trim().slice(0, 2).toUpperCase() || 'U';
+  if (nameEl) nameEl.textContent = name;
+  if (emailEl) emailEl.textContent = email;
+  if (action) { action.textContent = user ? 'Logout' : 'Login'; action.classList.toggle('is-logout', !!user); }
+}
+
+function clubsAccountAction() {
+  var user = typeof authGetUser === 'function' ? authGetUser() : null;
+  if (user) { if (typeof authDoLogout === 'function') authDoLogout(); else if (typeof authLogout === 'function') authLogout(); }
+  else if (typeof authShowScreen === 'function') authShowScreen('login');
+}
+
+function clubsPageCreateClub() {
+  if (!(typeof authGetUser === 'function' && authGetUser())) { if (typeof authShowScreen === 'function') authShowScreen('login'); return; }
+  if (typeof _showClubSetupSheet === 'function') {
+    _showClubSetupSheet('vault');
+    if (typeof _clubSetupShowTab === 'function') _clubSetupShowTab('create');
+  }
+}
+
+async function jcActivateClub(row) {
   var id   = row.getAttribute('data-cid');
   var name = row.getAttribute('data-cname');
   if (!id) return;
+  try { await window.SCSClubSport?.ensure(id); } catch(error) { alert(error.message); return; }
   // Update all rows instantly
   document.querySelectorAll('.jc-club-item').forEach(function(r) {
     var rid         = r.getAttribute('data-cid');
     var isNowActive = rid === id;
     var badge       = r.querySelector('.jc-club-badge');
-    r.querySelector('.jc-club-icon').textContent = isNowActive ? '✅' : '🏸';
-    if (badge) {
+    r.classList.toggle('jc-selected', isNowActive);
+    r.querySelector('.jc-club-icon').textContent = isNowActive ? '✓' : '›';
+    if(badge&&r.dataset.managementRole){
+      badge.className='jc-club-badge jc-badge-active';badge.style.background='';badge.style.color='';badge.textContent=r.dataset.managementRole==='owner'?(t('scsOwner')||'Owner'):'Admin';
+    }else if (badge) {
       badge.style.background = '';
       badge.style.color = '';
       badge.className = isNowActive ? 'jc-club-badge jc-badge-active' : 'jc-club-badge jc-badge-member';
@@ -1743,12 +2311,15 @@ async function jcCancelJoinRequest(button) {
 
 async function _renderMyClubsList() {
 var inner = document.getElementById('myClubsListInner');
+var ownedInner = document.getElementById('myOwnedClubsListInner');
 if (!inner) return;
 inner.innerHTML = '<div class="jc-empty">Loading...</div>';
+if (ownedInner) ownedInner.innerHTML = '<div class="jc-empty">Loading...</div>';
 
 var user = (typeof authGetUser === 'function') ? authGetUser() : null;
 if (!user) {
 inner.innerHTML = '<div class="jc-empty">' + t('loginToSeeClubs') + '</div>';
+if (ownedInner) ownedInner.innerHTML = '<div class="jc-empty">Login to manage your club.</div>';
 return;
 }
 
@@ -1761,35 +2332,49 @@ var memberships = await sbGet('memberships',
 var pending = await sbGet('club_join_requests',
   'user_account_id=eq.' + user.id + '&status=eq.pending&select=club_id').catch(function(){ return []; });
 var pendingIds = (pending || []).map(function(p){ return p.club_id; });
-
-if ((!memberships || !memberships.length) && !pendingIds.length) {
-  inner.innerHTML = '<div class="jc-empty">' + t('noClubsYetSearch') + '</div>';
-  return;
-}
+// V877: a verified Club Manager login is distinct from player membership.
+var managerGrants = await sbGet('user_club_roles',
+  'user_account_id=eq.' + encodeURIComponent(user.id) + '&vault_verified=eq.true&select=club_id,vault_verified').catch(function(){return [];});
+var loggedManagerIds = new Set((managerGrants||[]).filter(function(g){return g.vault_verified===true&&localStorage.getItem('scs_club_admin_logout_'+user.id+'_'+g.club_id)!=='1';}).map(function(g){return String(g.club_id);}));
 
 // Fetch club names
 var allIds = [...new Set([
   ...(memberships||[]).map(function(m){ return m.club_id; }),
-  ...pendingIds
+  ...pendingIds,
+  ...loggedManagerIds
 ])];
 var clubs = allIds.length
-  ? await sbGet('clubs', 'id=in.(' + allIds.join(',') + ')&select=id,name').catch(function(){ return []; })
+  ? await sbGet('clubs', 'id=in.(' + allIds.join(',') + ')&select=id,name,created_by,parent_club_id,sport').catch(function(){ return []; })
   : [];
+var directlyOwned = await sbGet('clubs', 'created_by=eq.' + encodeURIComponent(user.id) + '&select=id,name,created_by,parent_club_id,sport').catch(function(){ return []; });
+directlyOwned.forEach(function(c){ if(!clubs.some(function(existing){return String(existing.id)===String(c.id)}))clubs.push(c); });
+// A membership or saved manager grant alone must not expose another sport's club.
+var appSport = window.SCSSportContext?.appModule==='tournaments' ? null : (window.SCSClubSport?.current() || window.SCSSportContext?.sport);
+if (appSport) {
+  clubs = clubs.filter(function(c){ return c.sport === appSport; });
+  var visibleClubIds = new Set(clubs.map(function(c){ return String(c.id); }));
+  memberships = (memberships||[]).filter(function(m){ return visibleClubIds.has(String(m.club_id)); });
+  pendingIds = pendingIds.filter(function(id){ return visibleClubIds.has(String(id)); });
+  loggedManagerIds = new Set([...loggedManagerIds].filter(function(id){ return visibleClubIds.has(String(id)); }));
+}
+
 var clubMap = {};
 clubs.forEach(function(c){ clubMap[c.id] = c.name; });
+var ownedIds = new Set(clubs.filter(function(c){ return String(c.created_by||'')===String(user.id); }).map(function(c){ return String(c.id); }));
+var managedIds = new Set([...ownedIds,...loggedManagerIds]);
 
 var activeClubId2 = (typeof getMyClub === 'function') ? ((getMyClub()||{}).id||null) : null;
-var html = '';
+var html = '', ownedHtml = '';
 
 // Member clubs — tick on active, tap others to activate
 (memberships || []).forEach(function(m) {
   var cname    = clubMap[m.club_id] || m.club_id;
   var isActive = m.club_id === activeClubId2;
-  var icon     = isActive ? '✅' : '🏸';
+  var icon     = isActive ? '✓' : '›';
   var badge    = isActive
     ? '<span class="jc-club-badge jc-badge-active">' + (t('active')||'Active') + '</span>'
     : '<span class="jc-club-badge jc-badge-member">' + t('badgeMember') + '</span>';
-  html += '<div class="jc-club-row jc-club-item"' +
+  var rowHtml = '<div class="jc-club-row jc-club-item' + (isActive ? ' jc-selected' : '') + '"' +
     (isActive ? '' : ' style="cursor:pointer;" onclick="jcActivateClub(this)"') +
     ' data-cid="' + jcEscapeHtml(m.club_id) + '" data-cname="' + jcEscapeHtml(cname) + '">' +
     '<div class="jc-club-icon">' + icon + '</div>' +
@@ -1801,6 +2386,15 @@ var html = '';
       '<button type="button" class="jc-club-leave-btn" onclick="event.stopPropagation();jcLeaveClub(this)">' + jcEscapeHtml(t('leaveClub') || 'Leave') + '</button>' +
     '</div>' +
   '</div>';
+  if (managedIds.has(String(m.club_id))) {
+    var owner=ownedIds.has(String(m.club_id));
+    ownedHtml += '<div class="jc-club-row jc-club-item'+(isActive?' jc-selected':'')+'"'+(isActive?'':' style="cursor:pointer" onclick="jcActivateClub(this)"')+' data-cid="'+jcEscapeHtml(m.club_id)+'" data-cname="'+jcEscapeHtml(cname)+'"><div class="jc-club-icon">'+icon+'</div><div class="jc-club-info"><div class="jc-club-name">'+jcEscapeHtml(cname)+'</div><div class="jc-club-nick">'+(owner?'Club owner':'Club login')+' · '+jcEscapeHtml(t('asNick'))+' '+jcEscapeHtml(m.nickname)+'</div></div><div class="jc-club-actions"><span class="jc-club-badge jc-badge-active">'+(owner?jcEscapeHtml(t('scsOwner')):'Admin')+'</span></div></div>';
+  } else html += rowHtml;
+});
+
+clubs.filter(function(c){return managedIds.has(String(c.id)) && !(memberships||[]).some(function(m){return String(m.club_id)===String(c.id)})}).forEach(function(c){
+  var owner=ownedIds.has(String(c.id));
+  ownedHtml += '<div class="jc-club-row jc-club-item" data-cid="'+jcEscapeHtml(c.id)+'" data-cname="'+jcEscapeHtml(c.name)+'"><div class="jc-club-icon">›</div><div class="jc-club-info"><div class="jc-club-name">'+jcEscapeHtml(c.name)+'</div><div class="jc-club-nick">'+(owner?jcEscapeHtml(t('scsClubOwner')):'Club login')+'</div></div><div class="jc-club-actions"><span class="jc-club-badge jc-badge-active">'+(owner?jcEscapeHtml(t('scsOwner')):'Admin')+'</span></div></div>';
 });
 
 // Pending clubs
@@ -1821,9 +2415,15 @@ pendingIds.forEach(function(cid) {
 });
 
 inner.innerHTML = html || '<div class="jc-empty">' + t('noClubsYet') + '</div>';
+if (ownedInner) ownedInner.innerHTML = ownedHtml || '<div class="jc-empty">No clubs to manage. Log in through Join / Create Club.</div>';
+if(ownedInner)ownedInner.querySelectorAll('.jc-club-item[data-cid]').forEach(function(card){card.dataset.managementRole=ownedIds.has(String(card.dataset.cid))?'owner':'admin';});
+window.SCSClubSport?.decorate(inner,clubs,ownedIds);
+window.SCSClubSport?.decorate(ownedInner,clubs,ownedIds);
+if(ownedInner)await jcRenderOwnedClubApprovals(ownedInner,managedIds,user);
 
 } catch(e) {
 inner.innerHTML = '<div class="jc-empty">' + t('couldNotLoadClubs') + '</div>';
+if (ownedInner) ownedInner.innerHTML = '<div class="jc-empty">Could not load managed clubs.</div>';
 }
 }
 
@@ -2408,6 +3008,7 @@ if (simpleSlotNext) { simpleSlotNext.hidden = true; simpleSlotNext.textContent =
 if (simpleSlotPending) { simpleSlotPending.hidden = true; simpleSlotPending.textContent = ''; simpleSlotPending.dataset.slotId = ''; }
 if (simpleSlotStatus) simpleSlotStatus.hidden = true;
 if (typeof vaultSyncStatus === 'function') vaultSyncStatus();
+scsRefreshHomeClubCard();
 // Go to mode selector front page
 var overlay = document.getElementById('modeSelectOverlay');
 if (overlay) {
@@ -2433,6 +3034,7 @@ localStorage.removeItem('kbrr_org_club_id');
 localStorage.removeItem('kbrr_org_club_name');
 sessionStorage.removeItem('scs_organiser_verified');
 localStorage.removeItem('scs_organiser_verified');
+scsRefreshHomeClubCard();
 // Go to mode selector front page
 var overlay = document.getElementById('modeSelectOverlay');
 if (overlay) {
@@ -2635,6 +3237,16 @@ function _vncbOnJoined() {
 
 /* ── Register page: smart close (return to source page) ── */
 function vaultRegisterClose() {
+  if(window.__scsTournamentRegistration){
+    window.__scsTournamentRegistration=false;
+    window.__scsTournamentRegistrationClub=null;
+    window._regNavSource=null;
+    document.body.classList.remove('scs-tournament-register-open');
+    var page=document.getElementById('vaultRegisterPage');
+    if(page)page.style.display='none';
+    if(typeof scsOpenTournamentManager==='function')scsOpenTournamentManager();
+    return;
+  }
   var src = window._regNavSource || null;
   window._regNavSource = null;
   if (src === 'organiserHome') {
@@ -2652,6 +3264,7 @@ function vaultRegisterClose() {
 
 /* ── Register page: add newly registered player to today's session ── */
 function vaultRegisterAndAddToSession(btn) {
+  if(window.__scsTournamentRegistration)return;
   var name   = btn.dataset.name;
   var gender = btn.dataset.gender || 'Male';
   if (!name) return;
@@ -2687,6 +3300,7 @@ function vaultRegisterAndAddToSession(btn) {
 
 /* ── Bulk register: add all successfully registered players to session ── */
 function vaultBulkAddToSession(players, btn) {
+  if(window.__scsTournamentRegistration)return;
   var added = 0;
   players.forEach(function(p) {
     var nameKey = p.name.toLowerCase();
@@ -2721,6 +3335,22 @@ function vaultBulkAddToSession(players, btn) {
   btn.disabled = true;
 }
 
+function orgToggleModeDetails(button, event) {
+  if (event) event.stopPropagation();
+  var panel = button && button.closest('.org-mode-panel');
+  if (!panel) return;
+  var expanded = !panel.classList.contains('is-expanded');
+  document.querySelectorAll('.org-mode-panel-round, .org-mode-panel-rolling').forEach(function(modePanel) {
+    modePanel.classList.toggle('is-expanded', expanded);
+    var disclosure = modePanel.querySelector('.org-mode-summary');
+    if (!disclosure) return;
+    disclosure.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    var modeName = modePanel.classList.contains('org-mode-panel-rolling') ? 'Rolling Mode' : (modePanel.classList.contains('org-mode-panel-offline') ? 'Round Mode Offline' : 'Round Mode');
+    disclosure.setAttribute('aria-label', (expanded ? 'Hide ' : 'Show ') + modeName + ' settings');
+  });
+}
+
+
 // Build 773: tapping the compact mode header expands/collapses settings.
 document.addEventListener('click', function(event) {
   var intro = event.target.closest && event.target.closest('.org-mode-panel .org-mode-intro');
@@ -2728,3 +3358,216 @@ document.addEventListener('click', function(event) {
   var button = intro.querySelector('.org-mode-expand');
   if (button) orgToggleModeDetails(button, event);
 });
+
+/* Build 51: My Hub quick-action accordions. These are independent from the full Slots tab. */
+function myHubToggleQuickGroup(kind) {
+  var ids = { new:'myHubNewSlotsGroup', today:'myHubTodaySlotsGroup', live:'myHubLiveGroup' };
+  var el = document.getElementById(ids[kind]);
+  if (!el) return;
+  var opening = !el.classList.contains('is-open');
+  Object.keys(ids).forEach(function(k){ var x=document.getElementById(ids[k]); if(x && x!==el) x.classList.remove('is-open'); });
+  el.classList.toggle('is-open', opening);
+  if (opening && kind === 'live') myHubRefreshLiveQuickList();
+  if (opening && (kind === 'new' || kind === 'today') && typeof myHubRenderQuickSlots === 'function') myHubRenderQuickSlots();
+}
+
+var _myHubLiveVisibleCount = 10;
+var _myHubLiveSessionsCache = [];
+
+function myHubRenderLiveCards() {
+  var list = document.getElementById('myHubLiveList');
+  if (!list) return;
+  list.innerHTML = '';
+
+  var sessions = _myHubLiveSessionsCache || [];
+  var countEl = document.getElementById('myHubLiveCount');
+  if (countEl) countEl.textContent = sessions.length;
+  var liveGroup = document.getElementById('myHubLiveGroup');
+  if (liveGroup) { liveGroup.hidden = !sessions.length; if (!sessions.length) liveGroup.classList.remove('is-open'); }
+  if (!sessions.length) {
+    list.innerHTML = '<div class="myhub-home-empty">No live sessions right now</div>';
+    return;
+  }
+
+  var visible = sessions.slice(0, _myHubLiveVisibleCount);
+  visible.forEach(function(sess) {
+    var clubName = sess.club_name || sess.clubName || sess.name || 'Club';
+    var players = (sess.players && sess.players.length)
+      ? sess.players
+      : (typeof _extractPlayersFromRounds === 'function' ? _extractPlayersFromRounds(sess.rounds_data || []) : []);
+
+    if (typeof _buildSessionCard === 'function') {
+      list.appendChild(_buildSessionCard({
+        clubName: clubName,
+        starter: sess.started_by || sess.starter || '',
+        players: players,
+        totalRounds: (sess.rounds_data || []).length || null,
+        isLive: true,
+        sessionId: sess.id,
+        date: sess.date,
+        updatedAt: sess.updated_at,
+        shuttleData: sess.shuttle_data || null,
+        handoverPin: sess.handover_pin || null
+      }));
+    }
+  });
+
+  if (sessions.length > _myHubLiveVisibleCount) {
+    var more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'myhub-live-more';
+    more.textContent = 'Show 10 more';
+    more.addEventListener('click', function() {
+      _myHubLiveVisibleCount += 10;
+      myHubRenderLiveCards();
+    });
+    list.appendChild(more);
+  }
+}
+
+async function myHubRefreshLiveQuickList(resetLimit) {
+  var list = document.getElementById('myHubLiveList');
+  if (!list) return;
+  if (resetLimit) _myHubLiveVisibleCount = 10;
+  list.innerHTML = '<div class="myhub-home-empty">Loading…</div>';
+  try {
+    var sessions = (typeof dbGetLiveSessions === 'function') ? await dbGetLiveSessions() : [];
+    sessions = (typeof _filterActuallyLiveSessions === 'function') ? _filterActuallyLiveSessions(sessions) : (sessions || []);
+
+    function recentValue(sess) {
+      var raw = sess.updated_at || sess.started_at || sess.created_at || sess.date || '';
+      var n = Date.parse(raw);
+      return Number.isFinite(n) ? n : 0;
+    }
+    sessions.sort(function(a, b) { return recentValue(b) - recentValue(a); });
+
+    // Resolve the actual club name for each live card. Live-session rows carry club_id,
+    // so do not fall back to the generic "Club" label when viewing multiple clubs.
+    try {
+      var clubs = (typeof dbGetClubs === 'function') ? await dbGetClubs() : [];
+      var clubNames = {};
+      (clubs || []).forEach(function(c) { if (c && c.id) clubNames[c.id] = c.name || ''; });
+      sessions.forEach(function(sess) {
+        if (sess && !sess.club_name && sess.club_id && clubNames[sess.club_id]) sess.club_name = clubNames[sess.club_id];
+      });
+    } catch(_clubNameErr) {}
+
+    _myHubLiveSessionsCache = sessions;
+    myHubRenderLiveCards();
+  } catch(e) {
+    _myHubLiveSessionsCache = [];
+    list.innerHTML = '<div class="myhub-home-empty">Unable to load live sessions</div>';
+  }
+}
+
+/* V20: Independent inline Home access cards. */
+function scsToggleAccessCard(which, button) {
+  var panel = document.getElementById(which === 'club' ? 'scsClubActions' : 'scsProfileActions');
+  if (!panel) return;
+  var expanded = panel.hidden;
+  panel.hidden = !expanded;
+  if (button) { button.textContent = expanded ? '−' : '+'; button.setAttribute('aria-expanded', String(expanded)); }
+}
+
+/* V22: One immediate, local club-card refresh for login, logout and club changes.
+   Slot Manager is independent of Round Manager; prefer its authenticated club. */
+function scsRefreshHomeClubCard() {
+  var label = document.getElementById('myHubHomeClubName');
+  if (!label) return;
+  var name = '';
+  try {
+    var vaultId = localStorage.getItem('kbrr_vault_club_id');
+    var orgId = localStorage.getItem('kbrr_org_club_id');
+    if (vaultId) name = localStorage.getItem('kbrr_vault_club_name') || '';
+    else if (orgId) name = localStorage.getItem('kbrr_org_club_name') || '';
+  } catch (_) {}
+  label.textContent = name || 'Login';
+  var tournamentLabel = document.getElementById('myHubTournamentClubName');
+  if (tournamentLabel) tournamentLabel.textContent = name || 'Login';
+  if (typeof window.scsActivityRefreshClub === 'function') window.scsActivityRefreshClub();
+}
+window.scsRefreshHomeClubCard = scsRefreshHomeClubCard;
+window.addEventListener('storage', function(event) {
+  if (!event.key || /^(kbrr_(vault|org|my)_club_(id|name))$/.test(event.key)) scsRefreshHomeClubCard();
+});
+
+/* V21: Open the original full-width action menu from My Club. */
+function scsOpenClubQuickMenu(event) {
+  scsCloseProfileQuickMenu();
+  var menu = document.getElementById('scsHomeQuickMenu');
+  if (menu && menu.hidden && typeof scsToggleHomeQuickMenu === 'function') scsToggleHomeQuickMenu(event);
+}
+function scsOpenProfileQuickMenu() {
+  if (typeof scsCloseHomeQuickMenu === 'function') scsCloseHomeQuickMenu();
+  var menu = document.getElementById('scsProfileQuickMenu');
+  if (menu) menu.hidden = false;
+}
+function scsCloseProfileQuickMenu() {
+  var menu = document.getElementById('scsProfileQuickMenu');
+  if (menu) menu.hidden = true;
+}
+function scsProfileQuickAction(action) {
+  scsCloseProfileQuickMenu();
+  if (action === 'slots') homeOpenViewerSlots();
+  else if (action === 'clubs') homeOpenMyHubTab('clubs');
+  else if (action === 'report') homeOpenMyHubTab('report');
+  else if (action === 'edit' && typeof authOpenNicknameEditor === 'function') authOpenNicknameEditor();
+}
+
+/* V876: pending membership requests live inside their owned club card. */
+async function jcRenderOwnedClubApprovals(host, ownedIds, owner) {
+  if(!host||!ownedIds.size||!owner?.id)return;
+  const token={};host._jcApprovalsToken=token;
+  const ownerId=String(owner.id),ids=[...ownedIds].map(id=>encodeURIComponent(id)).join(',');
+  try{
+    const requests=await sbGet('club_join_requests','club_id=in.('+ids+')&status=eq.pending&select=id,club_id,user_account_id,nickname,requested_rating,requested_at&order=requested_at.asc');
+    if(!host.isConnected||host._jcApprovalsToken!==token||String((authGetUser()||{}).id)!==ownerId)return;
+    host.querySelectorAll('.jc-club-item[data-cid]').forEach(function(card){
+      const clubId=String(card.dataset.cid);if(!ownedIds.has(clubId))return;
+      const pending=(requests||[]).filter(r=>r&&r.id&&String(r.club_id)===clubId);
+      if(!pending.length)return;
+      const section=document.createElement('section');section.className='jc-card-approvals';section.setAttribute('aria-label','Pending player approvals');
+      section.innerHTML='<h4>Pending Player Approvals <span>('+pending.length+')</span></h4><div class="jc-card-approval-list"></div>';
+      section.addEventListener('click',event=>event.stopPropagation());
+      const list=section.querySelector('.jc-card-approval-list');
+      pending.forEach(function(request){
+        const row=document.createElement('div');row.className='jc-card-approval-row';
+        row.innerHTML='<div class="jc-card-approval-copy"><strong>'+jcEscapeHtml(request.nickname||'Player')+'</strong><small>Rating '+jcEscapeHtml(Number(request.requested_rating||1).toFixed(1))+'</small></div><div class="jc-card-approval-actions"><button type="button" data-review="approve">Approve</button><button type="button" data-review="reject">Reject</button></div><small class="jc-card-approval-status" role="status" hidden></small>';
+        row.querySelectorAll('[data-review]').forEach(function(button){button.onclick=async function(event){
+          event.stopPropagation();if(button.disabled)return;
+          const buttons=row.querySelectorAll('button'),status=row.querySelector('[role="status"]');buttons.forEach(b=>b.disabled=true);status.hidden=true;
+          try{
+            if(String((authGetUser()||{}).id)!==ownerId)throw Error('Please sign in again.');
+            if(!await jcCanApproveClub(clubId,ownerId))throw Error('Your club management login has ended. Log in to the club again.');
+            const fresh=await sbGet('club_join_requests','id=eq.'+encodeURIComponent(request.id)+'&club_id=eq.'+encodeURIComponent(clubId)+'&status=eq.pending&select=id,user_account_id,nickname,requested_rating');
+            if(!fresh?.length){row.remove();updateCount();return;}
+            if(String((authGetUser()||{}).id)!==ownerId)throw Error('Please sign in again.');
+            const current=fresh[0],approve=button.dataset.review==='approve';
+            const result=approve?await authAcceptRequest(current.id,clubId,current.user_account_id,current.nickname,null,Number(current.requested_rating||1)):await authRejectRequest(current.id);
+            if(!result||result.error||result.success===false)throw Error(result?.error||'Could not update this request.');
+            row.remove();updateCount();
+            if(approve&&typeof syncToLocal==='function'&&String((typeof getMyClub==='function'?(getMyClub()||{}):{}).id)===clubId)Promise.resolve(syncToLocal()).catch(function(){});
+            if(typeof scsPrefetchWelcomeHubData==='function')Promise.resolve(scsPrefetchWelcomeHubData(true)).catch(function(){});
+          }catch(error){status.textContent=error.message||'Could not update this request.';status.hidden=false;buttons.forEach(b=>b.disabled=false);}
+        };});
+        list.appendChild(row);
+      });
+      function updateCount(){const remaining=list.children.length;if(!remaining){section.remove();card.classList.remove('jc-has-approvals');}else section.querySelector('h4 span').textContent='('+remaining+')';}
+      card.classList.add('jc-has-approvals');card.appendChild(section);
+    });
+  }catch(error){
+    if(!host.isConnected||host._jcApprovalsToken!==token||String((authGetUser()||{}).id)!==ownerId)return;
+    const message=document.createElement('p');message.className='jc-card-approval-load-error';message.textContent='Player approvals could not be loaded. Reopen My Clubs to try again.';host.appendChild(message);
+  }
+}
+
+// Membership or Organiser access alone never implies a management login.
+async function jcCanApproveClub(clubId,userId){
+ const account=typeof authGetUser==='function'?authGetUser():null;
+ if(!account||String(account.id)!==String(userId))return false;
+ const owner=await sbGet('clubs','id=eq.'+encodeURIComponent(clubId)+'&created_by=eq.'+encodeURIComponent(userId)+'&select=id');
+ if(owner?.length)return true;
+ if(localStorage.getItem('scs_club_admin_logout_'+userId+'_'+clubId)==='1')return false;
+ const grants=await sbGet('user_club_roles','club_id=eq.'+encodeURIComponent(clubId)+'&user_account_id=eq.'+encodeURIComponent(userId)+'&vault_verified=eq.true&select=club_id,vault_verified');
+ return !!grants?.some(g=>String(g.club_id)===String(clubId)&&g.vault_verified===true);
+}

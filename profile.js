@@ -39,6 +39,35 @@ if (typeof updateModePill === 'function') {
 }
 const src = player ? (player.gender === 'Female' ? 'female.png' : 'male.png') : null;
 
+// Home header is the logged-in user's area: show user identity instead of SCS branding.
+const headerAvatar = document.getElementById('homeUserHeaderAvatar');
+const headerName = document.getElementById('homeUserHeaderName');
+const headerSubtitle = document.getElementById('homeUserHeaderSubtitle');
+const headerAccount = (typeof authGetUser === 'function') ? authGetUser() : null;
+const headerDisplayName = (headerAccount && (headerAccount.nickname || headerAccount.displayName || headerAccount.name)) ||
+  (player && (player.displayName || player.name || player.nickname)) || 'Player';
+// Build 1096: the shared profile refresh runs after HomeScreen in several paths.
+// Do not let it overwrite the Slot Manager header with the player's name.
+// In Vault/Manage mode the page title must always be the selected club name.
+let headerTitle = headerDisplayName;
+let headerTier = 'Member';
+try {
+  const currentMode = (typeof appMode !== 'undefined' && appMode) || localStorage.getItem('kbrr_app_mode') || '';
+  if (currentMode === 'vault') {
+    const selectedClub = (typeof getMyClub === 'function') ? getMyClub() : null;
+    headerTitle = (selectedClub && selectedClub.name) || localStorage.getItem('kbrr_vault_club_name') || headerDisplayName;
+    headerTier = 'Club Manager';
+  }
+} catch (_) {}
+if (headerName) headerName.textContent = headerTitle;
+const headerEditNicknameBtn = document.getElementById('homeHeaderEditNicknameBtn');
+if (headerEditNicknameBtn) headerEditNicknameBtn.style.display = headerAccount ? 'inline-flex' : 'none';
+if (headerSubtitle) headerSubtitle.textContent = headerTier;
+if (headerAvatar) {
+  headerAvatar.src = src || ((headerAccount && headerAccount.gender === 'Female') ? 'female.png' : 'male.png');
+  headerAvatar.alt = headerDisplayName;
+}
+
 // Update profile buttons (main top bar + home overlay)
 [
 { avatar: 'profileBtnAvatar',  icon: 'profileBtnIcon'  },
@@ -517,7 +546,7 @@ const nameEl = document.getElementById('mcName');
 const accountUser = (typeof authGetUser === 'function') ? authGetUser() : null;
 if (nameEl) nameEl.textContent = (accountUser && accountUser.nickname) || player.displayName || player.name || '';
 const editNicknameBtn = document.getElementById('mcEditNicknameBtn');
-if (editNicknameBtn) editNicknameBtn.style.display = accountUser ? '' : 'none';
+if (editNicknameBtn) editNicknameBtn.style.display = accountUser ? 'inline-flex' : 'none';
 
 // Logout button -- only show if logged in via auth
 const logoutBtn = document.getElementById('mcLogoutBtn');
@@ -627,6 +656,8 @@ setEl('mcLosses',       totalLosses);
 
 const tierEl = document.getElementById('mcTier');
 if (tierEl) { tierEl.textContent = tier.label; tierEl.style.background = tier.color + '22'; tierEl.style.color = tier.color; }
+const headerTierEl = document.getElementById('homeUserHeaderTier');
+if (headerTierEl) { headerTierEl.textContent = tier.label; }
 
 // 5. Period stats from sessions jsonb
 const now       = new Date();

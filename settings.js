@@ -48,6 +48,7 @@ if (picker) picker.style.display = picker.style.display === 'none' ? '' : 'none'
 function setLanguage(lang) {
   currentLang = lang;
   localStorage.setItem("appLanguage", lang);
+  if (typeof window.scsActivityUpdateLanguage === "function") window.scsActivityUpdateLanguage();
   document.documentElement.lang = lang === 'jp' ? 'ja' : lang;
   document.documentElement.classList.toggle('lang-jp', lang === 'jp');
   document.body?.classList.toggle('lang-jp', lang === 'jp');
@@ -152,11 +153,7 @@ setLanguage(lang);
 
 function initTheme() {
   const saved = localStorage.getItem('app-theme');
-  if (saved) applyTheme(saved);
-  else {
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    applyTheme(prefersDark ? 'dark' : 'light');
-  }
+  applyTheme(saved === 'light' ? 'light' : 'dark');
 }
 
 // Build 606: whole-app scaling uses CSS zoom. Values above 100% make a full-width
@@ -221,6 +218,8 @@ function applyTheme(mode) {
   // Keep browser/PWA chrome in sync with the visible page.
   var metaTheme = document.getElementById('metaThemeColor');
   if (metaTheme) metaTheme.setAttribute('content', bg);
+  window.ScsApi?.tournamentTheme?.refresh?.();
+  if(typeof authSyncHeaderTheme==='function')authSyncHeaderTheme();
 }
 
 function setTheme(mode) {
@@ -272,10 +271,13 @@ function setFontSize(value) {
 
 function appearFontSliderInput(value) {
   const scale = _fontScaleFromValue(value);
-  _appearPending.font = scale;
+  // Apply immediately while dragging; the old handler only changed a hidden
+  // preview and waited for Apply, making the visible slider appear broken.
+  setFontSize(scale);
+  _appearPending.font = null;
   const valueEl = document.getElementById('fontScaleValue');
   if (valueEl) valueEl.textContent = Math.round(scale) + '%';
-  const theme = _appearPending.theme || localStorage.getItem('app-theme') || 'light';
+  const theme = _appearPending.theme || localStorage.getItem('app-theme') || 'dark';
   const style = 'color';
   _renderPreview(theme, style, scale);
   _appearUpdateApplyBtn();
@@ -288,7 +290,7 @@ var _appearPending = { theme: null, font: null, tile: null };
 function appearSyncFromSaved() {
   _syncFontSliderLimits();
   // Sync pill active states from saved prefs when settings page opens
-  const theme = localStorage.getItem('app-theme') || 'light';
+  const theme = localStorage.getItem('app-theme') || 'dark';
   const font  = Number(localStorage.getItem('appFontScale')) || _fontScaleFromValue(localStorage.getItem('appFontSize') || 'xlarge');
   const tile  = 'color';
 
@@ -418,11 +420,17 @@ function appearSelect(type, value, btn) {
   btn.classList.add('appear-pulse');
   setTimeout(() => btn.classList.remove('appear-pulse'), 400);
 
-  // Store pending — do NOT touch the live app
-  _appearPending[type] = value;
+  // Theme is a direct setting: apply it immediately across the whole app.
+  // Other appearance controls keep their existing Apply Changes workflow.
+  if (type === 'theme') {
+    _appearPending.theme = null;
+    applyTheme(value);
+  } else {
+    _appearPending[type] = value;
+  }
 
   // Get current effective values (pending overrides saved)
-  const theme = _appearPending.theme || localStorage.getItem('app-theme') || 'light';
+  const theme = _appearPending.theme || localStorage.getItem('app-theme') || 'dark';
   const style = 'color';
   const font  = _appearPending.font  || Number(localStorage.getItem('appFontScale')) || _fontScaleFromValue(localStorage.getItem('appFontSize') || 'xlarge');
 
@@ -480,12 +488,23 @@ location.reload(); // This refreshes the entire app clean
 document.getElementById("reset_all").classList.remove("active");
 }
 
-function resetRounds() {
+async function resetRounds(preserveCourtConfig = false) {
+const preservedCourtCount = preserveCourtConfig
+  ? Math.max(1, Number(schedulerState.numCourts) || Number(document.getElementById('num-courts')?.textContent) || 1)
+  : 1;
+const preservedCourtConfig = preserveCourtConfig ? {
+  formats: Array.isArray(schedulerState.courtFormats)
+    ? schedulerState.courtFormats.slice(0, preservedCourtCount)
+    : [],
+  types: Array.isArray(schedulerState.courtTypes)
+    ? schedulerState.courtTypes.slice(0, preservedCourtCount)
+    : []
+} : null;
 // 1️⃣ Clear all previous rounds
 allRounds.length = 0;
-initScheduler(1);  
+initScheduler(preservedCourtCount, preservedCourtConfig);
 clearPreviousRound();
-goToRounds();
+try{await goToRounds()}catch(error){if(typeof showRoundGenerationError==='function')showRoundGenerationError(error);else alert(error.message||'Could not generate the round.');return false}
 report();
 sessionFinished = false;
 document.getElementById("nextBtn").disabled = false;
@@ -939,27 +958,89 @@ return String(s || '')
 .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
+let _vmEditScrollY = 0;
+function _vmLockEditScroll() {
+  _vmEditScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+  document.body.classList.add('vm-edit-open');
+  document.body.style.position = 'fixed';
+  document.body.style.top = `-${_vmEditScrollY}px`;
+  document.body.style.left = '0';
+  document.body.style.right = '0';
+  document.body.style.width = '100%';
+}
+function _vmUnlockEditScroll() {
+  const y = _vmEditScrollY || 0;
+  document.body.classList.remove('vm-edit-open');
+  document.body.style.position = '';
+  document.body.style.top = '';
+  document.body.style.left = '';
+  document.body.style.right = '';
+  document.body.style.width = '';
+  window.scrollTo(0, y);
+}
+
+function vmSetEditGender(gender) {
+const value = gender === 'Female' ? 'Female' : 'Male';
+const input = document.getElementById('vmEditGender');
+if (input) input.value = value;
+document.querySelectorAll('#vmEditModal .vm-gender-btn').forEach(btn => {
+  const active = btn.dataset.gender === value;
+  btn.classList.toggle('active', active);
+  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+});
+}
+
 function vmOpenEditModal(playerId) {
+const clubGroup=document.getElementById('scsTournamentEditClubGroup');if(clubGroup)clubGroup.style.display='none';
 const p = _vmAllPlayers.find(x => x.id === playerId);
 if (!p) return;
 document.getElementById('vmEditPlayerId').value    = p.id;
 document.getElementById('vmEditUserAccountId').value = p.userAccountId || '';
 document.getElementById('vmEditName').value        = p.displayName;
-document.getElementById('vmEditGender').value      = p.gender || 'Male';
+vmSetEditGender(p.gender || 'Male');
 document.getElementById('vmEditRating').value      = p.rating.toFixed(1);
+const tournamentEdit=!!(window.__scsTeamPlayersReturn||window.__scsGroupPlayersReturn||window.__scsTournamentPlayersReturn||window.__scsTournamentRegistration);
+document.getElementById('vmEditModal')?.classList.toggle('scs-tournament-level-mode',tournamentEdit);
+if(tournamentEdit&&p.playerId&&typeof sbGet==='function'){
+ const levelField=document.getElementById('vmEditLevel');
+ if(levelField){levelField.value='5';levelField.disabled=true;
+  sbGet('players','id=eq.'+encodeURIComponent(p.playerId)+'&select=level').then(rows=>{
+   if(document.getElementById('vmEditPlayerId')?.value!==p.id)return;
+   const v=Number(rows?.[0]?.level);
+   levelField.value=Number.isInteger(v)&&v>=1&&v<=5?String(v):'5';
+  }).catch(e=>console.warn('Level load',e)).finally(()=>{levelField.disabled=false});
+ }
+}
+
 document.getElementById('vmEditWins').value        = p.wins;
 document.getElementById('vmEditLosses').value      = p.losses;
 document.getElementById('vmEditUserId').value      = p.userId || '';
 document.getElementById('vmEditPassword').value    = '';
 const fb = document.getElementById('vmEditFeedback');
 if (fb) { fb.textContent = ''; fb.style.color = ''; }
-document.getElementById('vmEditModal').classList.add('open');
+_vmLockEditScroll();
+const editModal = document.getElementById('vmEditModal');
+editModal.classList.add('open');
+const editSheet = editModal.querySelector('.vm-modal-sheet');
+if (editSheet) editSheet.scrollTop = 0;
 }
 
 function vmCloseEditModal(e) {
 if (!e || e.target === document.getElementById('vmEditModal')) {
 document.getElementById('vmEditModal').classList.remove('open');
+_vmUnlockEditScroll();
 }
+}
+
+function vmLimitEditRating(input, finalise = false) {
+  if (!input || !finalise) return;
+  const raw = String(input.value ?? '').trim();
+  if (raw === '') return;
+  const value = Number(raw);
+  // Do not clamp while typing. Decimal values such as 2.5 must remain editable.
+  // Final range enforcement happens in vmSaveEdit(); only normalise valid values here.
+  if (!Number.isFinite(value) || value < 1 || value > 5) return;
+  input.value = (Math.round(value * 10) / 10).toFixed(1);
 }
 
 async function vmSaveEdit() {
@@ -968,7 +1049,12 @@ const userAcctId   = document.getElementById('vmEditUserAccountId').value;
 const nameInput    = document.getElementById('vmEditName');
 let name           = nameInput.value;
 const gender       = document.getElementById('vmEditGender').value;
-const rating       = parseFloat(document.getElementById('vmEditRating').value) || 1.0;
+const ratingInput  = document.getElementById('vmEditRating');
+const rating       = parseFloat(ratingInput.value);
+const tournamentEdit=document.getElementById('vmEditModal')?.classList.contains('scs-tournament-level-mode');
+const levelInput=document.getElementById('vmEditLevel');
+const level=Number(levelInput?.value);
+
 const wins         = parseInt(document.getElementById('vmEditWins').value)   || 0;
 const losses       = parseInt(document.getElementById('vmEditLosses').value) || 0;
 const newUserId    = document.getElementById('vmEditUserId').value.trim().toLowerCase();
@@ -980,22 +1066,41 @@ try { name = scsRequireValidPlayerName(name); }
 catch (e) { setFb(e.message || t('invalidPlayerName'), false); return; }
 nameInput.value = name;
 
+if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+  setFb('Rating must be between 1.0 and 5.0.', false);
+  if (ratingInput) { ratingInput.focus(); ratingInput.select?.(); }
+  return;
+}
+if(tournamentEdit&&(!Number.isInteger(level)||level<1||level>5)){setFb('Level must be 1 to 5.',false);return}
+if (ratingInput) ratingInput.value = (Math.round(rating * 10) / 10).toFixed(1);
+
 setFb(t('saving'), true);
 try {
 const club = (typeof getMyClub === 'function') ? getMyClub() : null;
 const _vm  = _vmAllPlayers.find(x => x.id === playerId);
+const editClubGroup=document.getElementById('scsTournamentEditClubGroup');
+const editClubSelect=document.getElementById('scsTournamentEditClub');
+const rosterEdit=tournamentEdit&&editClubGroup?.style.display!=='none'&&_scsTournamentRoster.some(p=>String(p.id)===String(playerId));
+const destinationClub=rosterEdit?editClubSelect?.value:null;
+if(rosterEdit&&(!destinationClub||![_scsTournamentMainClub,..._scsTournamentClubs].some(c=>String(c?.id)===String(destinationClub))))throw new Error('Select a valid club.');
+if(rosterEdit&&String(destinationClub)!==String(_vm.clubId)){
+  const existing=await sbGet('memberships','club_id=eq.'+encodeURIComponent(destinationClub)+'&player_id=eq.'+encodeURIComponent(_vm.playerId)+'&select=id');
+  if(existing?.length)throw new Error('This player already belongs to the selected club.');
+}
 
 // 1. Update membership (nickname + club_rating)
 if (club?.id) {
   await sbPatch('memberships', `id=eq.${playerId}`, {
-    nickname:    name,
-    club_rating: Math.round(rating * 10) / 10
+    nickname: name,
+    club_rating: Math.round(rating * 10) / 10,
+    ...(rosterEdit?{club_id:destinationClub}:{})
   });
 }
 
 // 2. Update player (gender)
 if (_vm?.playerId) {
-  await sbPatch('players', `id=eq.${_vm.playerId}`, { name, gender });
+  await sbPatch('players', `id=eq.${_vm.playerId}`, tournamentEdit?{name,gender,level}:{name,gender});
+  if(tournamentEdit&&window.SCSTournamentPlayerLevel)window.SCSTournamentPlayerLevel.clear();
 }
 
 // 3. Update local state
@@ -1015,7 +1120,11 @@ if (typeof updatePlayerList === 'function') updatePlayerList();
 setFb(t('saved'), true);
 setTimeout(() => {
   document.getElementById('vmEditModal').classList.remove('open');
-  vaultRenderModify();
+  _vmUnlockEditScroll();
+  if(rosterEdit){
+    if(typeof showPage==='function')showPage('scsTournamentPlayersListPage',null);
+    scsTournamentPlayersListOpen();
+  }else vaultRenderModify();
 }, 600);
 
 } catch(e) {
@@ -1153,11 +1262,9 @@ if (!pw) { setFb(t('enterAdminPw'), false); return; }
 
 setFb(t('verifyingDot'), true);
 try {
-const clubs = await sbGet('clubs', `id=eq.${myClub.id}&select=id,name,admin_password`);
-if (!clubs || !clubs.length) { setFb(t('clubNotFound'), false); return; }
-if (clubs[0].admin_password !== pw) { setFb(t('wrongAdminPassword'), false); return; }
-
-const clubName = clubs[0].name || '';
+const verification = await dbVerifyClubPassword(myClub.id, pw, 'admin');
+if (!verification || !verification.valid) { setFb(t('wrongAdminPassword'), false); return; }
+const clubName = verification.club && verification.club.name || myClub.name || '';
 
 await dbDeleteClub(myClub.id);
 
@@ -1183,21 +1290,79 @@ setTimeout(function() {
 } catch (e) { setFb('❌ ' + e.message, false); }
 }
 
+function scsTournamentRegistrationTarget(){
+ return window.__scsTournamentRegistrationClub||{id:null,name:null};
+}
+function scsTournamentRegEsc(v){
+ return String(v||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+async function scsTournamentRegisterLoadClubs(){
+ if(!window.__scsTournamentRegistration)return;
+ const root=document.getElementById('scsTournamentRegisterClubs');
+ if(!root)return;
+ root.textContent='Loading sub-clubs…';
+ window.__scsTournamentRegistrationClub=null;
+ try{
+  const parent=await scsResolveOrganizerClub();
+  const rows=await dbGetSubClubs(parent.id);
+  if(!root.isConnected||!window.__scsTournamentRegistration)return;
+  root.innerHTML='<strong>Main club: '+scsTournamentRegEsc(parent.name)+'</strong><label>Sub-club<select id="scsTournamentRegClubChoice"><option value="">Select a sub-club</option></select></label><div class="scs-tr-create"><input id="scsTournamentRegNewSub" placeholder="New sub-club name"><button type="button" onclick="scsTournamentRegisterCreateSub()">+ Add Sub-club</button></div><small id="scsTournamentRegMessage"></small>';
+  const select=root.querySelector('select');
+  rows.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;select.appendChild(o)});
+  const preferred=window.__scsTournamentPreferredSubclub;
+  if(preferred&&rows.some(c=>c.id===preferred))select.value=preferred;
+  const sync=()=>{
+   const c=rows.find(x=>x.id===select.value);
+   window.__scsTournamentRegistrationClub=c?{id:c.id,name:c.name}:null;
+   window.__scsTournamentPreferredSubclub=c?.id||null;
+   const label=document.getElementById('scsTournamentRegisterTargetLabel');
+   if(label)label.textContent=c?.name||'Select a sub-club above';
+   root.querySelector('#scsTournamentRegMessage').textContent=c?'Registering to '+c.name:rows.length?'Select a sub-club before registering.':'No sub-clubs yet. Create one above.';
+  };
+  select.onchange=sync;sync();
+ }catch(e){root.textContent='Could not load sub-clubs: '+(e.message||e)}
+}
+async function scsTournamentRegisterCreateSub(){
+ const field=document.getElementById('scsTournamentRegNewSub');
+ const msg=document.getElementById('scsTournamentRegMessage');
+ const name=field?.value.trim();
+ if(!name){if(msg)msg.textContent='Enter a sub-club name.';return}
+ try{
+  if(msg)msg.textContent='Creating…';
+  const parent=await scsResolveOrganizerClub();
+  const password=window.prompt('Enter the TEST/main club administrator password to create a sub-club:');
+  if(password===null){if(msg)msg.textContent='Creation cancelled.';return}
+  const child=await dbAddSubClub(parent.id,name,password);
+  window.__scsTournamentPreferredSubclub=child.id;
+  await scsTournamentRegisterLoadClubs();
+ }catch(e){if(msg)msg.textContent=e.message||String(e)}
+}
+function scsTournamentRegistrationDone(){
+  if(!window.__scsTournamentRegistration)return;
+  const register=document.getElementById('vaultRegisterPage');if(register)register.style.display='none';
+  window.__scsTournamentRegistration=false;window.__scsTournamentRegistrationClub=null;
+  document.body.classList.remove('scs-tournament-register-open');
+  if(typeof showPage==='function')showPage('scsTournamentPlayersListPage',null);
+  if(typeof scsTournamentPlayersListOpen==='function')scsTournamentPlayersListOpen();
+}
 function vaultRenderRegister() {
 const container = document.getElementById('vaultRegisterContainer');
 if (!container) return;
-const club = (typeof getMyClub === 'function') ? getMyClub() : { name: null };
-const vregJp = {registeringFor:'登録先：',individual:'個別登録',bulk:'一括登録',nickname:'ニックネーム',playerNickname:'選手のニックネーム',gender:'性別',male:'男性',female:'女性',rating:'レーティング',defaultValue:'初期値 1.0',defaultPassword:'デフォルトパスワード',claimHint:'選手がアカウント取得時に使用',passwordExample:'例：club123',registerPlayer:'選手を登録',addSession:'今日のセッションに追加',pasteNames:'名前を貼り付け（1行に1人）',defaultGender:'初期の性別：',passwordAll:'全選手のデフォルトパスワード',addList:'リストに追加',registerAll:'すべて登録'};
+const registerPage=document.getElementById("vaultRegisterPage");
+if(registerPage)registerPage.classList.toggle("scs-tournament-level-mode",!!window.__scsTournamentRegistration);
+const club = window.__scsTournamentRegistration ? scsTournamentRegistrationTarget() : ((typeof getMyClub === 'function') ? getMyClub() : { name: null });
+const vregJp = {registeringFor:'登録先：',individual:'個別登録',bulk:'一括登録',nickname:'ニックネーム',playerNickname:'選手のニックネーム',gender:'性別',male:'男性',female:'女性',rating:'レーティング',level:'選手レベル',levelHint:'1が最強、5が最弱',defaultValue:'初期値 1.0',defaultPassword:'デフォルトパスワード',claimHint:'選手がアカウント取得時に使用',passwordExample:'例：club123',registerPlayer:'選手を登録',addSession:'今日のセッションに追加',pasteNames:'名前を貼り付け（1行に1人）',defaultGender:'初期の性別：',passwordAll:'全選手のデフォルトパスワード',addList:'リストに追加',registerAll:'すべて登録'};
 const vregText = function(key, fallback) { return (localStorage.getItem('appLanguage') || 'en') === 'jp' ? (vregJp[key] || fallback) : fallback; };
 
-if (!club.name) {
+if (!club.name && !window.__scsTournamentRegistration) {
 container.innerHTML = '<div class="register-club-label">' + t('noClubSelectedJoin') + '</div>';
 return;
 }
 
 container.innerHTML = `
 <div class="register-form">
-<div class="register-club-label">🏸 ${vregText('registeringFor','Registering for:')} <strong>${club.name}</strong></div>
+${window.__scsTournamentRegistration ? '<div id="scsTournamentRegisterClubs" class="scs-tr-clubs">Loading sub-clubs…</div>' : ''}
+<div class="register-club-label">🏸 ${vregText('registeringFor','Registering for:')} <strong>${window.__scsTournamentRegistration ? '<span id="scsTournamentRegisterTargetLabel">Select a sub-club above</span>' : club.name}</strong></div>
 
   <!-- Tabs -->
   <div class="vault-inner-tabs">
@@ -1218,13 +1383,21 @@ container.innerHTML = `
         <option value="Female">${vregText('female','Female')}</option>
       </select>
     </div>
-    <div class="register-field">
+    <div class="register-field scs-tournament-rating-field">
       <label class="register-label">${vregText('rating','Rating')} <span class="register-hint">${vregText('defaultValue','default 1.0')}</span></label>
       <input type="number" id="vregRating" class="register-input register-rating-input" value="1.0" min="1.0" max="5.0" step="0.1">
     </div>
     <div class="register-field">
+      <label class="register-label" for="vregLevel">${vregText('level','Player Level')} <span class="register-hint">${vregText('levelHint','1 strongest · 5 weakest')}</span></label>
+      <select id="vregLevel" class="register-input" aria-label="Player Level">
+        <option value="1">1 — ${vregText('levelHint','Strongest').split(' · ')[0]}</option>
+        <option value="2">2</option><option value="3">3</option><option value="4">4</option>
+        <option value="5" selected>5 — ${vregText('level','Player Level')}</option>
+      </select>
+    </div>
+    <div class="register-field">
       <label class="register-label">${vregText('defaultPassword','Default Password')} <span class="register-hint">${vregText('claimHint','player uses this to claim account')}</span></label>
-      <input type="text" id="vregDefaultPassword" class="register-input" placeholder="${vregText('passwordExample','e.g. club123')}">
+      <input type="text" id="vregDefaultPassword" class="register-input" value="1234" placeholder="${vregText('passwordExample','e.g. club123')}">
     </div>
     <div id="vregFeedback" class="register-feedback" style="min-height:18px;margin-bottom:10px"></div>
     <button class="register-save-btn" onclick="vaultDoRegisterPlayer()">${vregText('registerPlayer','Register Player')}</button>
@@ -1249,7 +1422,7 @@ container.innerHTML = `
     </div>
     <div class="register-field">
       <label class="register-label">${vregText('passwordAll','Default Password for all')} <span class="register-hint">${vregText('claimHint','players use this to claim account')}</span></label>
-      <input type="text" id="vregBulkDefaultPassword" class="register-input" placeholder="${vregText('passwordExample','e.g. club123')}">
+      <input type="text" id="vregBulkDefaultPassword" class="register-input" value="1234" placeholder="${vregText('passwordExample','e.g. club123')}">
     </div>
     <button class="register-add-btn" onclick="regAddToStaging()">${vregText('addList','Add to List')}</button>
     <div id="regStagingContainer" class="reg-staging-container"></div>
@@ -1260,6 +1433,12 @@ container.innerHTML = `
   </div>
 </div>`;
 
+if(window.__scsTournamentRegistration){
+  container.querySelector('#vregAddToSessionBtn')?.remove();
+  const done=document.createElement('button');done.type='button';done.className='register-save-btn';done.dataset.tournamentPlayersDone='';done.textContent='Done';done.onclick=scsTournamentRegistrationDone;
+  done.style.cssText='position:sticky;bottom:0;z-index:2;margin-top:16px;width:100%';container.append(done);
+  scsTournamentRegisterLoadClubs();
+}
 window._regDefaultGender = 'Male';
 if (typeof _regStagingList !== 'undefined') _regStagingList = [];
 }
@@ -1284,8 +1463,8 @@ const setFb = (msg, ok) => { if (fb) { fb.textContent = msg; fb.className = 'reg
 
 if (!defPw) { setFb(t('enterDefaultPwAll'), false); return; }
 
-const club    = (typeof getMyClub === 'function') ? getMyClub() : { id: null };
-if (!club.id) { setFb(t('noClubSelectedJoin'), false); return; }
+const club    = window.__scsTournamentRegistration ? scsTournamentRegistrationTarget() : ((typeof getMyClub === 'function') ? getMyClub() : { id: null });
+if (!club.id) { setFb('Select a sub-club first.', false); return; }
 
 const pending = _regStagingList.filter(p => p.status === 'pending' || p.status === 'error');
 if (!pending.length) return;
@@ -1299,6 +1478,10 @@ for (let i = 0; i < _regStagingList.length; i++) {
 const p = _regStagingList[i];
 if (p.status === 'success') continue;
 const playerRating = Number(p.rating);
+const playerLevel = Number(p.level ?? Math.max(1, Math.min(5, Math.round(6 - playerRating))));
+if (!Number.isInteger(playerLevel) || playerLevel < 1 || playerLevel > 5) {
+  _regStagingList[i].status = 'error'; failCount++; continue;
+}
 if (!Number.isFinite(playerRating) || playerRating < 1 || playerRating > 5) {
   _regStagingList[i].status = 'error';
   failCount++;
@@ -1318,6 +1501,7 @@ if (existing && existing.length) { _regStagingList[i].status = 'duplicate'; fail
     name:             cleanName,
     gender:           p.gender,
     global_rating:    playerRating,
+    level:            playerLevel,
     global_points:    0,
     default_password: defPw
   });
@@ -1352,7 +1536,7 @@ localStorage.removeItem('kbrr_cache_players');
 localStorage.removeItem('kbrr_cache_ts');
 
 // Show Add all to Session button if any succeeded
-if (successCount > 0) {
+if (successCount > 0 && !window.__scsTournamentRegistration) {
   const successPlayers = _regStagingList.filter(p => p.status === 'success').map(p => ({ name: p.name, gender: p.gender || 'Male' }));
   const existingAddBtn = document.getElementById('vregBulkAddToSessionBtn');
   if (existingAddBtn) existingAddBtn.remove();
@@ -1366,18 +1550,20 @@ if (successCount > 0) {
 }
 
 async function vaultDoRegisterPlayer() {
-const club     = (typeof getMyClub === 'function') ? getMyClub() : { id: null };
+const club     = window.__scsTournamentRegistration ? scsTournamentRegistrationTarget() : ((typeof getMyClub === 'function') ? getMyClub() : { id: null });
 const nicknameInput = document.getElementById('vregNickname');
 let nickname = nicknameInput ? nicknameInput.value : '';
 const gender   = document.getElementById('vregGender')?.value || 'Male';
 const ratingInput = document.getElementById('vregRating');
 const ratingRaw = ratingInput?.value ?? '';
-const rating   = Number(ratingRaw);
+const rating   = window.__scsTournamentRegistration ? 1 : Number(ratingRaw);
+const levelInput = document.getElementById('vregLevel');
+const level = Number(levelInput?.value);
 const defPw    = document.getElementById('vregDefaultPassword')?.value.trim();
 const fb       = document.getElementById('vregFeedback');
 const setFb    = (msg, ok) => { if (fb) { fb.textContent = msg; fb.style.color = ok ? 'var(-green,#2dce89)' : 'var(-red,#e63757)'; } };
 
-if (!club.id)   { setFb(t('noClubSelectedJoin'), false); return; }
+if (!club.id)   { setFb('Select a sub-club first.', false); return; }
 try { nickname = scsRequireValidPlayerName(nickname); }
 catch (e) { setFb(e.message || t('invalidPlayerName'), false); return; }
 if (nicknameInput) nicknameInput.value = nickname;
@@ -1386,6 +1572,7 @@ if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
   if (ratingInput) ratingInput.focus();
   return;
 }
+if (!Number.isInteger(level) || level < 1 || level > 5) { setFb('Player Level must be a whole number from 1 to 5.', false); levelInput?.focus(); return; }
 if (!defPw)     { setFb(t('enterDefaultPw'), false); return; }
 
 setFb(t('registeringDot'), true);
@@ -1400,6 +1587,7 @@ const created = await sbPost('players', {
   name:             nickname,
   gender:           gender,
   global_rating:    rating,
+  level:            level,
   global_points:    0,
   default_password: defPw
 });
@@ -1417,18 +1605,20 @@ await sbPost('memberships', {
 setFb('✅ ' + nickname + ' registered!', true);
 // Show Add to Session button
 const addBtn = document.getElementById('vregAddToSessionBtn');
-if (addBtn) {
+if (addBtn && !window.__scsTournamentRegistration) {
   addBtn.style.display = '';
   addBtn.dataset.name   = nickname;
   addBtn.dataset.gender = gender;
 }
 // Clear fields for next entry
 document.getElementById('vregNickname').value = '';
-document.getElementById('vregDefaultPassword').value = '';
+document.getElementById('vregDefaultPassword').value = '1234';
 document.getElementById('vregRating').value = '1.0';
+document.getElementById('vregLevel').value = '5';
 // Invalidate player cache
 localStorage.removeItem('kbrr_cache_players');
 localStorage.removeItem('kbrr_cache_ts');
+
 
 } catch(e) {
 setFb('❌ ' + e.message, false);
@@ -1702,6 +1892,43 @@ function scsGetSyncInterval() {
   return [0,1,5,15,30,60].includes(value) ? value : 5;
 }
 
+/* V762 — one locally persisted policy for automatic network timers. */
+function scsAutoNetworkEnabled() { return !window.SCSRoundStorage?.networkPaused() && localStorage.getItem('scs_auto_network_enabled') !== '0'; }
+function scsAutoInterval(kind) {
+  if(window.SCSSportContext?.appModule==='tournaments')return 300;
+  var spec = { live:[5,[2,5,10,15,30]], court:[2,[2,5,10,15,30]], home:[15,[5,15,30,60]], heartbeat:[60,[30,60,120,300,600]] }[kind];
+  if (!spec) return 60;
+  var n = Number(localStorage.getItem('scs_auto_interval_'+kind));
+  return spec[1].includes(n) ? n : spec[0];
+}
+function scsUpdateAutoNetworkUI() {
+  var enabled=scsAutoNetworkEnabled(), toggle=document.getElementById('settingsAutoNetwork');
+  if(toggle)toggle.checked=enabled;
+  ['live','court','home','heartbeat'].forEach(function(k){
+    var el=document.getElementById('settingsAuto_'+k);
+    if(el){if(scsAutoInterval(k)===300&&!Array.from(el.options).some(o=>o.value==='300'))el.add(new Option('5 minutes','300'));el.value=String(scsAutoInterval(k));el.disabled=!enabled;}
+  });
+  var main=document.getElementById('settingsSyncInterval');if(main)main.disabled=!enabled;
+}
+function scsApplyAutoNetworkSettings() {
+  scsScheduleAutoSync();
+  if(typeof startSessionHeartbeat==='function' && typeof getMySessionId==='function' && getMySessionId()) startSessionHeartbeat();
+  if(typeof window.scsCourtCenterRescheduleAuto==='function')window.scsCourtCenterRescheduleAuto();
+  window.dispatchEvent(new Event('scs:auto-network-settings-changed'));
+  scsUpdateAutoNetworkUI();
+}
+function scsSetAutoNetworkEnabled(enabled) {
+  localStorage.setItem('scs_auto_network_enabled',enabled?'1':'0');scsApplyAutoNetworkSettings();
+}
+function scsSetAutoInterval(kind,value) {
+  var allowed={live:[2,5,10,15,30],court:[2,5,10,15,30],home:[5,15,30,60],heartbeat:[30,60,120,300,600]};
+  var n=Number(value);if(!allowed[kind]||!allowed[kind].includes(n))return;
+  localStorage.setItem('scs_auto_interval_'+kind,String(n));scsApplyAutoNetworkSettings();
+}
+window.scsAutoNetworkEnabled=scsAutoNetworkEnabled;
+window.scsAutoInterval=scsAutoInterval;
+window.scsSetAutoNetworkEnabled=scsSetAutoNetworkEnabled;
+window.scsSetAutoInterval=scsSetAutoInterval;
 function scsReadLastSync() {
   try {
     var raw = localStorage.getItem('kbrr_last_sync');
@@ -1727,6 +1954,7 @@ function scsUpdateSyncSettingsUI() {
   var interval = scsGetSyncInterval();
   var select = document.getElementById('settingsSyncInterval');
   if (select) select.value = String(interval);
+  scsUpdateAutoNetworkUI();
   var saved = scsReadLastSync();
   var lastEl = document.getElementById('settingsLastSync');
   if (lastEl) lastEl.textContent = saved && saved.at ? scsFormatLastSync(saved.at) : (typeof t === 'function' ? t('never') : 'Never');
@@ -1748,7 +1976,7 @@ function scsScheduleAutoSync() {
   if (_scsSettingsSyncTimer) clearInterval(_scsSettingsSyncTimer);
   _scsSettingsSyncTimer = null;
   var minutes = scsGetSyncInterval();
-  if (!minutes) return;
+  if (!minutes || !scsAutoNetworkEnabled()) return;
   _scsSettingsSyncTimer = setInterval(function() {
     if (document.visibilityState !== 'visible') return;
     if (scsHasActiveRoundSession()) return;
@@ -1769,7 +1997,7 @@ async function scsSyncGateway(source, quiet) {
   // One gateway and one in-flight promise for startup/resume/automatic/manual requests.
   if (_scsSyncGatewayPromise) return _scsSyncGatewayPromise;
 
-  var buttons = [document.getElementById('settingsHeaderSyncBtn'), document.getElementById('settingsSyncNowBtn')].filter(Boolean);
+  var buttons = [document.getElementById('settingsHeaderSyncBtn'), document.getElementById('settingsSyncNowBtn'), document.querySelector('.welcome-refresh-btn')].filter(Boolean);
   buttons.forEach(function(btn){ btn.disabled = true; btn.classList.add('is-syncing'); });
   var message = document.getElementById('settingsSyncMessage');
   if (message && !quiet) message.textContent = (typeof t === 'function' ? t('syncing') : 'Syncing…');
@@ -1781,6 +2009,14 @@ async function scsSyncGateway(source, quiet) {
       // The original server-master player sync remains the authoritative core.
       // It records kbrr_last_sync and emits scs:data-synced on completion.
       if (typeof syncToLocal === 'function') await syncToLocal();
+
+      // Build 1120: refresh the complete selected-club local database during
+      // the one existing sync gateway. No extra page-by-page server polling is
+      // introduced; the full small club dataset is kept on the device.
+      if (typeof scsDownloadClubSnapshot === 'function' && typeof getMyClub === 'function') {
+        var localFirstClub = getMyClub();
+        if (localFirstClub && localFirstClub.id) await scsDownloadClubSnapshot(localFirstClub.id);
+      }
 
       var jobs = [];
       function add(fn) { if (typeof fn === 'function') jobs.push(Promise.resolve().then(fn)); }
@@ -1838,6 +2074,286 @@ document.addEventListener('visibilitychange', function() {
   var minutes = scsGetSyncInterval();
   var saved = scsReadLastSync();
   var last = saved && Number(saved.at) ? Number(saved.at) : 0;
-  if (scsHasActiveRoundSession()) return;
+  if (scsHasActiveRoundSession() || !scsAutoNetworkEnabled()) return;
   if (minutes && Date.now() - last >= minutes * 60 * 1000) scsSyncGateway('resume', true);
 });
+function scsUpdateInstallOption() {
+  var card = document.getElementById('scsInstallCard');
+  if (!card) return;
+  var android = /Android/i.test(navigator.userAgent);
+  var installed = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  card.style.display = android && !installed ? '' : 'none';
+  var button = document.getElementById('scsInstallButton');
+  if (button) button.textContent = window.scsInstallPrompt ? 'Install App' : 'How to install';
+}
+
+async function scsInstallApp() {
+  var promptEvent = window.scsInstallPrompt;
+  if (promptEvent) {
+    window.scsInstallPrompt = null;
+    promptEvent.prompt();
+    try { await promptEvent.userChoice; } catch (_) {}
+    scsUpdateInstallOption();
+    return;
+  }
+  var help = document.getElementById('scsInstallHelp');
+  if (help) help.style.display = 'block';
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', scsUpdateInstallOption);
+} else {
+  scsUpdateInstallOption();
+}
+
+// SCS V268: Sub-club management inside the existing Club Manager.
+async function scsRefreshSubClubs() {
+  const box=document.getElementById('scsSubClubList');
+  if(!box)return;
+  const current=getMyClub();
+  const parentId=localStorage.getItem('scs_subclub_parent_id') || current.id;
+  const parentName=localStorage.getItem('scs_subclub_parent_name') || current.name;
+  if(!parentId){box.textContent='Select a main club first.';return;}
+  try {
+    const rows=await dbGetSubClubs(parentId);
+    box.replaceChildren();
+    const heading=document.createElement('p');heading.textContent='Main club: '+parentName;box.appendChild(heading);
+    if(current.id!==parentId){const back=document.createElement('button');back.type='button';back.className='btn-save';back.textContent='← Main club';back.onclick=()=>scsSelectSubClub(parentId,parentName,parentId,parentName);box.appendChild(back);}
+    if(!rows.length){const empty=document.createElement('p');empty.textContent='No sub-clubs yet.';box.appendChild(empty);}
+    rows.forEach(c=>{const b=document.createElement('button');b.type='button';b.className='btn-save';b.style.cssText='display:block;width:100%;margin:6px 0;text-align:left';b.textContent=c.name+(current.id===c.id?' ✓':'')+'  ›';b.onclick=()=>scsSelectSubClub(c.id,c.name,parentId,parentName);box.appendChild(b);});
+  } catch(e){box.textContent='Could not load sub-clubs: '+e.message;}
+}
+function scsSelectSubClub(id,name,parentId,parentName){
+  localStorage.setItem('scs_subclub_parent_id',parentId);
+  localStorage.setItem('scs_subclub_parent_name',parentName);
+  setMyClub(id,name);
+  if(typeof CACHE_PLAYERS!=='undefined')localStorage.removeItem(CACHE_PLAYERS);
+  scsRefreshSubClubs();
+}
+async function scsCreateSubClub(){
+  const out=document.getElementById('scsSubClubFeedback');
+  const current=getMyClub();
+  const parentId=localStorage.getItem('scs_subclub_parent_id') || current.id;
+  const name=document.getElementById('scsSubClubName').value.trim();
+  if(out)out.textContent='Creating…';
+  try{const child=await dbAddSubClub(parentId,name);if(out)out.textContent='Created '+child.name;document.getElementById('scsSubClubName').value='';await scsRefreshSubClubs();}
+  catch(e){if(out)out.textContent=e.message||String(e);}
+}
+
+/* V551: Tournament roster lists main-club and sub-club memberships.
+   The registration form and Practice player manager remain unchanged. */
+var _scsTournamentRoster=[],_scsTournamentClubs=[],_scsTournamentMainClub=null;
+function scsTournamentPlayersFilterSelect(id){
+  const choice=document.getElementById('scsTPlayersSubclub');
+  if(!choice)return;
+  choice.value=id;
+  scsTournamentPlayersRenderFilters();
+  scsTournamentPlayersListLoad();
+}
+function scsTournamentClubTint(id){
+  const colors=['#8276d9','#5d9fc7','#65a58d','#c38d68','#b782b5','#8da66a','#c48c9d','#7e9cb4'];
+  const key=String(id||'');let hash=0;
+  for(let i=0;i<key.length;i++)hash=((hash*31)+key.charCodeAt(i))>>>0;
+  return colors[hash%colors.length];
+}
+function scsTournamentPlayersMenuOpen(){
+  const drawer=document.getElementById('scsTPlayersClubDrawer');
+  const overlay=document.getElementById('scsTPlayersDrawerOverlay');
+  if(!drawer||!overlay)return;
+  drawer.hidden=false;overlay.hidden=false;
+  document.querySelector('#scsTournamentPlayersListPage .scs-tplayer-menu-toggle')?.setAttribute('aria-expanded','true');
+  const search=document.getElementById('scsTPlayersClubSearch');if(search)search.value='';
+  scsTournamentPlayersMenuFilter();
+}
+function scsTournamentPlayersMenuClose(){
+  const drawer=document.getElementById('scsTPlayersClubDrawer');
+  const overlay=document.getElementById('scsTPlayersDrawerOverlay');
+  if(drawer)drawer.hidden=true;if(overlay)overlay.hidden=true;
+  document.querySelector('#scsTournamentPlayersListPage .scs-tplayer-menu-toggle')?.setAttribute('aria-expanded','false');
+}
+function scsTournamentPlayersMenuFilter(){
+  const q=(document.getElementById('scsTPlayersClubSearch')?.value||'').trim().toLocaleLowerCase();
+  Array.from(document.getElementById('scsTPlayersFilterPills')?.children||[]).forEach(b=>{
+    b.hidden=!b.dataset.clubName.toLocaleLowerCase().includes(q);
+  });
+}
+function scsTournamentPlayersRenderFilters(){
+  const host=document.getElementById('scsTPlayersFilterPills');
+  const choice=document.getElementById('scsTPlayersSubclub');
+  if(!host||!choice)return;
+  const selected=document.getElementById('scsTPlayersSelectedName');
+  if(selected)selected.textContent=choice.selectedOptions[0]?.textContent||'All';
+  host.replaceChildren();
+  Array.from(choice.options).filter(o=>!o.hidden).forEach(o=>{
+    const b=document.createElement('button');
+    b.type='button';b.className='scs-tplayer-filter-pill';
+    b.dataset.clubName=o.textContent;
+    const dot=document.createElement('span');dot.className='scs-tplayer-club-dot';
+    dot.style.setProperty('--scs-subclub-color',o.value?scsTournamentClubTint(o.value):'#8276d9');
+    const name=document.createElement('span');name.textContent=o.textContent;
+    b.append(dot,name);
+    b.setAttribute('aria-pressed',String(o.value===choice.value));
+    b.onclick=()=>{scsTournamentPlayersFilterSelect(o.value);scsTournamentPlayersMenuClose()};
+    if(o.value&&_scsTournamentClubs.some(c=>String(c.id)===o.value)){
+      const row=document.createElement('div');row.className='scs-tplayer-club-row';row.dataset.clubName=o.textContent;
+      const menu=document.createElement('details');menu.className='scs-tplayer-club-actions';
+      const toggle=document.createElement('summary');toggle.textContent='⋯';toggle.setAttribute('aria-label','Manage '+o.textContent);menu.append(toggle);
+      const actions=document.createElement('div');
+      for(const [action,label] of [['rename','Rename'],['remove','Remove club and players']]){const control=document.createElement('button');control.type='button';control.textContent=label;control.onclick=()=>{menu.open=false;scsTournamentClubManage(o.value,action);};actions.append(control);}
+      menu.append(actions);row.append(b,menu);host.append(row);
+    }else host.appendChild(b);
+  });
+  scsTournamentPlayersMenuFilter();
+}
+async function scsTournamentPlayersListOpen(refresh){
+  const choice=document.getElementById('scsTPlayersSubclub');
+  const list=document.getElementById('scsTPlayersList');
+  if(!choice||!list)return;
+  list.textContent='Loading players…';
+  try{
+    const parent=await scsResolveOrganizerClub();
+    if(!parent?.id)throw new Error('Select a main club first.');
+    _scsTournamentMainClub={id:parent.id,name:parent.name};
+    _scsTournamentClubs=await dbGetSubClubs(parent.id);
+    const previous=refresh?'':choice.value||'';
+    choice.replaceChildren();
+    const all=document.createElement('option');all.value='';all.textContent='All';choice.appendChild(all);
+    // The parent is included in All, but is not itself a sub-club filter.
+    const main=document.createElement('option');main.value=String(parent.id);main.textContent=parent.name;main.hidden=true;choice.appendChild(main);
+    _scsTournamentClubs.forEach(c=>{const o=document.createElement('option');o.value=String(c.id);o.textContent=c.name;choice.appendChild(o)});
+    if(Array.from(choice.options).some(o=>o.value===previous))choice.value=previous;
+    scsTournamentPlayersRenderFilters();
+    await scsTournamentPlayersListLoad();
+  }catch(e){list.textContent='Could not load tournament players: '+(e.message||e)}
+}
+async function scsTournamentPlayersListLoad(){
+  const list=document.getElementById('scsTPlayersList');if(!list)return;
+  list.textContent='Loading players…';
+  const selected=document.getElementById('scsTPlayersSubclub')?.value||'';
+  const allClubs=[_scsTournamentMainClub,..._scsTournamentClubs].filter(c=>c?.id);
+  const clubs=selected?allClubs.filter(c=>String(c.id)===String(selected)):allClubs;
+  try{
+    const batches=await Promise.all(clubs.map(async c=>{
+      const rows=await sbGet('memberships','club_id=eq.'+encodeURIComponent(c.id)+'&order=nickname.asc&select=id,nickname,club_rating,user_account_id,player_id,players(id,gender,level,global_rating,wins,losses)');
+      return (rows||[]).map(m=>({id:m.id,playerId:m.player_id,displayName:m.nickname||'',gender:m.players?.gender||'Male',level:m.players?.level||5,rating:Number(m.club_rating)||1,wins:m.players?.wins||0,losses:m.players?.losses||0,userId:m.user_account_id||null,userAccountId:m.user_account_id||null,clubName:c.name,clubId:c.id}));
+    }));
+    _scsTournamentRoster=batches.flat().sort((a,b)=>{
+      const aMain=String(a.clubId)===String(_scsTournamentMainClub?.id);
+      const bMain=String(b.clubId)===String(_scsTournamentMainClub?.id);
+      if(aMain!==bMain)return aMain?1:-1;
+      return a.clubName.localeCompare(b.clubName,undefined,{sensitivity:'base'})||a.displayName.localeCompare(b.displayName,undefined,{sensitivity:'base'});
+    });
+    scsTournamentPlayersListFilter();
+  }catch(e){list.textContent='Could not load tournament players: '+(e.message||e)}
+}
+function scsTournamentPlayersListFilter(){
+  const list=document.getElementById('scsTPlayersList');if(!list)return;
+  const q=(document.getElementById('scsTPlayersSearch')?.value||'').trim().toLowerCase();
+  const rows=_scsTournamentRoster.filter(p=>p.displayName.toLowerCase().includes(q));
+  const count=document.getElementById('scsTPlayersCount');if(count)count.textContent=rows.length+' players';
+  if(!rows.length){list.innerHTML='<p class="player-mgmt-empty">No tournament players found.</p>';return}
+  list.innerHTML=rows.map(p=>{
+    const g=p.gender==='Female'?'female':'male';
+    const initial=String(p.displayName).match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase()||'?';
+    const id=scsTournamentRegEsc(p.id);
+    const tint=String(p.clubId)===String(_scsTournamentMainClub?.id)?'':scsTournamentClubTint(p.clubId);
+    return '<div class="vm-player-row '+g+' scs-tplayer-row"'+(tint?' style="--scs-subclub-color:'+tint+'"':'')+'><div class="vm-avatar '+g+'">'+scsTournamentRegEsc(initial)+'</div><div class="vm-player-info"><div class="vm-player-name-row"><span class="vm-player-name">'+scsTournamentRegEsc(p.displayName)+'</span></div><div class="vm-player-meta">'+scsTournamentRegEsc(p.gender)+' · Level '+Number(p.level)+' · '+scsTournamentRegEsc(p.clubName)+'</div></div><div class="vm-row-actions"><button class="vm-edit-btn" title="Edit" onclick="scsTournamentPlayersListEdit(\''+id+'\')">✎</button><button class="vm-delete-btn" title="Delete" onclick="scsTournamentPlayersListDelete(\''+id+'\')">✕</button></div></div>';
+  }).join('');
+}
+function scsTournamentPlayersListAdd(){
+  const selected=document.getElementById('scsTPlayersSubclub')?.value||'';
+  window.__scsTournamentPreferredSubclub=selected||null;
+  window.__scsTournamentRegistration=true;
+  window.__scsTournamentRegistrationClub=null;
+  window._regNavSource='tournamentManager';
+  if(typeof showPage==='function')showPage('vaultRegisterPage',null);
+  document.body.classList.add('scs-tournament-register-open');
+  if(typeof vaultRenderRegister==='function')vaultRenderRegister();
+}
+function scsTournamentPlayersListClose(){
+  scsTournamentPlayersMenuClose();
+  // Return to the suspended Knockout Assist without reinitialising its draft.
+  if(window.__scsPlayersReturnToTournamentAssist){
+    window.__scsPlayersReturnToTournamentAssist=false;
+    window.__scsTournamentRegistration=false;
+    window.__scsTournamentRegistrationClub=null;
+    document.body.classList.remove('scs-tournament-register-open');
+    var players=document.getElementById('scsTournamentPlayersListPage');
+    if(players)players.style.display='none';
+    var assist=document.getElementById('scsTournamentOverlay');
+    if(assist)assist.hidden=false;
+    if(typeof scsTournamentMenuToggle==='function')scsTournamentMenuToggle(false);
+    if(typeof scsRefreshTournamentHeader==='function')scsRefreshTournamentHeader();
+    return;
+  }
+  window.__scsTournamentRegistration=false;
+  window.__scsTournamentRegistrationClub=null;
+  document.body.classList.remove('scs-tournament-register-open');
+  // Restore the normal underlying app page before returning to the
+  // Tournament Manager overlay; "homePage" is not a valid return target here.
+  if(typeof showHomeScreen==='function')showHomeScreen();
+  if(typeof scsActivityChoose==='function')scsActivityChoose('tournament');
+  else if(typeof scsOpenTournamentManager==='function')scsOpenTournamentManager();
+  // Players Manager was opened from this menu, so return to the same menu.
+  if(typeof scsTournamentMenuToggle==='function')scsTournamentMenuToggle(true);
+}
+function scsTournamentPlayersListEdit(id){
+  const p=_scsTournamentRoster.find(x=>String(x.id)===String(id));if(!p)return;
+  _vmAllPlayers=_scsTournamentRoster;
+  window.__scsTournamentRegistration=true;
+  vmOpenEditModal(p.id);
+  scsTournamentEditShowClub(p);
+}
+
+function scsTournamentEditShowClub(p){
+  const modal=document.getElementById('vmEditModal');
+  const name=document.getElementById('vmEditName');
+  if(!modal||!name)return;
+  let group=document.getElementById('scsTournamentEditClubGroup');
+  if(!group){
+    group=document.createElement('div');group.id='scsTournamentEditClubGroup';group.className='vm-field-group';
+    const label=document.createElement('label');label.className='vm-field-label';label.textContent='Club';
+    const select=document.createElement('select');select.id='scsTournamentEditClub';select.className='vm-field-input';
+    group.append(label,select);name.closest('.vm-field-group')?.after(group);
+  }
+  const select=group.querySelector('select');select.replaceChildren();
+  [_scsTournamentMainClub,..._scsTournamentClubs].filter(c=>c?.id).forEach(c=>{
+    const option=document.createElement('option');option.value=String(c.id);option.textContent=c.name;select.appendChild(option);
+  });
+  select.value=String(p.clubId);
+  group.style.display='';
+  group.style.setProperty('--scs-subclub-color',scsTournamentClubTint(p.clubId));
+  select.onchange=()=>group.style.setProperty('--scs-subclub-color',scsTournamentClubTint(select.value));
+}
+
+async function scsTournamentPlayersListDelete(id){
+  const p=_scsTournamentRoster.find(x=>String(x.id)===String(id));if(!p)return;
+  if(!confirm('Delete '+p.displayName+' from '+p.clubName+'?'))return;
+  try{await sbDelete('memberships','id=eq.'+encodeURIComponent(p.id));await scsTournamentPlayersListLoad()}catch(e){alert(e.message||String(e))}
+}
+
+// Sub-club roster administration. Global player identities are never deleted here.
+var _scsTournamentClubBusy=false;
+async function scsTournamentClubManage(id,action){
+ if(_scsTournamentClubBusy)return;
+ const club=_scsTournamentClubs.find(c=>String(c.id)===String(id)),parent=_scsTournamentMainClub;
+ if(!club||!parent||String(club.id)===String(parent.id))return;
+ let name;
+ if(action==='rename'){name=prompt('Rename '+club.name,club.name);if(name===null)return;name=name.trim();if(!name||name.length>80){alert('Enter a club name of 1 to 80 characters.');return;}if(_scsTournamentClubs.some(c=>String(c.id)!==String(id)&&c.name.trim().toLocaleLowerCase()===name.toLocaleLowerCase())){alert('A club with this name already exists.');return;}if(name===club.name)return;}
+ _scsTournamentClubBusy=true;
+ const host=document.getElementById('scsTPlayersFilterPills');host?.setAttribute('aria-busy','true');
+ let notice=document.getElementById('scsTPlayersClubStatus');if(!notice&&host){notice=document.createElement('p');notice.id='scsTPlayersClubStatus';notice.setAttribute('role','status');host.after(notice);}if(notice)notice.textContent=action==='remove'?'Checking club players…':'Saving club name…';
+ try{
+  if(action==='remove'){const members=await sbGet('memberships','club_id=eq.'+encodeURIComponent(id)+'&select=id');const count=members?.length||0;if(!confirm('Remove '+club.name+' and '+(count>=1000?'all its (at least '+count+')':count)+' player roster entries? Player accounts and memberships in other clubs are kept. Existing tournament draws and results are kept.')){if(notice)notice.textContent='';return;}}
+  const body={parentId:parent.id,clubId:id,action,name,userAccountId:typeof authGetUser==='function'?authGetUser()?.id:null,sessionToken:typeof _getLocalToken==='function'?_getLocalToken():null};
+  if(notice)notice.textContent=action==='remove'?'Removing club and its roster entries…':'Saving club name…';
+  let response=await _sbFetch(WORKER_URL+'/tournament/roster-club',body),result=await response.json().catch(()=>({}));
+  if(result.code==='ADMIN_REQUIRED'){const password=prompt('Enter the main club administrator password to '+(action==='rename'?'rename':'remove')+' this club.');if(!password){if(notice)notice.textContent='Club unchanged.';return;}response=await _sbFetch(WORKER_URL+'/tournament/roster-club',{...body,adminPassword:password});result=await response.json().catch(()=>({}));}
+  if(!response.ok)throw Error(response.status===404?'Update the Worker to enable club management.':result.error||'Could not change this club. Please retry.');
+  const choice=document.getElementById('scsTPlayersSubclub');if(action==='remove'&&choice?.value===String(id))choice.value='';
+  if(typeof getMyClub==='function'&&String(getMyClub()?.id)===String(id)&&typeof setMyClub==='function')setMyClub(action==='remove'?parent.id:id,action==='remove'?parent.name:result.name);
+  await scsTournamentPlayersListOpen(false);
+  if(notice)notice.textContent=action==='remove'?'Club removed · '+Number(result.removedMemberships||0)+' player roster entries removed.':'Club renamed to '+result.name+'.';
+ }catch(error){if(notice)notice.textContent=error.message||'Club change failed. Please retry.';}
+ finally{_scsTournamentClubBusy=false;host?.removeAttribute('aria-busy');}
+}

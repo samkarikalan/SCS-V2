@@ -15,7 +15,7 @@ var _vRoundsData  = [];
 async function viewerOpen(sessionId) {
   try {
     const rows = await sbGet('sessions',
-      `id=eq.${sessionId}&select=id,rounds_data,started_by,created_at,updated_at,status`
+      `id=eq.${sessionId}&select=id,rounds_data,started_by,created_at,updated_at,status,club_id`
     );
     if (!rows || !rows.length) { alert('Session not found.'); return; }
     const sess = rows[0];
@@ -25,10 +25,18 @@ async function viewerOpen(sessionId) {
     _vSessionId   = sessionId;
     _vLastUpdated = sess.updated_at;
     _vRoundsData  = sess.rounds_data;
+    var viewerClubName = '';
+    try {
+      if (sess.club_id && typeof dbGetClubs === 'function') {
+        var viewerClubs = await dbGetClubs();
+        var viewerClub = (viewerClubs || []).find(function(c){ return c.id === sess.club_id; });
+        viewerClubName = viewerClub ? (viewerClub.name || '') : '';
+      }
+    } catch(_viewerClubErr) {}
     _vMeta = {
       started_by: sess.started_by,
       created_at: sess.created_at,
-      club_name:  (typeof getMyClub === 'function') ? getMyClub().name : '',
+      club_name:  viewerClubName,
       status:     sess.status
     };
     _vShowPage();
@@ -49,14 +57,42 @@ async function viewerOpen(sessionId) {
 function viewerGoBack() {
   viewerStopPoll();
   _vHidePage();
-  if (typeof showPage === 'function') {
-    showPage('dashboardPage', document.getElementById('tabBtnDashboard'));
+
+  // Restore the actual page that opened this session, without changing workspaces.
+  if (window._scsViewerReturnPage === 'dashboardPage') {
+    window._scsViewerReturnPage = null;
+    // Member workspace always returns to Member Home after closing the viewer.
+    // Keep the existing Dashboard return for other workspaces.
+    if (typeof appMode !== 'undefined' && appMode !== 'viewer' &&
+        typeof homeGo === 'function') {
+      homeGo('dashboardPage', 'tabBtnDashboard');
+      return;
+    }
+  }
+
+  // Live-session detail is opened from My Hub/Home. Closing it must return to
+  // the My Hub Home screen, not the legacy Dashboard page.
+  try { appMode = 'viewer'; } catch (_) {}
+  try { welcomeSelectedWorkspace = 'viewer'; } catch (_) {}
+  try { sessionStorage.setItem('appMode', 'viewer'); } catch (_) {}
+  try { localStorage.setItem('kbrr_app_mode', 'viewer'); } catch (_) {}
+  if (typeof applyMode === 'function') { try { applyMode('viewer'); } catch (_) {} }
+  if (typeof showHomeScreen === 'function') {
+    showHomeScreen();
+    if (typeof setMyHubTopTabView === 'function') {
+      try { setMyHubTopTabView('home'); } catch (_) {}
+    }
+    if (typeof scsSyncPrimaryBottomNav === 'function') {
+      try { scsSyncPrimaryBottomNav('viewer'); } catch (_) {}
+    }
+    return;
   }
 }
 
 /* ── Show/hide viewerPage only ── */
 function _vShowPage() {
   if (typeof homeHideScreen === 'function') homeHideScreen();
+  document.body.classList.add('viewer-detail-open');
   document.querySelectorAll('.page').forEach(function(p) { p.style.display = 'none'; });
   var vPage = document.getElementById('viewerPage');
   if (vPage) vPage.style.display = 'block';
@@ -70,6 +106,7 @@ function _vShowPage() {
 }
 
 function _vHidePage() {
+  document.body.classList.remove('viewer-detail-open');
   var vPage = document.getElementById('viewerPage');
   if (vPage) vPage.style.display = 'none';
   window._vSessionTabPinned = false;
@@ -90,6 +127,7 @@ function _vRender(roundsData) {
   livePanel.appendChild(_vBuildInfoBar());
   const lastIdx = roundsData.length - 1;
   livePanel.appendChild(_vBuildRound(roundsData[lastIdx]));
+  livePanel.appendChild(_vBuildRoundDashboard(roundsData));
   container.appendChild(livePanel);
   const summaryPanel = document.createElement('div');
   summaryPanel.id = 'vPanelSummary';
@@ -159,6 +197,22 @@ function _vBuildRound(data) {
 
   const roundNum = data.round || 1;
   const roundColorClass = 'round-n-' + ((roundNum - 1) % 10 + 1);
+  const historyRounds = Array.isArray(window._vRoundsData) ? window._vRoundsData : [];
+  const historyIndex = historyRounds.indexOf(data);
+  const previousPairSet = new Set();
+  const previousGameSet = new Set();
+  for (let i = 0; i < historyIndex; i++) {
+    const previousRound = historyRounds[i];
+    if (!previousRound || !Array.isArray(previousRound.games)) continue;
+    previousRound.games.forEach(previousGame => {
+      const leftKey = previousGame?.pair1?.length === 2 ? getPairKey(previousGame.pair1[0], previousGame.pair1[1]) : null;
+      const rightKey = previousGame?.pair2?.length === 2 ? getPairKey(previousGame.pair2[0], previousGame.pair2[1]) : null;
+      if (leftKey) previousPairSet.add(leftKey);
+      if (rightKey) previousPairSet.add(rightKey);
+      const previousPlayers = [...(previousGame.pair1 || []), ...(previousGame.pair2 || [])];
+      if (previousPlayers.length === 4) previousGameSet.add(previousPlayers.slice().sort().join('|'));
+    });
+  }
   const wrapper = document.createElement('div');
   wrapper.className = 'round-wrapper viewer-rounds ' + roundColorClass;
 
@@ -180,6 +234,13 @@ function _vBuildRound(data) {
   (data.games || []).forEach((game, gi) => {
     const courtDiv = document.createElement('div');
     courtDiv.className = 'courtcard court-' + (gi + 1);
+
+    const leftPairKey = game?.pair1?.length === 2 ? getPairKey(game.pair1[0], game.pair1[1]) : null;
+    const rightPairKey = game?.pair2?.length === 2 ? getPairKey(game.pair2[0], game.pair2[1]) : null;
+    const matchPlayers = [...(game.pair1 || []), ...(game.pair2 || [])];
+    if (matchPlayers.length === 4 && previousGameSet.has(matchPlayers.slice().sort().join('|'))) {
+      courtDiv.classList.add('repeated-game');
+    }
 
     const courtName = document.createElement('div');
     courtName.className = 'courtname';
@@ -205,6 +266,9 @@ function _vBuildRound(data) {
       }
 
       const players = side === 'L' ? (game.pair1 || []) : (game.pair2 || []);
+      const pairKey = players.length === 2 ? getPairKey(players[0], players[1]) : null;
+      const fixedPair = players.length === 2 && typeof isFixedPair === 'function' && isFixedPair(players[0], players[1]);
+      if (!fixedPair && pairKey && previousPairSet.has(pairKey)) teamDiv.classList.add('repeated-pair');
       players.forEach(name => {
         const btn = document.createElement('button');
         btn.className = side === 'L' ? 'Lplayer-btn' : 'Rplayer-btn';
@@ -225,6 +289,22 @@ function _vBuildRound(data) {
     });
 
     courtDiv.appendChild(teamsDiv);
+    if (game.score) {
+      const scoreLine = document.createElement('div');
+      scoreLine.className = 'viewer-live-score';
+      const done = (game.score.completedSets || []).map(function(x){ return x.score[0] + '–' + x.score[1]; });
+      if (game.score_status !== 'scored' && game.score.currentScore) done.push(game.score.currentScore[0] + '–' + game.score.currentScore[1]);
+      scoreLine.textContent = (game.score_status === 'scored' ? 'Final · ' : 'Live · ') + done.join('  |  ');
+      if (game.score_status === 'scored' && game.score && Array.isArray(game.score.names) && Array.isArray(game.score.completedSets) && typeof SCSScoring !== 'undefined' && typeof SCSScoring.openCompleted === 'function') {
+        scoreLine.classList.add('viewer-score-openable');
+        scoreLine.setAttribute('role','button'); scoreLine.tabIndex = 0;
+        scoreLine.setAttribute('aria-label','Open full scoreboard');
+        const openFullScoreboard = function(){ SCSScoring.openCompleted(game.score); };
+        scoreLine.addEventListener('click', openFullScoreboard);
+        scoreLine.addEventListener('keydown', function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openFullScoreboard(); }});
+      }
+      courtDiv.appendChild(scoreLine);
+    }
     wrapper.appendChild(courtDiv);
   });
 
@@ -249,6 +329,312 @@ function _vBuildRound(data) {
   }
 
   return wrapper;
+}
+
+
+/* ── Read-only Dashboard inside Live Watch ──
+   Uses only the session rounds_data. It never reads or mutates organiser state. */
+function _vBaseName(name) {
+  return String(name || '').split('#')[0].trim();
+}
+
+function _vCollectDashboardData(roundsData) {
+  const names = new Set();
+  const played = new Map();
+  const rested = new Map();
+  const roundMarks = new Map();
+  const pairCounts = new Map();
+  const oppCounts = new Map();
+
+  const bump = (map, a, b) => {
+    if (!a || !b || a === b) return;
+    if (!map.has(a)) map.set(a, new Map());
+    map.get(a).set(b, (map.get(a).get(b) || 0) + 1);
+  };
+  const mark = (name, idx, value) => {
+    if (!roundMarks.has(name)) roundMarks.set(name, []);
+    roundMarks.get(name)[idx] = value;
+  };
+
+  (roundsData || []).forEach((round, ri) => {
+    (round.resting || []).forEach(raw => {
+      const name = _vBaseName(raw);
+      if (!name) return;
+      names.add(name);
+      rested.set(name, (rested.get(name) || 0) + 1);
+      mark(name, ri, 'rest');
+    });
+    (round.games || []).forEach(game => {
+      const p1 = (game.pair1 || []).map(_vBaseName).filter(Boolean);
+      const p2 = (game.pair2 || []).map(_vBaseName).filter(Boolean);
+      [...p1, ...p2].forEach(name => {
+        names.add(name);
+        played.set(name, (played.get(name) || 0) + 1);
+        mark(name, ri, 'played');
+      });
+      for (let i = 0; i < p1.length; i++) for (let j = i + 1; j < p1.length; j++) { bump(pairCounts,p1[i],p1[j]); bump(pairCounts,p1[j],p1[i]); }
+      for (let i = 0; i < p2.length; i++) for (let j = i + 1; j < p2.length; j++) { bump(pairCounts,p2[i],p2[j]); bump(pairCounts,p2[j],p2[i]); }
+      p1.forEach(a => p2.forEach(b => { bump(oppCounts,a,b); bump(oppCounts,b,a); }));
+    });
+  });
+
+  return {
+    names: [...names], played, rested, roundMarks, pairCounts, oppCounts,
+    rounds: roundsData || []
+  };
+}
+
+function _vBuildRoundDashboard(roundsData) {
+  const data = _vCollectDashboardData(roundsData);
+  const group = document.createElement('div');
+  group.className = 'player-history-group dashboard-tabs-group viewer-dashboard-group';
+
+  const header = document.createElement('button');
+  header.type = 'button';
+  header.className = 'player-history-group-title';
+
+  const body = document.createElement('div');
+  body.className = 'player-history-group-body dashboard-tabs-body';
+
+  // Live Watch is read-only, but the Dashboard card keeps the same
+  // expand/collapse behaviour and visual structure as Round Manager.
+  const open = localStorage.getItem('viewerDashboardOpen') !== 'false';
+  if (!open) body.classList.add('rest-collapsed');
+  header.innerHTML =
+    '<span class="round-card-icon dashboard-card-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="4" y="18" width="6" height="10" rx="1"></rect><rect x="13" y="10" width="6" height="18" rx="1"></rect><rect x="22" y="4" width="6" height="24" rx="1"></rect></svg></span>' +
+    '<span class="round-card-copy"><span class="round-card-title">' + (t('dashboard') || 'Dashboard') + '</span><span class="round-card-subtitle">' + (t('dashboardHistoryHint') || 'View history, players, reports & more') + '</span></span>' +
+    '<span class="player-history-group-arrow">' + (open ? '▴' : '▾') + '</span>';
+  header.onclick = function() {
+    const collapsed = body.classList.contains('rest-collapsed');
+    body.classList.toggle('rest-collapsed', !collapsed);
+    header.querySelector('.player-history-group-arrow').textContent = collapsed ? '▴' : '▾';
+    localStorage.setItem('viewerDashboardOpen', collapsed ? 'true' : 'false');
+  };
+
+  const tabs = document.createElement('div');
+  tabs.className = 'dashboard-history-tabs';
+  tabs.setAttribute('role', 'tablist');
+
+  const panels = document.createElement('div');
+  panels.className = 'dashboard-history-panels';
+
+  const entries = [
+    ['rounds', t('rounds') || 'Rounds', _vBuildDashboardRounds(data)],
+    ['pairing', t('pairing') || 'Pairing', _vBuildRelationshipTable(data, false)],
+    ['opponents', t('opponents') || 'Opponents', _vBuildRelationshipTable(data, true)]
+  ];
+
+  let activeTab = localStorage.getItem('viewerDashboardHistoryTab') || 'rounds';
+  if (!entries.some(entry => entry[0] === activeTab)) activeTab = 'rounds';
+
+  const activate = key => {
+    activeTab = key;
+    localStorage.setItem('viewerDashboardHistoryTab', key);
+    tabs.querySelectorAll('.dashboard-history-tab').forEach(btn => {
+      const on = btn.dataset.tab === key;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    panels.querySelectorAll('.dashboard-history-panel').forEach(panel => {
+      panel.classList.toggle('active', panel.dataset.panel === key);
+    });
+  };
+
+  entries.forEach(([key, label, content]) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'dashboard-history-tab';
+    tab.dataset.tab = key;
+    tab.setAttribute('role', 'tab');
+    tab.textContent = label;
+    tab.onclick = event => { event.stopPropagation(); activate(key); };
+    tabs.appendChild(tab);
+
+    const panel = document.createElement('div');
+    panel.className = 'dashboard-history-panel dashboard-history-panel-' + key;
+    panel.dataset.panel = key;
+    panel.setAttribute('role', 'tabpanel');
+    panel.appendChild(content);
+    panels.appendChild(panel);
+  });
+
+  body.append(tabs, panels);
+  group.append(header, body);
+  activate(activeTab);
+  return group;
+}
+
+function _vBuildDashboardRounds(data) {
+  // Match Round Manager's exact Dashboard > Rounds DOM/class structure.
+  const section = document.createElement('div');
+  section.className = 'round-header rested-info-section player-history-section';
+
+  const box = document.createElement('div');
+  box.className = 'rested-info-box player-history-box';
+  const scroll = document.createElement('div');
+  scroll.className = 'player-history-scroll';
+  const table = document.createElement('table');
+  table.className = 'player-history-table scs-round-grid';
+
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  [t('players') || 'Players'].forEach(txt => {
+    const th = document.createElement('th'); th.textContent = txt; hr.appendChild(th);
+  });
+  for (let i = data.rounds.length - 1; i >= 0; i--) {
+    const th = document.createElement('th');
+    th.textContent = ((typeof translations !== 'undefined' && translations[currentLang]?.roundShort) || 'R') + (data.rounds[i].round || (i + 1));
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr); table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  data.names.forEach(name => {
+    const tr = document.createElement('tr');
+    tr.appendChild(createRoundHistoryPlayerCell(name,data.played.get(name)||0,data.rested.get(name)||0));
+    const marks = data.roundMarks.get(name) || [];
+    for (let i = data.rounds.length - 1; i >= 0; i--) {
+      tr.appendChild(createRoundHistoryMarker(marks[i],'R'+(data.rounds[i].round||i+1)));
+    }
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  scroll.appendChild(table); box.append(createRoundHistoryLegend(),scroll); appendRoundHistorySwipeHint(box); section.appendChild(box);
+  return section;
+}
+
+function _vBuildRelationshipTable(data, isOpponent) {
+  // Match Round Manager's Pairing/Opponents panel structure and interactive
+  // relationship-count filters. The viewer remains read-only.
+  const map = isOpponent ? data.oppCounts : data.pairCounts;
+  const section = document.createElement('div');
+  section.className = 'round-header not-yet-paired-section';
+  const box = document.createElement('div');
+  box.className = 'not-yet-paired-box';
+
+  const controls = document.createElement('div');
+  controls.className = 'relationship-history-controls';
+  box.appendChild(controls);
+
+  const scroll = document.createElement('div');
+  scroll.className = 'not-yet-paired-scroll';
+  const table = document.createElement('table');
+  table.className = 'not-yet-paired-table';
+
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  const h1 = document.createElement('th'); h1.textContent = t('players') || 'Players';
+  const h2 = document.createElement('th'); h2.className = 'not-yet-paired-count-heading';
+  const h3 = document.createElement('th'); h3.className = 'not-yet-paired-partner-heading';
+  hr.append(h1, h2, h3); thead.appendChild(hr); table.appendChild(thead);
+  const tbody = document.createElement('tbody'); table.appendChild(tbody);
+  scroll.appendChild(table); box.appendChild(scroll); section.appendChild(box);
+
+  const storageKey = isOpponent ? 'viewerOpponentHistoryView' : 'viewerPairingHistoryView';
+  let viewMode = localStorage.getItem(storageKey) || 'all';
+
+  function countFor(name, other) {
+    return (map.get(name) && map.get(name).get(other)) || 0;
+  }
+
+  function bucketKey(count) {
+    if (count === 0) return '0';
+    if (count === 1) return '1';
+    if (count === 2) return '2';
+    return '3plus';
+  }
+
+  function renderControls() {
+    const bucketAvailable = { all: true, '0': false, '1': false, '2': false, '3plus': false };
+    data.names.forEach(name => {
+      data.names.forEach(other => {
+        if (other === name) return;
+        bucketAvailable[bucketKey(countFor(name, other))] = true;
+      });
+    });
+    if (viewMode !== 'all' && !bucketAvailable[viewMode]) viewMode = 'all';
+
+    const labels = isOpponent
+      ? { all: t('all') || 'All', '0': t('against0') || 'Against 0', '1': t('against1') || 'Against 1', '2': t('against2') || 'Against 2', '3plus': t('against3Plus') || 'Against 3+' }
+      : { all: t('all') || 'All', '0': t('paired0') || '0 Paired', '1': t('paired1') || '1 Paired', '2': t('paired2') || '2 Paired', '3plus': t('paired3Plus') || '3+ Paired' };
+
+    controls.innerHTML = '';
+    const filter = document.createElement('span');
+    filter.className = 'pairing-header-toggle relationship-count-filter';
+    filter.setAttribute('role', 'group');
+    filter.setAttribute('aria-label', isOpponent ? (t('opponentHistory') || 'Opponent History') : (t('pairingHistory') || 'Pairing History'));
+    ['all','0','1','2','3plus'].forEach(key => {
+      const btn = document.createElement('span');
+      btn.className = 'not-yet-paired-view-btn' + (bucketAvailable[key] ? '' : ' disabled') + (viewMode === key ? ' active' : '');
+      btn.dataset.view = key;
+      btn.setAttribute('role', 'button');
+      btn.setAttribute('tabindex', bucketAvailable[key] ? '0' : '-1');
+      btn.setAttribute('aria-disabled', bucketAvailable[key] ? 'false' : 'true');
+      btn.textContent = labels[key];
+      const activate = event => {
+        event.stopPropagation();
+        if (!bucketAvailable[key]) return;
+        viewMode = key;
+        localStorage.setItem(storageKey, viewMode);
+        renderAll();
+      };
+      btn.addEventListener('click', activate);
+      btn.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(event); }
+      });
+      filter.appendChild(btn);
+    });
+    controls.appendChild(filter);
+  }
+
+  function renderRows() {
+    tbody.innerHTML = '';
+    h2.textContent = t(isOpponent ? 'unplayed' : 'unpaired') || (isOpponent ? 'Unplayed' : 'Unpaired');
+    h3.textContent = viewMode === 'all'
+      ? (t('allPlayers') || 'All Players')
+      : (t(isOpponent ? 'opponents' : 'pairedPlayers') || (isOpponent ? 'Opponents' : 'Paired Players'));
+
+    data.names.forEach(name => {
+      const others = data.names.filter(other => other !== name);
+      const missing = others.filter(other => countFor(name, other) === 0);
+      const shown = others.filter(other => {
+        const count = countFor(name, other);
+        if (viewMode === 'all') return true;
+        if (viewMode === '0') return count === 0;
+        if (viewMode === '1') return count === 1;
+        if (viewMode === '2') return count === 2;
+        return count >= 3;
+      });
+      if (viewMode !== 'all' && !shown.length) return;
+
+      const tr = document.createElement('tr');
+      const tdName = document.createElement('td'); tdName.textContent = name; tdName.className = 'not-yet-paired-name'; tr.appendChild(tdName);
+      const tdCount = document.createElement('td'); tdCount.className = 'not-yet-paired-count'; tdCount.textContent = String(missing.length); tr.appendChild(tdCount);
+      const tdRel = document.createElement('td'); tdRel.className = 'not-yet-paired-with';
+
+      shown.forEach(other => {
+        const count = countFor(name, other);
+        const chip = document.createElement('span');
+        chip.className = 'not-yet-paired-chip relationship-player-card ' + (count > 0 ? 'paired-chip' : 'unpaired-chip');
+        chip.style.pointerEvents = 'none';
+        const label = document.createElement('span'); label.textContent = other; chip.appendChild(label);
+        if (viewMode !== '0') {
+          const pill = document.createElement('span');
+          pill.className = 'relationship-count-pill relationship-count-' + (count <= 0 ? 'zero' : count === 1 ? 'one' : count === 2 ? 'two' : count === 3 ? 'three' : 'many');
+          pill.dataset.count = String(count);
+          pill.textContent = String(count);
+          chip.appendChild(pill);
+        }
+        tdRel.appendChild(chip);
+      });
+
+      tr.appendChild(tdRel); tbody.appendChild(tr);
+    });
+  }
+
+  function renderAll() { renderControls(); renderRows(); }
+  renderAll();
+  return section;
 }
 
 /* ── Summary tab ── */
@@ -314,6 +700,10 @@ function _vRenderSummary(container) {
     `;
     container.appendChild(card);
   });
+
+  // Live Watch Summary: show the same read-only round dashboard used by
+  // Round Manager (Rounds / Pairing / Opponents) before the round cards.
+  container.appendChild(_vBuildRoundDashboard(_vRoundsData));
 
   const roundsTitle = document.createElement('div');
   roundsTitle.className = 'round-header';

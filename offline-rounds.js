@@ -34,10 +34,8 @@
     return !!selectedClubId && String(selectedClubId) === String(window.SCS_ROUNDS_TEMPLATE_CLUB_ID || '');
   }
 
-  // Build 976 — temporarily disable iMode crash/reload recovery without deleting
-  // the recovery implementation. Set this back to true when recovery is ready
-  // to be re-enabled. A normal in-page iMode session is unaffected.
-  const ENABLE_IMODE_RECOVERY = false;
+  // V873: keep restart markers; the validated scheduler snapshot restores play.
+  const ENABLE_IMODE_RECOVERY = true;
 
   function discardPersistedIModeRecoveryOnBoot() {
     if (ENABLE_IMODE_RECOVERY) return;
@@ -116,13 +114,24 @@
   }
 
   function restoreLiveIModeContext() {
-    if (!ENABLE_IMODE_RECOVERY) return false;
     if (typeof schedulerState === 'undefined' || !schedulerState) return false;
 
     const currentActive = Array.isArray(schedulerState.activeplayers)
       ? schedulerState.activeplayers.map(baseName).filter(Boolean) : [];
     const currentPlayers = Array.isArray(schedulerState.allPlayers)
       ? schedulerState.allPlayers.filter(Boolean) : [];
+
+    // V860: disabled crash recovery must not block Continue within this document.
+    // Boot still clears persisted markers. Keep the actual in-memory roster,
+    // court types and round history; do not restore any persisted snapshot here.
+    if (!ENABLE_IMODE_RECOVERY) {
+      const known=new Set(currentPlayers.map(player=>baseName(player.name)));
+      return currentActive.length>0&&currentActive.every(name=>known.has(name));
+    }
+
+
+    // The fully restored snapshot/in-memory running session takes precedence over setup context.
+    if(typeof allRounds!=='undefined'&&allRounds.length&&currentActive.length&&currentPlayers.length)return true;
 
     // During iMode recovery, the saved live-session context is authoritative.
     // Do not short-circuit just because schedulerState already contains a
@@ -243,41 +252,20 @@
   function getRandomOrder() { return localStorage.getItem(RANDOM_KEY) !== '0'; }
   function getWinner() { return localStorage.getItem(WINNER_KEY) === '1'; }
   function getGameType() { const v=localStorage.getItem(GAME_TYPE_KEY); return ['doubles','singles','mixed'].includes(v) ? v : 'doubles'; }
-  function getOfflineUniquePairMode() { return localStorage.getItem(UNIQUE_KEY) !== '0'; }
+  function getOfflineUniquePairMode() { return true; }
   function getUseTemplates() {
-    if (!canManageTemplatesForSelectedClub()) return false;
-    // Round iMode is live/online-first. When the device is offline, templates
-    // become the automatic fallback regardless of the online preference.
-    if (!navigator.onLine) return true;
-    // V2 intentionally ignores the old default-ON value once, so existing
-    // installs also move to the new online-first default after this update.
-    if (localStorage.getItem(USE_TEMPLATES_PREF_VERSION_KEY) !== '2') {
-      localStorage.setItem(USE_TEMPLATES_KEY, '0');
-      localStorage.setItem(USE_TEMPLATES_PREF_VERSION_KEY, '2');
-      return false;
-    }
-    return localStorage.getItem(USE_TEMPLATES_KEY) === '1';
+    // Templates are now an internal implementation detail. Users no longer
+    // choose template ON/OFF: iMode and Full Round Schedule always use a
+    // matching template when one is available.
+    localStorage.setItem(USE_TEMPLATES_KEY, '1');
+    localStorage.setItem(USE_TEMPLATES_PREF_VERSION_KEY, '3');
+    return true;
   }
-  function setUseTemplates(enabled) {
-    if (!canManageTemplatesForSelectedClub()) {
-      localStorage.setItem(USE_TEMPLATES_KEY, '0');
-      refreshControls();
-      return;
-    }
-    // Build 975 — keep the iMode setup controls usable after a PWA recovery.
-    // Changing this switch during an existing session only changes the saved
-    // preference for the next iMode start; the recovered session itself keeps
-    // its already-selected live/template source in SESSION_DATASET_KEY.
-    localStorage.setItem(USE_TEMPLATES_KEY, enabled ? '1' : '0');
-    localStorage.setItem(USE_TEMPLATES_PREF_VERSION_KEY, '2');
-    if (!enabled) {
-      localStorage.removeItem(DATASET_KEY);
-      const info = document.getElementById('offlineTemplateMatch');
-      if (info) {
-        info.textContent = t('templatesOff') + ' · ' + t('liveRoundMode');
-        info.classList.remove('is-ready');
-      }
-    }
+  function setUseTemplates() {
+    // Kept for backward compatibility with older cached markup. Template use
+    // is automatic and cannot be disabled from the UI anymore.
+    localStorage.setItem(USE_TEMPLATES_KEY, '1');
+    localStorage.setItem(USE_TEMPLATES_PREF_VERSION_KEY, '3');
     refreshControls();
     refreshOfflineStartAvailability();
     refreshStartLabel();
@@ -288,6 +276,10 @@
   }
   function currentCourtLimit(type) {
     const gameType = type || getGameType();
+    const quick = window.scsRoundPlayerSource?.quickConfig?.();
+    if (quick) return quick.type === 'xd'
+      ? Math.min(Math.floor(quick.men / 2), Math.floor(quick.women / 2))
+      : Math.floor(quick.total / 4);
     const activeCount = currentActivePlayers().length;
     if (gameType === 'singles') return Math.floor(activeCount / 2);
     if (gameType === 'mixed') {
@@ -379,8 +371,6 @@
       const marker = el.querySelector('span');
       if (marker) marker.textContent = selected ? '◉' : '○';
     });
-    const cardUnique = document.getElementById('sampleOfflineUniquePairMode');
-    if (cardUnique) { cardUnique.checked = getOfflineUniquePairMode(); cardUnique.disabled = algorithm === 'balanced'; }
     const prepDoubles = document.getElementById('offlinePrepareDoubles');
     const prepMixed = document.getElementById('offlinePrepareMixed');
     if (prepDoubles) prepDoubles.classList.toggle('is-active', gameType === 'doubles');
@@ -399,22 +389,21 @@
     if (prepBal) prepBal.classList.toggle('is-active', algorithm === 'balanced');
     const useTemplates = document.getElementById('sampleOfflineUseTemplates');
     if (useTemplates) {
-      const templatesAllowed = canManageTemplatesForSelectedClub();
-      useTemplates.checked = getUseTemplates();
-      useTemplates.disabled = !templatesAllowed;
-      useTemplates.setAttribute('aria-disabled', templatesAllowed ? 'false' : 'true');
+      // Template selection is automatic. Keep the legacy control present only
+      // for compatibility with older markup, but never expose it to users.
+      useTemplates.checked = true;
+      useTemplates.disabled = true;
+      useTemplates.setAttribute('aria-disabled', 'true');
       const templatesRow = useTemplates.closest('.org-sample-winner-row');
       if (templatesRow) {
-        templatesRow.hidden = !templatesAllowed;
-        templatesRow.style.display = templatesAllowed ? '' : 'none';
+        templatesRow.hidden = true;
+        templatesRow.style.display = 'none';
       }
     }
     const random = document.getElementById('sampleOfflinePlayerOrderToggle');
     if (random) random.checked = getRandomOrder();
     const prepRandom = document.getElementById('offlinePreparePlayerOrderToggle');
     if (prepRandom) prepRandom.checked = getRandomOrder();
-    const unique = document.getElementById('offlinePrepareUniqueToggle');
-    if (unique) unique.checked = getOfflineUniquePairMode();
     const fixedCount = document.getElementById('offlinePrepareFixedPairs');
     if (fixedCount) fixedCount.value = String(requestedFixedPairCount());
     const courtLimit = currentCourtLimit(gameType);
@@ -434,7 +423,7 @@
     const winner = document.getElementById('sampleOfflineWinner');
     if (winner) winner.checked = getWinner();
     const summary = document.getElementById('offlineModeSummary');
-    if (summary) summary.textContent = [gameType === 'mixed' ? t('mixed') : (gameType === 'singles' ? t('singles') : (gameType === 'both' ? t('both') : t('doubles'))), getCourtCount() + ' ' + t(getCourtCount() === 1 ? 'court' : 'courtsLabel'), t(algorithm === 'balanced' ? 'balancedMode' : 'standardMode'), t(getUseTemplates() ? 'templatesOn' : 'templatesOff'), t(getRandomOrder() ? 'randomOn' : 'randomOff'), t(getWinner() ? 'winnerOn' : 'winnerOff')].join(' · ');
+    if (summary) summary.textContent = [gameType === 'mixed' ? t('mixed') : (gameType === 'singles' ? t('singles') : (gameType === 'both' ? t('both') : t('doubles'))), getCourtCount() + ' ' + t(getCourtCount() === 1 ? 'court' : 'courtsLabel'), t(algorithm === 'balanced' ? 'balancedMode' : 'standardMode'), t(getRandomOrder() ? 'randomOn' : 'randomOff'), t(getWinner() ? 'winnerOn' : 'winnerOff')].join(' · ');
   }
 
   function setAlgorithm(mode) {
@@ -444,7 +433,7 @@
     refreshStartLabel();
   }
   function setRandomOrder(on) { localStorage.setItem(RANDOM_KEY, on ? '1' : '0'); refreshControls(); refreshMatchAfterControlChange(); refreshStartLabel(); }
-  function setOfflineUniquePairMode(on) { localStorage.setItem(UNIQUE_KEY, on ? '1' : '0'); refreshControls(); refreshMatchAfterControlChange(); refreshStartLabel(); }
+  function setOfflineUniquePairMode(on) { localStorage.setItem(UNIQUE_KEY, '1'); refreshControls(); refreshMatchAfterControlChange(); refreshStartLabel(); }
   function setWinner(on) { localStorage.setItem(WINNER_KEY, on ? '1' : '0'); refreshControls(); }
 
   function cloneValue(value) {
@@ -994,6 +983,74 @@
     });
   }
 
+
+  // Template creation QC for Balanced mode. The Worker itself is unchanged.
+  // If the first generated proposal reuses a historical pair/game, ask the
+  // existing live generator for alternatives and keep the most unique valid
+  // proposal. This mirrors the whole-round Dice principle without committing
+  // preview attempts into template history.
+  function templateRepeatScore(round, state) {
+    const usedPairs = state && state.pairPlayedSet instanceof Set ? state.pairPlayedSet : new Set();
+    const usedGames = state && state.gamesMap instanceof Set ? state.gamesMap : new Set();
+    const fixedPairKeys = new Set(((state && state.fixedPairs) || [])
+      .filter(pair => Array.isArray(pair) && pair.length >= 2)
+      .map(pair => templatePairKey(pair[0], pair[1])));
+    let pairRepeats = 0;
+    let gameRepeats = 0;
+    ((round && round.games) || []).forEach(function(game) {
+      const p1 = Array.isArray(game.pair1) ? game.pair1 : [];
+      const p2 = Array.isArray(game.pair2) ? game.pair2 : [];
+      if (p1.length === 2) {
+        const key = templatePairKey(p1[0], p1[1]);
+        if (!fixedPairKeys.has(key) && usedPairs.has(key)) pairRepeats++;
+      }
+      if (p2.length === 2) {
+        const key = templatePairKey(p2[0], p2[1]);
+        if (!fixedPairKeys.has(key) && usedPairs.has(key)) pairRepeats++;
+      }
+      if (p1.length && p2.length) {
+        const k1 = [...p1].sort().join('&');
+        const k2 = [...p2].sort().join('&');
+        if (usedGames.has([k1, k2].sort().join(':'))) gameRepeats++;
+      }
+    });
+    return { pairRepeats, gameRepeats, total: pairRepeats * 100 + gameRepeats };
+  }
+
+  async function generateTemplateRoundWithUniqueRetry(state, historyRounds) {
+    const attempts = state && state.balancedGamesMode ? 5 : 1;
+    let bestRound = null;
+    let bestState = null;
+    let bestScore = null;
+
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      // Preview on a clone so failed/repeated candidates cannot alter the real
+      // template rest queue or history before a round is actually accepted.
+      const candidateState = cloneSchedulerState(state);
+      candidateState.roundIndex = state.roundIndex;
+      const candidate = await generateRoundWithLiveRules(candidateState, {
+        historyRounds: historyRounds,
+        offlinePreparation: true
+      });
+      const score = templateRepeatScore(candidate, state);
+      if (!bestScore || score.total < bestScore.total) {
+        bestRound = candidate;
+        bestState = candidateState;
+        bestScore = score;
+      }
+      if (score.total === 0) break;
+    }
+
+    // Preserve only generator-side queue/mode output from the accepted preview.
+    // Pair/game/rest history itself is still committed exactly once below by
+    // the existing updSchedule() call.
+    if (bestState) {
+      state.restQueue = Array.isArray(bestState.restQueue) ? [...bestState.restQueue] : state.restQueue;
+      state._lastMode = bestState._lastMode || state._lastMode;
+    }
+    return bestRound;
+  }
+
   function templateCycleLengthFromPayload(payload) {
     const dataset = payload && payload.dataset;
     const records = payload && Array.isArray(payload.records) ? payload.records : [];
@@ -1029,7 +1086,7 @@
       gameType: gameType,
       algorithm: algorithm,
       randomOrder: getRandomOrder(),
-      uniquePairMode: algorithm === 'standard' && getOfflineUniquePairMode(),
+      uniquePairMode: true,
       fixedPairCount: requestedFixedPairCount(),
       menCount: gameType === 'mixed' ? genderCounts.men : 0,
       womenCount: gameType === 'mixed' ? genderCounts.women : 0,
@@ -1041,11 +1098,17 @@
   function detectedOfflineRequirements() {
     const active = currentActivePlayers();
     const format = (typeof orgGetRoundFormat === 'function') ? orgGetRoundFormat() : 'doubles';
-    const algorithm = (typeof getGameGenerationMode === 'function') ? getGameGenerationMode() : getAlgorithm();
+    // iMode/Full Round Schedule controls are the source of truth here.
+    // Do not read the normal Round Manager's generation/order state: doing so
+    // overwrites a visible Balanced selection with the stale Standard value
+    // when template requirements are refreshed before Start Rounds.
+    const algorithm = (typeof getGameGenerationMode === 'function')
+      ? getGameGenerationMode()
+      : getAlgorithm();
     const randomOrder = (typeof orgGetInitialPlayerOrder === 'function')
-      ? orgGetInitialPlayerOrder() === 'random' : getRandomOrder();
-    const uniquePairMode = algorithm !== 'balanced' &&
-      ((typeof getUniquePairMode === 'function') ? getUniquePairMode() : true);
+      ? orgGetInitialPlayerOrder() !== 'keep'
+      : getRandomOrder();
+    const uniquePairMode = true;
     const activeNames = new Set(active.map(baseName));
     const fixedPairCount = Array.isArray(typeof schedulerState !== 'undefined' && schedulerState.fixedPairs)
       ? schedulerState.fixedPairs.filter(pair => Array.isArray(pair) && pair.length === 2 && pair.every(name => activeNames.has(baseName(name)))).length
@@ -1077,11 +1140,8 @@
     const courtsInput = document.getElementById('offlineCourtsCount');
     const roundsInput = document.getElementById('offlineRoundsCount');
     if (playersInput && requirements.players > 0) playersInput.value = String(requirements.players);
-    localStorage.setItem(GAME_TYPE_KEY, 'doubles');
-    localStorage.setItem(ALG_KEY, requirements.algorithm);
-    localStorage.setItem(RANDOM_KEY, requirements.randomOrder ? '1' : '0');
-    localStorage.setItem(UNIQUE_KEY, requirements.uniquePairMode ? '1' : '0');
-    localStorage.setItem(FIXED_PAIR_COUNT_KEY, String(requirements.fixedPairCount));
+    // Do not write detected/template requirements back into Round Settings.
+    // These hidden fields are only inputs for matching/creation.
     const menInput = document.getElementById('offlinePrepareMen');
     const womenInput = document.getElementById('offlinePrepareWomen');
     if (menInput && requirements.menCount) menInput.value = String(requirements.menCount);
@@ -1116,7 +1176,7 @@
       format: getGameType(),
       algorithm: getAlgorithm(),
       randomOrder: getRandomOrder(),
-      uniquePairMode: getAlgorithm() === 'standard' && getOfflineUniquePairMode(),
+      uniquePairMode: true,
       fixedPairCount: requestedFixedPairCount()
     };
     const balancedCounts = requestedBalancedCounts();
@@ -1815,7 +1875,7 @@
       });
       tempState.gameGenerationMode = offlineAlgorithm;
       tempState.standardGamesMode = offlineAlgorithm === 'standard';
-      tempState.uniqueGamesMode = offlineAlgorithm === 'standard' && getOfflineUniquePairMode();
+      tempState.uniqueGamesMode = true;
       tempState.balancedGamesMode = offlineAlgorithm === 'balanced';
 
 
@@ -1862,10 +1922,7 @@
         if (typeof generateRoundWithLiveRules !== 'function') {
           throw new Error('Online round generator is unavailable.');
         }
-        const round = await generateRoundWithLiveRules(tempState, {
-          historyRounds: tempRounds,
-          offlinePreparation: true
-        });
+        const round = await generateTemplateRoundWithUniqueRetry(tempState, tempRounds);
 
         round.round = i + 1;
         tempRounds.push(cloneValue(round));
@@ -1959,7 +2016,12 @@
         algorithm: offlineAlgorithm,
         gameType: gameType,
         randomOrder: offlineRandomOrder,
-        uniquePairMode: offlineAlgorithm === 'standard' && getOfflineUniquePairMode(),
+        uniquePairMode: true,
+        // Balanced identity is part of the template itself. Without these two
+        // fields a newly generated Balanced template cannot match the current
+        // Balanced UI configuration on the immediate re-selection pass.
+        topRatedCount: offlineAlgorithm === 'balanced' ? requestedBalancedCounts().top : 0,
+        bottomRatedCount: offlineAlgorithm === 'balanced' ? requestedBalancedCounts().bottom : 0,
         fixedPairs: cloneValue(canonicalFixedPairs)
       };
 
@@ -2079,15 +2141,25 @@
     }
     if (!rows.length) return null;
 
-    const row = rows[0];
-    const source = cloneValue(row.round);
     const expectedCourts = Math.max(1, Number(dataset.numCourts) || Number(state.numCourts) || 1);
-    if (!Array.isArray(source.games) || source.games.length !== expectedCourts) return null;
-
-    // Guard only; never repair/rebuild a prepared round at playback time.
     const activeSet = new Set((state.activeplayers || []).map(baseName));
-    const storedNames = roundPlayingNames(source);
-    if (storedNames.some(name => !activeSet.has(baseName(name)))) return null;
+
+    // Find the first UNUSED prepared row that matches the CURRENT live setup.
+    // A player/court change can make an earlier prepared row unsuitable; that
+    // must not force playback to fall through to live generation while a later
+    // valid prepared row is available in the regenerated template.
+    let row = null;
+    let source = null;
+    for (const candidate of rows) {
+      const candidateRound = cloneValue(candidate.round);
+      if (!Array.isArray(candidateRound.games) || candidateRound.games.length !== expectedCourts) continue;
+      const storedNames = roundPlayingNames(candidateRound);
+      if (storedNames.some(name => !activeSet.has(baseName(name)))) continue;
+      row = candidate;
+      source = candidateRound;
+      break;
+    }
+    if (!row || !source) return null;
 
     // Restore the exact per-court format/type that was captured beside this
     // Online-generated round.  Offline must never infer or default XD to Free.
@@ -2118,8 +2190,9 @@
   }
 
   async function endSession(shuttleData = null) {
+    // Numbered Round Assistant sessions are local-only, never sync P1–Pn to a club.
     let synced = true;
-    if (typeof syncRoundIModeSession === 'function') synced = await syncRoundIModeSession(shuttleData);
+    if (!window.SCSRoundAssistantTemporary && typeof syncRoundIModeSession === 'function') synced = await syncRoundIModeSession(shuttleData);
     if (!synced) {
       if (typeof saveSnapshot === 'function') saveSnapshot();
       if (typeof showToast === 'function') showToast('Round iMode saved locally · End & Sync when online');
@@ -2130,6 +2203,16 @@
     localStorage.removeItem(SESSION_DATASET_KEY);
     localStorage.removeItem(LIVE_CONTEXT_KEY);
     deactivate();
+    if (window.SCSRoundAssistantTemporary) {
+      window.SCSRoundAssistantTemporary = false;
+      if (typeof allRounds !== 'undefined') allRounds.length = 0;
+      if (typeof lastRound !== 'undefined') lastRound.length = 0;
+      if (typeof schedulerState !== 'undefined') {
+        schedulerState.allPlayers = [];
+        schedulerState.activeplayers = [];
+        schedulerState.fixedPairs = [];
+      }
+    }
     await clearTempDataset();
     if (typeof clearSnapshot === 'function') clearSnapshot();
     await refreshStatus();
@@ -2240,6 +2323,9 @@
     schedulerState.courtFormats = Array(courtCount).fill('doubles');
     schedulerState.courtTypes = Array(courtCount).fill(getGameType() === 'mixed' ? 'XD' : 'free');
     const algorithm = getAlgorithm();
+    localStorage.setItem('gameGenerationMode', algorithm);
+    localStorage.setItem('initialPlayerOrder', getRandomOrder() ? 'random' : 'keep');
+    localStorage.setItem('playMode', getWinner() ? 'competitive' : 'random');
     schedulerState.gameGenerationMode = algorithm;
     schedulerState.standardGamesMode = algorithm === 'standard';
     schedulerState.balancedGamesMode = algorithm === 'balanced';
@@ -2277,18 +2363,47 @@
     const meta = await getTempDatasetMeta();
     if (!meta || !Array.isArray(meta.players) || !meta.players.length) return false;
 
-    schedulerState.activeplayers = meta.players.map(baseName);
+    // A prepared/template dataset contains only the players who are active for
+    // generation.  Do not replace the live session catalogue with that subset:
+    // players deactivated before Round 1 must stay in allPlayers so they can be
+    // activated after play starts.
+    const preparedActive = meta.players.map(baseName);
+    const preparedActiveSet = new Set(preparedActive);
+    if (Array.isArray(schedulerState.activeplayers)) {
+      schedulerState.activeplayers.splice(0, schedulerState.activeplayers.length, ...preparedActive);
+    }
 
-    if (Array.isArray(meta.allPlayers) && meta.allPlayers.length) {
-      schedulerState.allPlayers = meta.allPlayers.map(function(player) {
+    const existingPlayers = Array.isArray(schedulerState.allPlayers)
+      ? schedulerState.allPlayers.map(function(player) { return Object.assign({}, player); })
+      : [];
+    const preparedByName = new Map(
+      (Array.isArray(meta.allPlayers) ? meta.allPlayers : []).map(function(player) {
+        return [baseName(player && player.name), player];
+      }).filter(function(entry) { return entry[0]; })
+    );
+
+    if (existingPlayers.length) {
+      // Keep the complete selected roster and only refresh metadata for players
+      // represented by the prepared dataset.  Active state comes from meta.players.
+      schedulerState.allPlayers = existingPlayers.map(function(player) {
+        const name = baseName(player && player.name);
+        const prepared = preparedByName.get(name);
+        return Object.assign({}, player, prepared || {}, {
+          name: name || player.name,
+          active: preparedActiveSet.has(name)
+        });
+      });
+    } else if (preparedByName.size) {
+      schedulerState.allPlayers = Array.from(preparedByName.values()).map(function(player) {
+        const name = baseName(player && player.name);
         return {
-          name: player.name,
+          name: name,
           gender: player.gender || null,
           rating: player.rating == null ? 1 : player.rating,
           clubRating: player.clubRating == null ? null : player.clubRating,
           guest: !!player.guest,
           unrated: !!player.unrated,
-          active: true
+          active: preparedActiveSet.has(name)
         };
       });
     }
@@ -2303,10 +2418,8 @@
     schedulerState.courtFormats = Array(storedCourts).fill('doubles');
     schedulerState.courtTypes = Array(storedCourts).fill(meta.gameType === 'mixed' ? 'XD' : 'free');
 
-    setAlgorithm(meta.algorithm === 'balanced' ? 'balanced' : 'standard');
-    localStorage.setItem(GAME_TYPE_KEY, meta.gameType === 'mixed' ? 'mixed' : 'doubles');
-    setRandomOrder(meta.randomOrder !== false);
-    try { localStorage.setItem('initialPlayerOrder', meta.randomOrder === false ? 'keep' : 'random'); } catch (_) {}
+    // Prepared/template metadata is playback data only. It must never write back
+    // into Round Settings; the current UI remains the single authority.
     schedulerState.fixedMap = new Map();
     schedulerState.fixedPairs.forEach(function(pair) {
       if (!Array.isArray(pair) || pair.length !== 2) return;
@@ -2355,10 +2468,13 @@
       return;
     }
 
-    let dataset = getUseTemplates() ? await selectMatchingDatasetForCurrentConfig() : null;
+    if(window.SCSRoundStorage&&!SCSRoundStorage.begin())return;
 
-    // True hybrid iMode: when no prepared template matches, keep the selected
-    // iMode settings and enter the existing proven live Round Mode generator.
+    // Build 1266 — temporarily stop using prepared templates for Round Live.
+    // Round Live must always enter the proven live generator so rest/FIFO and
+    // pair/opponent history evolve from the actual completed rounds only.
+    // Template creation/editing remains available separately and is untouched.
+    let dataset = null;
     if (!dataset && !hasSessionInProgress()) {
       if (typeof schedulerState !== 'undefined' && schedulerState) {
         schedulerState.numCourts = getCourtCount();
@@ -2370,13 +2486,24 @@
         schedulerState.iModeSyncTotals = {};
         schedulerState.iModeRecordedRounds = [];
       }
-      try { localStorage.setItem('initialPlayerOrder', getRandomOrder() ? 'random' : 'keep'); } catch (_) {}
+      // Commit the iMode manager's *visible* selections to the shared live
+      // controls BEFORE entering Round Live. safeGenerateRound() reads the
+      // shared gameGenerationMode key, not iMode's private ALG_KEY.
+      const selectedAlgorithm = getAlgorithm();
+      // Set initial live values without invoking UI handlers that can regenerate
+      // a round before the live screen has been initialized.
+      localStorage.setItem('gameGenerationMode', selectedAlgorithm);
+      localStorage.setItem('initialPlayerOrder', getRandomOrder() ? 'random' : 'keep');
+      localStorage.setItem('playMode', getWinner() ? 'competitive' : 'random');
+      // Do not let a stale scheduler snapshot override the just-selected mode.
+      schedulerState.gameGenerationMode = selectedAlgorithm;
+      schedulerState.standardGamesMode = selectedAlgorithm === 'standard';
+      schedulerState.balancedGamesMode = selectedAlgorithm === 'balanced';
+      schedulerState.markingWinnerMode = getWinner();
 
-      // Templates-OFF iMode enters the normal live Round Mode page. That page's
+      // Round iMode now enters the normal live Round Mode page. That page's
       // existing Round 1 path reads the visible #num-courts value, so keep it
-      // synchronized with the iMode court selector before navigation. Without
-      // this, schedulerState can correctly hold 3 courts while the Round page
-      // still reads its stale default of 1 and generates only Court 1.
+      // synchronized with the iMode court selector before navigation.
       const liveCourtCount = getCourtCount();
       const liveCourtsText = document.getElementById('num-courts');
       if (liveCourtsText) liveCourtsText.textContent = String(liveCourtCount);
@@ -2392,9 +2519,9 @@
         schedulerState.courtFormats = Array(liveCourtCount).fill('singles');
         schedulerState.courtTypes = Array(liveCourtCount).fill('singles-free');
         try { localStorage.setItem('roundFormatPreset', 'singles'); } catch (_) {}
-      } else if (typeof schedulerState !== 'undefined' && schedulerState && liveGameType === 'doubles') {
+      } else if (typeof schedulerState !== 'undefined' && schedulerState) {
         schedulerState.courtFormats = Array(liveCourtCount).fill('doubles');
-        schedulerState.courtTypes = Array(liveCourtCount).fill('free');
+        schedulerState.courtTypes = Array(liveCourtCount).fill(liveGameType === 'mixed' ? 'XD' : 'free');
         try { localStorage.setItem('roundFormatPreset', 'doubles'); } catch (_) {}
       }
 
@@ -2499,17 +2626,6 @@
     return { men, women };
   }
 
-  function applyMatchedTemplateConfig(dataset) {
-    if (!dataset) return;
-    const algorithm = dataset.algorithm === 'balanced' ? 'balanced' : 'standard';
-    localStorage.setItem(ALG_KEY, algorithm);
-    // iMode controls describe the template that will actually be used.
-    // Standard templates prefer Unique ON; Random OFF is preferred for either mode.
-    if (algorithm === 'standard') localStorage.setItem(UNIQUE_KEY, dataset.uniquePairMode === false ? '0' : '1');
-    localStorage.setItem(RANDOM_KEY, dataset.randomOrder === false ? '0' : '1');
-    refreshControls();
-  }
-
   async function selectMatchingDatasetForCurrentConfig() {
     if (!getUseTemplates()) {
       localStorage.removeItem(DATASET_KEY);
@@ -2530,11 +2646,17 @@
       syncFullOfflineLibrary().catch(() => false);
     }
     const datasets = await settleWithin(getDatasets(), 1500, []);
-    const activeCount = currentActivePlayers().length;
-    const courts = getCourtCount();
-    const gameType = getGameType();
-    const algorithm = getAlgorithm();
-    const balancedCounts = algorithm === 'balanced' ? currentBalancedCounts() : { top: 0, bottom: 0 };
+    // UI is the single authority for automatic template selection. Do not use
+    // the template subsystem's persisted controls here: they can still contain
+    // the previous mode (for example Standard) when the visible UI is Balanced.
+    const uiRequirements = detectedOfflineRequirements();
+    const activeCount = uiRequirements.players;
+    const courts = uiRequirements.courts;
+    const gameType = uiRequirements.format;
+    const algorithm = uiRequirements.algorithm;
+    const balancedCounts = algorithm === 'balanced'
+      ? { top: uiRequirements.topRatedCount, bottom: uiRequirements.bottomRatedCount }
+      : { top: 0, bottom: 0 };
     const activeNames = new Set(currentActivePlayers().map(baseName));
     const currentFixedPairCount = (schedulerState.fixedPairs || []).filter(pair =>
       Array.isArray(pair) && pair.length === 2 && pair.every(name => activeNames.has(baseName(name)))).length;
@@ -2564,8 +2686,9 @@
     const match = candidates[0] || null;
 
     if (match) {
+      // Selecting a template only selects its rows. Never apply template metadata
+      // back to Standard/Balanced, Random Order, format, or any other UI setting.
       localStorage.setItem(DATASET_KEY, String(match.id || match.batchId));
-      applyMatchedTemplateConfig(match);
     } else {
       localStorage.removeItem(DATASET_KEY);
     }
@@ -2575,6 +2698,108 @@
       info.classList.toggle('is-ready', !!match);
     }
     return match;
+  }
+
+  async function ensureMatchingTemplateForCurrentConfig(forceRegenerate) {
+    let dataset = null;
+    if (!forceRegenerate) {
+      dataset = await selectMatchingDatasetForCurrentConfig();
+      if (dataset) return dataset;
+    }
+
+    const requirements = detectedOfflineRequirements();
+    // Existing stored-template generator supports Doubles and Mixed Doubles.
+    // Other formats must continue through the existing live generator.
+    if (requirements.format !== 'doubles' && requirements.format !== 'mixed') return null;
+
+    const playersInput = document.getElementById('offlinePreparePlayers');
+    const courtsInput = document.getElementById('offlineCourtsCount');
+    const roundsInput = document.getElementById('offlineRoundsCount');
+    const fixedInput = document.getElementById('offlinePrepareFixedPairs');
+    const menInput = document.getElementById('offlinePrepareMen');
+    const womenInput = document.getElementById('offlinePrepareWomen');
+    const topInput = document.getElementById('offlinePrepareTopRated');
+    const bottomInput = document.getElementById('offlinePrepareBottomRated');
+
+    if (playersInput) playersInput.value = String(requirements.players);
+    if (courtsInput) courtsInput.value = String(requirements.courts);
+    if (roundsInput) roundsInput.value = '25';
+    if (fixedInput) fixedInput.value = String(requirements.fixedPairCount || 0);
+    if (menInput) menInput.value = String(requirements.menCount || 0);
+    if (womenInput) womenInput.value = String(requirements.womenCount || 0);
+    if (topInput) topInput.value = String(requirements.topRatedCount || 0);
+    if (bottomInput) bottomInput.value = String(requirements.bottomRatedCount || 0);
+
+    localStorage.setItem(GAME_TYPE_KEY, requirements.format);
+    localStorage.setItem(ALG_KEY, requirements.algorithm);
+    localStorage.setItem(RANDOM_KEY, requirements.randomOrder ? '1' : '0');
+    localStorage.setItem(UNIQUE_KEY, requirements.uniquePairMode ? '1' : '0');
+    localStorage.setItem(FIXED_PAIR_COUNT_KEY, String(requirements.fixedPairCount || 0));
+    persistBalancedCounts();
+
+    // Reuse the existing template creator and DB save path. This is deliberately
+    // silent: users stay in Round Live and never enter the template editor UI.
+    setPrepareSheetMode('template', 'create');
+    try {
+      await prepare(25, requirements.courts);
+    } finally {
+      setPrepareSheetMode('offline');
+    }
+    return await selectMatchingDatasetForCurrentConfig();
+  }
+
+  async function refreshLiveTemplateForCurrentSetup() {
+    // Live iMode setup edits (Players / Fixed Pairs / Courts) must switch the
+    // prepared pool to the template for the CURRENT structure.  Playback,
+    // history and Standard/Balanced generation rules remain unchanged.
+    if (!isTemplateSessionActive() || !window.SCSOfflineDB ||
+        typeof schedulerState === 'undefined' || !schedulerState) return false;
+
+    // The Round page owns the live court count. Keep the hidden iMode/template
+    // selector in sync so matching is performed against the edited court count
+    // instead of the court count that existed when the session started.
+    const liveCourts = Math.max(1, Number(schedulerState.numCourts) || Number(schedulerState.courts) || 1);
+    localStorage.setItem(COURT_COUNT_KEY, String(liveCourts));
+
+    const dataset = await ensureMatchingTemplateForCurrentConfig(true);
+    if (!dataset) return false;
+
+    // Re-map the regenerated template to the CURRENT active roster and
+    // fixed pairs. This replaces only future prepared rows; committed live
+    // round history remains in schedulerState/allRounds exactly as before.
+    const regeneratedId = String(dataset.id || dataset.batchId);
+    localStorage.setItem(DATASET_KEY, regeneratedId);
+    // getSelectedDataset() gives SESSION_DATASET_KEY priority while a session is
+    // in progress. Point that lock at the regenerated template BEFORE rebuilding
+    // the temp rows, otherwise createTempDatasetFromSelected() remaps the old
+    // session template even though DATASET_KEY already contains the new one.
+    localStorage.setItem(SESSION_DATASET_KEY, regeneratedId);
+    await createTempDatasetFromSelected();
+    return true;
+  }
+
+  async function fullScheduleTemplateRounds() {
+    // Full Schedule and Round Live share the same matching/creation path.
+    const dataset = await ensureMatchingTemplateForCurrentConfig();
+    if (!dataset) throw new Error('Could not create or load the matching Rounds Template.');
+    const validation = offlineStartValidation(dataset);
+    if (!validation.ok) throw new Error(validation.reason || 'Template does not match the current players.');
+
+    await createTempDatasetFromSelected();
+    try {
+      const rows = (await tempRows(true))
+        .filter(function(row) { return row && row.round; })
+        .sort(function(a, b) { return Number(a.sequence || 0) - Number(b.sequence || 0); })
+        .slice(0, 25);
+      if (!rows.length) throw new Error('Matching Rounds Template has no rounds.');
+      return rows.map(function(row, index) {
+        const round = cloneValue(row.round);
+        round.round = index + 1;
+        return round;
+      });
+    } finally {
+      await clearTempDataset();
+    }
   }
 
   function offlineStartValidation(dataset) {
@@ -2673,6 +2898,12 @@
     }
     const validation = dataset ? offlineStartValidation(dataset) : liveValidation;
     btn.disabled = !validation.ok;
+    // Quick Mode's roster is prepared on Start; validate the requested counts,
+    // not the previous prepared roster or an unrelated template lookup.
+    if (window.scsRoundPlayerSource?.getMode?.() === 'guest') {
+      window.scsRoundPlayerSource.refreshQuickStart();
+      return;
+    }
 
     if (validation.reason) {
       btn.setAttribute('data-disabled-reason', validation.reason);
@@ -2884,7 +3115,7 @@
       schedulerState.gameGenerationMode = spec.algorithm;
       schedulerState.standardGamesMode = spec.algorithm === 'standard';
       schedulerState.balancedGamesMode = spec.algorithm === 'balanced';
-      schedulerState.uniqueGamesMode = spec.algorithm === 'standard' && !!spec.uniquePairMode;
+      schedulerState.uniqueGamesMode = true;
 
       allRounds.length = 0;
       templateEditor.payload.records.forEach(function(record, index) {
@@ -3352,9 +3583,9 @@
   }
 
   window.SCSOfflineRounds = {
-    prepare, pickRound, refreshStatus, refreshControls, setAlgorithm, setGameType, setRandomOrder, setOfflineUniquePairMode, setFixedPairCount, adjustPrepareCourts,
+    prepare, pickRound, fullScheduleTemplateRounds, refreshStatus, refreshControls, setAlgorithm, setGameType, setRandomOrder, setOfflineUniquePairMode, setFixedPairCount, adjustPrepareCourts,
     setWinner, setCourtCount, adjustCourtCount, getUseTemplates, setUseTemplates, canManageTemplatesForSelectedClub, selectDataset, deleteSelectedDataset, togglePreparedDetails, mapOfflinePlayers, refreshOfflineStartAvailability, refreshStartLabel, start, resetSession, endSession, isActive, isIModeActive, isTemplateSessionActive, activate, deactivate, hasSessionInProgress, noteGenerationSource, openPrepare, closePrepare,
-    openTemplateEditorPicker, openTemplateCreatePicker, openTemplateEditPicker, closeTemplateActions, overwriteExistingTemplate, deleteExistingTemplate, isTemplateEditorActive, markTemplateDirty, templateEditorNextRound,
+    openTemplateEditorPicker, openTemplateCreatePicker, openTemplateEditPicker, closeTemplateActions, overwriteExistingTemplate, deleteExistingTemplate, isTemplateEditorActive, markTemplateDirty, templateEditorNextRound, refreshLiveTemplateForCurrentSetup,
     templateEditorShuffleRound, templateEditorBalanceOpponents, templateEditorAddRound, templateEditorDeleteRound, saveTemplateChanges, saveTemplateAndClose, closeTemplateEditor
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectUi);

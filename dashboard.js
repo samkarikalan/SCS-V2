@@ -6,6 +6,26 @@
 var _dashboardTimer     = null;
 var _dashboardPollTimer = null;
 var _dashboardLiveIds   = []; // track live IDs plus update timestamps
+// Keep user-controlled slot expansion independent of DOM replacements during sync.
+var _dashboardExpandedSlotIds = new Set();
+var _dashboardGroupStates = new Map();
+// Snapshot UI state before replacing DOM; refresh must not be treated as a tap.
+function _dashRememberVisibleState(container) {
+  if (!container) return;
+  container.querySelectorAll('.mc-slot-card[data-slot-id]').forEach(card => {
+    const id = card.dataset.slotId;
+    if (!id) return;
+    const details = card.querySelector('.dash-slot-details-wrap');
+    const open = details ? details.style.display !== 'none' : card.classList.contains('is-expanded');
+    if (open) _dashboardExpandedSlotIds.add(id);
+    else _dashboardExpandedSlotIds.delete(id);
+  });
+  container.querySelectorAll('.dash-club-group').forEach(group => {
+    const key = group.dataset.groupKey;
+    if (key) _dashboardGroupStates.set(key, group.classList.contains('is-open'));
+  });
+}
+
 
 function _dashDateStr(year, month, day) {
   const d = new Date(year, month, day);
@@ -225,6 +245,7 @@ async function renderDashboard() {
     return;
   }
 
+  _dashRememberVisibleState(container);
   container.innerHTML = '<div class="dashboard-loading"><div class="help-spinner"></div></div>';
 
   const now = new Date();
@@ -353,12 +374,15 @@ async function renderDashboard() {
         .sort((a, b) => recentValue(b[1][0]) - recentValue(a[1][0]))
         .forEach(([clubName, clubSessions], groupIndex) => {
           const group = document.createElement('section');
-          group.className = 'dash-club-group' + (groupIndex === 0 ? ' is-open' : '');
+          const groupKey = 'live:' + clubName;
+          const groupOpen = _dashboardGroupStates.has(groupKey) ? _dashboardGroupStates.get(groupKey) : groupIndex === 0;
+          group.dataset.groupKey = groupKey;
+          group.className = 'dash-club-group' + (groupOpen ? ' is-open' : '');
 
           const toggle = document.createElement('button');
           toggle.type = 'button';
           toggle.className = 'dash-club-group-toggle';
-          toggle.setAttribute('aria-expanded', groupIndex === 0 ? 'true' : 'false');
+          toggle.setAttribute('aria-expanded', groupOpen ? 'true' : 'false');
           toggle.innerHTML = `<span class="dash-club-group-name">${_dashEscapeHtml(clubName)}</span><span class="dash-club-group-count">${clubSessions.length} ${clubSessions.length === 1 ? 'live session' : 'live sessions'}</span><span class="dash-club-group-chevron">⌄</span>`;
 
           const body = document.createElement('div');
@@ -382,6 +406,7 @@ async function renderDashboard() {
 
           toggle.addEventListener('click', () => {
             const open = group.classList.toggle('is-open');
+            _dashboardGroupStates.set(groupKey, open);
             toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
           });
           group.appendChild(toggle);
@@ -406,12 +431,15 @@ async function renderDashboard() {
         .sort((a, b) => recentValue(b[1][0]) - recentValue(a[1][0]))
         .forEach(([clubName, clubSessions], groupIndex) => {
           const group = document.createElement('section');
-          group.className = 'dash-club-group dash-club-group-finished' + (groupIndex === 0 ? ' is-open' : '');
+          const groupKey = 'finished:' + clubName;
+          const groupOpen = _dashboardGroupStates.has(groupKey) ? _dashboardGroupStates.get(groupKey) : groupIndex === 0;
+          group.dataset.groupKey = groupKey;
+          group.className = 'dash-club-group dash-club-group-finished' + (groupOpen ? ' is-open' : '');
 
           const toggle = document.createElement('button');
           toggle.type = 'button';
           toggle.className = 'dash-club-group-toggle';
-          toggle.setAttribute('aria-expanded', groupIndex === 0 ? 'true' : 'false');
+          toggle.setAttribute('aria-expanded', groupOpen ? 'true' : 'false');
           toggle.innerHTML = `<span class="dash-club-group-name">${_dashEscapeHtml(clubName)}</span><span class="dash-club-group-count">${clubSessions.length} ${clubSessions.length === 1 ? 'finished session' : 'finished sessions'}</span><span class="dash-club-group-chevron">⌄</span>`;
 
           const body = document.createElement('div');
@@ -434,6 +462,7 @@ async function renderDashboard() {
 
           toggle.addEventListener('click', () => {
             const open = group.classList.toggle('is-open');
+            _dashboardGroupStates.set(groupKey, open);
             toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
           });
           group.appendChild(toggle);
@@ -542,6 +571,245 @@ function _extractPlayersFromRounds(roundsData) {
   return players;
 }
 
+/* Arrival order belongs to the Round Manager slot roster, never to booking status.
+   Keep it outside the card DOM so polling and full dashboard renders preserve it. */
+const _dashArrivalStorageKey = 'scs-round-slot-arrivals-v1';
+function _dashArrivalRead() {
+  try { return JSON.parse(localStorage.getItem(_dashArrivalStorageKey) || '{}') || {}; }
+  catch (_) { return {}; }
+}
+function _dashArrivalToggle(slotId, claimId, sourceButton) {
+  const key = String(slotId), id = String(claimId);
+  const all = _dashArrivalRead();
+  const list = sourceButton?.closest('.scs-arrival-players');
+  const rows = list ? Array.from(list.querySelectorAll('.scs-arrival-row')) : [];
+  const visible = new Set(rows.map(row => row.dataset.claimId));
+  // The queue alone determines numbers. Remove stale IDs, duplicates and
+  // non-arrivals; never derive arrivals from row positions or prior numbers.
+  const seen = new Set();
+  const current = (Array.isArray(all[key]) ? all[key] : []).map(String).filter(value => {
+    if (seen.has(value) || (rows.length && !visible.has(value))) return false;
+    seen.add(value); return true;
+  });
+  const next = current.includes(id) ? current.filter(value => value !== id) : [...current, id];
+  all[key] = next;
+  if (list) {
+    const positions = new Map(next.map((value, index) => [value, index + 1]));
+    rows.forEach(row => {
+      const number = positions.get(row.dataset.claimId);
+      const button = row.querySelector('.scs-arrival-number');
+      row.classList.toggle('is-arrived', !!number);
+      if (!button) return;
+      button.textContent = number ? String(number) : '–';
+      button.classList.toggle('assigned', !!number);
+      button.setAttribute('aria-label', (number ? 'Remove arrival number for ' : 'Assign arrival number to ') + (row.dataset.playerName || 'player'));
+    });
+    // Finish dispatching this click before changing row positions. On the next
+    // animation frame, reorder the existing rows from the same FIFO queue;
+    // no polling, second selection handler, or server request is involved.
+    requestAnimationFrame(() => {
+      if (!list.isConnected) return;
+      const positions = new Map(next.map((value, index) => [value, index]));
+      const ordered = rows.map((row, index) => ({ row, index })).sort((a, b) => {
+        const ai = positions.has(a.row.dataset.claimId) ? positions.get(a.row.dataset.claimId) : Infinity;
+        const bi = positions.has(b.row.dataset.claimId) ? positions.get(b.row.dataset.claimId) : Infinity;
+        return ai - bi || a.index - b.index;
+      });
+      // An intervening tap may have changed the queue: do not apply an old order.
+      const latest = _dashArrivalRead()[key];
+      if (JSON.stringify(latest) !== JSON.stringify(next)) return;
+      ordered.forEach(({ row }) => list.appendChild(row));
+    });
+  }
+  try { localStorage.setItem(_dashArrivalStorageKey, JSON.stringify(all)); } catch (_) {}
+}
+/* Long-press drag is a correction to the SAME arrival queue, not a second
+   numbering mechanism. A normal tap remains handled only by the number button. */
+let _dashArrivalDrag = null;
+let _dashArrivalSuppressClickUntil = 0;
+function _dashArrivalDrop(state, clientY) {
+  const {list, row, slotId} = state;
+  if (!list.isConnected || !row.isConnected) return;
+  const rows = Array.from(list.querySelectorAll('.scs-arrival-row'));
+  const remaining = rows.filter(item => item !== row);
+  const insertAt = remaining.findIndex(item => clientY < item.getBoundingClientRect().top + item.getBoundingClientRect().height / 2);
+  const index = insertAt < 0 ? remaining.length : insertAt;
+  // Inserting in the arrived section marks a previously absent player arrived.
+  // Inserting below the arrived section removes arrival status. The boundary is
+  // based on the current queue, never on the displayed number or a player name.
+  const all = _dashArrivalRead(), key = String(slotId), id = row.dataset.claimId;
+  const visible = new Set(rows.map(item => item.dataset.claimId));
+  const seen = new Set();
+  const current = (Array.isArray(all[key]) ? all[key] : []).map(String).filter(value => {
+    if (!visible.has(value) || seen.has(value)) return false;
+    seen.add(value); return true;
+  });
+  const without = current.filter(value => value !== id);
+  const before = remaining.slice(0, index);
+  const arrivedBefore = before.filter(item => without.includes(item.dataset.claimId)).length;
+  const lastArrivedIndex = remaining.reduce((last, item, i) => without.includes(item.dataset.claimId) ? i : last, -1);
+  const insideArrivals = index <= lastArrivedIndex || (index === 0 && without.length === 0 && current.includes(id));
+  // A non-arrived row dropped at the first unarrived position is treated as
+  // unarrived; dropping between numbered rows joins at that exact position.
+  const next = insideArrivals ? [...without.slice(0, arrivedBefore), id, ...without.slice(arrivedBefore)] : without;
+  all[key] = next;
+  try { localStorage.setItem(_dashArrivalStorageKey, JSON.stringify(all)); } catch (_) {}
+  const positions = new Map(next.map((value, i) => [value, i + 1]));
+  rows.forEach(item => {
+    const n = positions.get(item.dataset.claimId);
+    item.classList.toggle('is-arrived', !!n);
+    const button = item.querySelector('.scs-arrival-number');
+    if (button) {
+      button.textContent = n ? String(n) : '–';
+      button.classList.toggle('assigned', !!n);
+      button.setAttribute('aria-label', (n ? 'Remove arrival number for ' : 'Assign arrival number to ') + (item.dataset.playerName || 'player'));
+    }
+  });
+  // Preserve manual ordering of non-arrived players too. The next dashboard
+  // refresh can reproduce that order from a separate display-only list.
+  const displayKey = key + ':display';
+  const display = remaining.slice();
+  display.splice(index, 0, row);
+  all[displayKey] = display.map(item => item.dataset.claimId);
+  try { localStorage.setItem(_dashArrivalStorageKey, JSON.stringify(all)); } catch (_) {}
+  const ordered = [...display].sort((a,b) => {
+    const ai = positions.get(a.dataset.claimId) ?? Infinity;
+    const bi = positions.get(b.dataset.claimId) ?? Infinity;
+    return ai - bi;
+  });
+  ordered.forEach(item => list.appendChild(item));
+}
+function _dashArrivalStartDrag(row, list, slotId, x, y, pointerType) {
+  if (_dashArrivalDrag) return;
+  const state = {row, list, slotId, x, y, lastY:y, active:false, pointerType, timer:null};
+  state.timer = setTimeout(() => {
+    if (_dashArrivalDrag !== state) return;
+    state.active = true;
+    row.classList.add('scs-arrival-dragging');
+    if (navigator.vibrate) try { navigator.vibrate(20); } catch (_) {}
+  }, 320);
+  _dashArrivalDrag = state;
+}
+function _dashArrivalMoveDrag(x, y, event) {
+  const state = _dashArrivalDrag;
+  if (!state) return;
+  state.lastY = y;
+  if (!state.active && (Math.abs(x-state.x)>12 || Math.abs(y-state.y)>12)) {
+    clearTimeout(state.timer);
+    _dashArrivalDrag = null;
+    return;
+  }
+  if (state.active) {
+    if (event?.cancelable) event.preventDefault();
+    state.row.style.transform = `translateY(${y-state.y}px)`;
+    state.row.style.zIndex = '5';
+  }
+}
+function _dashArrivalEndDrag(cancelled) {
+  const state = _dashArrivalDrag;
+  if (!state) return;
+  _dashArrivalDrag = null;
+  clearTimeout(state.timer);
+  state.row.classList.remove('scs-arrival-dragging');
+  state.row.style.transform = '';
+  state.row.style.zIndex = '';
+  if (state.active) {
+    _dashArrivalSuppressClickUntil = Date.now() + 650;
+    if (!cancelled) _dashArrivalDrop(state, state.lastY);
+  }
+}
+// Delegated listeners survive the normal 15-second dashboard rerender.
+document.addEventListener('touchstart', event => {
+  if (event.touches.length !== 1) return;
+  const row = event.target.closest?.('.scs-arrival-row');
+  const list = row?.closest('.scs-arrival-players');
+  if (!list) return;
+  const t = event.touches[0];
+  _dashArrivalStartDrag(row, list, list.dataset.slotId, t.clientX, t.clientY, 'touch');
+}, {passive:true});
+document.addEventListener('touchmove', event => {
+  if (!_dashArrivalDrag || event.touches.length !== 1) return;
+  const t = event.touches[0];
+  _dashArrivalMoveDrag(t.clientX, t.clientY, event);
+}, {passive:false});
+document.addEventListener('touchend', event => {
+  if (_dashArrivalDrag?.active && event.cancelable) event.preventDefault();
+  _dashArrivalEndDrag(false);
+}, {passive:false});
+document.addEventListener('touchcancel', () => _dashArrivalEndDrag(true));
+document.addEventListener('mousedown', event => {
+  if (event.button !== 0 || Date.now() < _dashArrivalSuppressClickUntil) return;
+  const row = event.target.closest?.('.scs-arrival-row');
+  const list = row?.closest('.scs-arrival-players');
+  if (list) _dashArrivalStartDrag(row, list, list.dataset.slotId, event.clientX, event.clientY, 'mouse');
+});
+document.addEventListener('mousemove', event => {
+  if (_dashArrivalDrag?.pointerType === 'mouse') _dashArrivalMoveDrag(event.clientX, event.clientY, event);
+});
+document.addEventListener('mouseup', () => {
+  if (_dashArrivalDrag?.pointerType === 'mouse') _dashArrivalEndDrag(false);
+});
+document.addEventListener('click', event => {
+  if (Date.now() < _dashArrivalSuppressClickUntil && event.target.closest?.('.scs-arrival-players')) {
+    event.preventDefault(); event.stopImmediatePropagation();
+  }
+}, true);
+
+// Tapping row content uses the same queue toggle as its number button.
+// Interactive controls keep their own handlers; drag clicks are suppressed above.
+document.addEventListener('click', event => {
+  const row=event.target.closest?.('.scs-arrival-row');
+  const list=row?.closest('.scs-arrival-players');
+  if(!list||event.target.closest('button,a,input,select,textarea,[role="button"]'))return;
+  const button=row.querySelector('.scs-arrival-number');
+  if(!button||button.disabled)return;
+  event.stopPropagation();
+  _dashArrivalToggle(list.dataset.slotId,row.dataset.claimId,button);
+});
+
+function _dashArrivalClaimList(slot) {
+  const esc = v => typeof _vsEscape === 'function' ? _vsEscape(v) : String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const claims = typeof _vsSortClaimsQueue === 'function' ? _vsSortClaimsQueue(slot.claims || []) : (slot.claims || []);
+  const limit = Math.max(0, Number(slot.max_players || 0));
+  const queue = claims.filter(c => typeof _vsIsQueuedClaim === 'function' ? _vsIsQueuedClaim(c) : c.status === 'confirmed');
+  const selected = queue.slice(0, limit);
+  const waiting = queue.slice(limit);
+  const stored = _dashArrivalRead()[String(slot.id)] || [];
+  const activeIds = new Set(selected.map(c => String(c.id)));
+  const seenArrival = new Set();
+  const order = (Array.isArray(stored) ? stored : []).map(String).filter(id => {
+    if (!activeIds.has(id) || seenArrival.has(id)) return false;
+    seenArrival.add(id); return true;
+  });
+  const display = _dashArrivalRead()[String(slot.id) + ':display'] || [];
+  selected.sort((a,b) => {
+    const ai = order.indexOf(String(a.id)), bi = order.indexOf(String(b.id));
+    const arrivalDiff = (ai < 0 ? 99999 : ai) - (bi < 0 ? 99999 : bi);
+    if (arrivalDiff) return arrivalDiff;
+    const ad = display.indexOf(String(a.id)), bd = display.indexOf(String(b.id));
+    return (ad < 0 ? 99999 : ad) - (bd < 0 ? 99999 : bd);
+  });
+  const render = (c, i) => {
+    const id = String(c.id || '');
+    const number = order.indexOf(id) + 1;
+    const name = typeof _mcsClaimPlayerName === 'function' ? _mcsClaimPlayerName(c) : (c.player?.nickname || c.nickname || 'Player');
+    const rating = typeof _mcsClaimRatingText === 'function' ? _mcsClaimRatingText(c) : '';
+    const r = Number(rating);
+    const ring = r >= 4.5 ? '#d9a950' : r >= 3.5 ? '#7ba5e8' : r >= 2.5 ? '#42b8b0' : '#9a9bcb';
+    const gender = typeof _mcsGenderIcon === 'function' ? _mcsGenderIcon(c) : '';
+    const paid = typeof _vsClaimPaid === 'function' && _vsClaimPaid(c);
+    return '<div class="mc-slot-player-row scs-arrival-row' + (number ? ' is-arrived' : '') + '" data-claim-id="' + esc(id) + '" data-player-name="' + esc(name) + '">' +
+      '<button type="button" class="scs-arrival-number' + (number ? ' assigned' : '') + '" aria-label="' + esc(number ? 'Remove arrival number for ' : 'Assign arrival number to ') + esc(name) + '" onclick="event.stopPropagation();_dashArrivalToggle(\'' + esc(slot.id) + '\',\'' + esc(id) + '\',this)">' + (number || '–') + '</button>' +
+      '<span class="mc-slot-avatar mc-slot-gender-avatar scs-arrival-avatar" style="border-color:' + ring + '">' + gender + '</span>' +
+      '<span class="mc-slot-player-name scs-arrival-name">' + esc(name) + '</span>' +
+      (rating ? '<span class="mc-slot-rating-badge"><span class="mc-slot-rating-star">★</span>' + esc(rating) + '</span>' : '') +
+      '<span class="' + (paid ? 'mc-slot-paid-badge' : 'mc-slot-unpaid-badge') + '">' + esc(paid ? (t('paid') || 'Paid') : (t('unpaid') || 'Unpaid')) + '</span></div>';
+  };
+  const other = waiting.length ? '<div class="mc-slot-list-section"><div class="mc-slot-list-title">⏳ ' + esc(t('waiting') || 'Waiting') + ' (' + waiting.length + ')</div>' + waiting.map((c,i) => _mcsRenderClaimRow(c,i,'waitlist')).join('') + '</div>' : '';
+  return '<div class="mc-slot-details scs-arrival-list"><div class="mc-slot-list-section"><div class="mc-slot-list-title">👥 ' + esc(t('players') || 'Players') + ' (' + selected.length + '/' + (limit || '—') + ')</div>' +
+    '<div class="scs-arrival-players" data-slot-id="' + esc(slot.id) + '">' + (selected.length ? selected.map(render).join('') : '<div class="mc-slot-list-empty">No confirmed players yet</div>') + '</div>' + '</div>' + other + '</div>';
+}
+
 /* ── Build a session card ── */
 function _buildDashboardSlotCard(slot) {
   const esc = (v) => (typeof _vsEscape === 'function')
@@ -560,20 +828,22 @@ function _buildDashboardSlotCard(slot) {
   const title = (typeof _mcsSlotTitle === 'function') ? _mcsSlotTitle(slot) : (t('openPlay') || 'Open Play');
   const level = (typeof _mcsSlotLevelText === 'function') ? _mcsSlotLevelText(slot) : 'allLevel';
   const club = (typeof getMyClub === 'function' ? getMyClub() : null) || {};
-  const detailsHtml = (typeof _mcsRenderClaimList === 'function')
-    ? _mcsRenderClaimList(slot)
-    : '<div class="mc-slot-details"><div class="mc-slot-list-empty">No confirmed players yet</div></div>';
+  const detailsHtml = _dashArrivalClaimList(slot);
 
   const card = document.createElement('div');
-  card.className = 'mc-slot-card';
+  card._scsSlotData = slot;
+  const slotKey = String(slot.id || '');
+  const isExpanded = _dashboardExpandedSlotIds.has(slotKey);
+  card.className = 'mc-slot-card' + (isExpanded ? ' is-expanded' : '');
   if (slot.slot_date) card.dataset.date = slot.slot_date;
   card.dataset.slotId = slot.id || '';
+  card.dataset.clubId = slot.club_id || club.id || '';
   card.style.setProperty('--mc-club-color', '#8b5cf6');
   card.innerHTML =
     '<div class="mc-slot-card-head">' +
       '<div class="mc-slot-time-row">' +
         '<div class="mc-slot-time">' + esc(_dashFormatTime(slot.start_time)) + ' - ' + esc(_dashFormatTime(slot.end_time)) + '</div>' +
-        '<div class="mc-slot-chevron">▼</div>' +
+        '<div class="mc-slot-chevron">' + (isExpanded ? '▲' : '▼') + '</div>' +
       '</div>' +
       '<div class="mc-slot-main">' +
         '<div>' +
@@ -587,7 +857,7 @@ function _buildDashboardSlotCard(slot) {
       '</div>' +
       '<div class="mc-slot-footer"><span>' + esc(level) + '</span><span></span></div>' +
     '</div>' +
-    '<div class="dash-slot-details-wrap" style="display:none">' + detailsHtml + '</div>';
+    '<div class="dash-slot-details-wrap" style="display:' + (isExpanded ? '' : 'none') + '">' + detailsHtml + '</div>';
 
   const footerAction = card.querySelector('.mc-slot-footer span:last-child');
   const startBtn = document.createElement('button');
@@ -610,6 +880,8 @@ function _buildDashboardSlotCard(slot) {
     details.style.display = open ? '' : 'none';
     chevron.textContent = open ? '▲' : '▼';
     card.classList.toggle('is-expanded', open);
+    if (open) _dashboardExpandedSlotIds.add(slotKey);
+    else _dashboardExpandedSlotIds.delete(slotKey);
   });
 
   return card;
@@ -917,6 +1189,7 @@ function _showContinueWithPassword(sessionId, requirePin) {
 /* ── Open rounds view -- navigates to viewerPage ── */
 function _openSessionRounds(sessionId, clubName, dateLabel) {
   if (typeof viewerOpen === 'function') {
+    window._scsViewerReturnPage = 'dashboardPage';
     viewerOpen(sessionId).then(function() {
       var titleEl = document.getElementById('viewerHeaderTitle');
       var subEl   = document.getElementById('viewerHeaderNickname');

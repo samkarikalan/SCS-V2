@@ -7,7 +7,7 @@
 const REPORT_GITHUB_OWNER = 'kariscs';
 const REPORT_GITHUB_REPO  = 'SCS_Report';
 const REPORT_GITHUB_API   = 'https://api.github.com';
-const REPORT_PAGE_URL     = 'https://scs-app.com/';
+const REPORT_PAGE_URL     = 'https://scs-v2-report.invalid/';
 
 /* ── Get current month string e.g. "2026-04" ── */
 function reportCurrentMonth() {
@@ -303,6 +303,7 @@ body{font-family:'DM Sans',sans-serif;background:#0a0a12;color:#fff;padding:16px
 
 /* ── Write HTML to GitHub Pages repo ── */
 async function reportExportToGitHub(htmlContent, clubSlug, monthStr) {
+  throw new Error('Report publishing is disabled in V2 staging. Configure an independent repository before enabling.');
   const filename = `${clubSlug}_${monthStr}.html`;
   const apiUrl   = `${REPORT_GITHUB_API}/repos/${REPORT_GITHUB_OWNER}/${REPORT_GITHUB_REPO}/contents/${filename}`;
 
