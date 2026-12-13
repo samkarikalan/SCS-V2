@@ -4,7 +4,7 @@
  const originalFetch=window.fetch.bind(window);
  window.fetch=(input,options)=>{
   const url=new URL(input.url || input,document.baseURI);
-  if(url.origin===WORKER_URL && !/^\/(health|v2\/sub\/(verify|purchase-request|purchase-status|purchase-cancel)|auth\/(google|line)\/(start|device|handoff\/(create|status))|v2\/session\/(login|check|logout))$/.test(url.pathname)){
+  if(url.origin===WORKER_URL && !/^\/(health|v2\/clubs\/search|v2\/sub\/(verify|purchase-request|purchase-status|purchase-cancel)|auth\/(google|line)\/(start|device|handoff\/(create|status))|v2\/session\/(login|check|logout))$/.test(url.pathname)){
    return Promise.resolve(Response.json({error:'This feature is unavailable in V2 staging.'},{status:503}));
   }
   return originalFetch(input,options);
@@ -14,6 +14,14 @@
   if(!response.ok)throw Object.assign(new Error('V2 request failed'),{status:response.status});
   return response.json();
  }
+ window.scsV2SearchClubs=async query=>{
+  const accountId=authGetUser()?.id,sessionToken=_getLocalToken();
+  if(!accountId||!sessionToken)throw Object.assign(Error(),{status:401});
+  const sport=window.SCSClubSport?.current()||window.SCSSportContext?.sport;
+  const result=await post('/v2/clubs/search',{accountId,sessionToken,query,sport});
+  if(authGetUser()?.id!==accountId||sessionToken!==_getLocalToken())throw Object.assign(Error(),{status:401});
+  return result.clubs;
+ };
  const session=(op,body)=>post('/v2/session/'+op,body);
  // Snapshots are display-only and stay in memory, scoped to one session.
  let clubsCache=null;

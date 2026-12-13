@@ -3034,7 +3034,10 @@ var _clubSetupSelectedId   = null;
 var _clubSetupSelectedName = null;
 var _clubSetupSearchTimer  = null;
 
+var clubSearchSeq=0;
 function _clubSetupSearch(query) {
+  const seq=++clubSearchSeq;
+  clearTimeout(_clubSetupSearchTimer);
   var resultsEl = document.getElementById('csJoinResults');
   var selectedEl = document.getElementById('csJoinSelected');
   // Clear selection when user types again
@@ -3053,17 +3056,28 @@ function _clubSetupSearch(query) {
   clearTimeout(_clubSetupSearchTimer);
   _clubSetupSearchTimer = setTimeout(async function() {
     try {
-      var rows = await sbGet('clubs', 'name=ilike.' + encodeURIComponent('%' + query.trim() + '%') + '&select=id,name&order=name.asc&limit=15');
+      const rows=await window.scsV2SearchClubs(query.trim());
+      if(seq!==clubSearchSeq||!resultsEl?.isConnected)return;
       if (!rows || !rows.length) {
         if (resultsEl) resultsEl.innerHTML = '<div style="padding:10px 12px;font-size:0.82rem;color:var(--muted)">No clubs found</div>';
         return;
       }
       if (resultsEl) {
-        resultsEl.innerHTML = rows.map(function(c) {
-          return '<div onclick="_clubSetupSelectClub(\'' + c.id + '\',\'' + c.name.replace(/'/g,"\\'") + '\')" ' +
-            'class="club-setup-search-result" role="button" tabindex="0">' +
-            '<span class="club-setup-result-icon">🏢</span><span class="club-setup-result-name">' + c.name + '</span><span class="club-setup-result-action">' + t('selectAction') + '</span></div>';
-        }).join('');
+        resultsEl.replaceChildren(...rows.map(c=>{
+          const item=document.createElement('div');
+          item.className='club-setup-search-result';
+          item.setAttribute('role','button');
+          item.tabIndex=0;
+          item.onclick=()=>_clubSetupSelectClub(c.id,c.name);
+          item.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();item.click();}};
+          for(const [key,value] of [['icon','🏢'],['name',c.name],['action',t('selectAction')]]){
+            const span=document.createElement('span');
+            span.className='club-setup-result-'+key;
+            span.textContent=value;
+            item.append(span);
+          }
+          return item;
+        }));
       }
       var exactMatches = rows.filter(function(c) {
         return String(c.name || '').trim().toLowerCase() === query.trim().toLowerCase();
@@ -3072,7 +3086,8 @@ function _clubSetupSearch(query) {
         _clubSetupSelectClub(exactMatches[0].id, exactMatches[0].name);
       }
     } catch(e) {
-      if (resultsEl) resultsEl.innerHTML = '<div style="padding:10px 12px;font-size:0.82rem;color:var(--red)">Search failed</div>';
+      if(seq!==clubSearchSeq||!resultsEl?.isConnected)return;
+      resultsEl.textContent=e.status===401?'Please sign in again.':e.status===400?'Enter 2–100 characters without *':'Club search unavailable. Please retry.';
     }
   }, 350);
 }
