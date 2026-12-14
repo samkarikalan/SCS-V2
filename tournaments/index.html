@@ -156,7 +156,7 @@
 
   <script src="importPlayers.js?v=V918" defer></script>
 
-  <script src="settings.js?v=Rev1-20261211-Full-151" defer></script>
+  <script src="settings.js?v=Rev2-20261214-Staging-023" defer></script>
 
   <script src="summary.js?v=V149" defer></script>
 
@@ -264,20 +264,41 @@ window.scsTournamentReturnManager=function(){
   if(typeof scsOpenTournamentManager==='function')scsOpenTournamentManager();
 };
 function scsCloseTournamentManager(){var e=document.getElementById('scsTournamentManager');if(e)e.hidden=true}
-function scsTournamentManagerPlayers(){if(!scsTournamentRequireClub())return;
-  // A tournament assist is a fixed overlay, not a .page. Suspend it while
-  // opening the existing Players Manager; retain its in-memory step and data.
-  var assist=document.getElementById('scsTournamentOverlay');
-  window.__scsPlayersReturnToTournamentAssist=!!(assist&&!assist.hidden);
-  if(window.__scsPlayersReturnToTournamentAssist)assist.hidden=true;
-  ['scsTournamentContinue','scsTournamentLive','scsTournamentTypePicker'].forEach(function(id){var page=document.getElementById(id);if(page)page.hidden=true;});
+function scsTournamentManagerPlayers(options={}){
+  if(!scsTournamentRequireClub())return;
+  const page=document.getElementById('scsTournamentPlayersListPage');
+  if(!page||page._returnToCaller)return;
+  const scope=scsTournamentScopeKey(),nav=window.TournamentNavigation;
+  const previous=nav?.active,source=window._regNavSource;
+  const screens=[...document.querySelectorAll('#scsTournamentManager,#scsTournamentContinue,#scsTournamentLive,#scsTournamentTypePicker,#scsTournamentOverlay,#scsGroupTournament,#scsTeamTournament,#scsCourtCenterOverlay,#scsScoringOverlay')].filter(n=>!n.hidden&&n.getClientRects().length);
+  const positions=screens.flatMap(n=>[n,...n.querySelectorAll('*')].filter(e=>e.scrollTop||e.scrollLeft).map(e=>[e,e.scrollLeft,e.scrollTop]));
+  scsTournamentMenuToggle(false);
+  if(nav)nav.active='scsTournamentManagerPlayers';
+  for(const n of screens)n.hidden=true;
+  window.__scsPlayersReturnToTournamentAssist=false;
+  if(screens.length)page._returnToCaller=()=>{
+    if(scope!==scsTournamentScopeKey())return false;
+    const live=screens.filter(n=>n.isConnected);
+    if(!live.length)return false;
+    page.style.display='none';
+    window._regNavSource=source;
+    window.__scsTournamentRegistration=false;
+    window.__scsTournamentRegistrationClub=null;
+    document.body.classList.remove('scs-tournament-register-open');
+    if(nav)nav.active=previous;
+    for(const n of live)n.hidden=false;
+    window.scsRefreshTournamentHeader?.();
+    requestAnimationFrame(()=>{for(const [el,x,y] of positions)if(el.isConnected)el.scrollTo(x,y);});
+    options.onReturn?.();
+    return true;
+  };
   window.__scsTournamentRegistration=false;
   window.__scsTournamentRegistrationClub=null;
   window._regNavSource='tournamentManager';
   scsCloseTournamentManager();
   if(typeof homeHideScreen==='function')homeHideScreen();
   if(typeof showPage==='function')showPage('scsTournamentPlayersListPage',null);
-  if(typeof scsTournamentPlayersListOpen==='function')scsTournamentPlayersListOpen();
+  if(typeof scsTournamentPlayersListOpen==='function')scsTournamentPlayersListOpen(false,options.clubId);
 }
 
 /* V647: Tournament permissions use the existing club/verified-role state.
@@ -624,7 +645,7 @@ function scsStartKnockoutTournament(){
   alert('Tournament is still loading. Please try again.');
 }
 </script>
-<script src="./shared-match-center.js?v=Rev2-20261214-Staging-016" defer></script><script src="./scs-api.js?v=Rev2-20261214-Staging-020" defer></script><script src="./group-tournament.js?v=Rev2-20261214-Staging-016" defer></script><script src="./team-tournament.js?v=Rev2-20261214-Staging-016" defer></script>
+<script src="./shared-match-center.js?v=Rev2-20261214-Staging-016" defer></script><script src="./scs-api.js?v=Rev2-20261214-Staging-023" defer></script><script src="./group-tournament.js?v=Rev2-20261214-Staging-016" defer></script><script src="./team-tournament.js?v=Rev2-20261214-Staging-016" defer></script>
 
 
 
@@ -4446,7 +4467,9 @@ window.TournamentNavigation={
  open:function(handler){
   var allowed=['scsTournamentManagerLive','scsTournamentManagerMyTournaments','scsTournamentManagerStart','scsTournamentManagerPlayers','scsTournamentManagerConduct','scsOpenTournamentManager'];
   if(allowed.indexOf(handler)<0||typeof window[handler]!=='function')return;
-  if(['scsTournamentManagerStart','scsTournamentManagerPlayers'].includes(handler)&&!scsTournamentRequireClub())return;this.close();this.active=handler;window[handler]();
+  if(['scsTournamentManagerStart','scsTournamentManagerPlayers'].includes(handler)&&!scsTournamentRequireClub())return;
+  if(handler==='scsTournamentManagerPlayers'){scsTournamentManagerPlayers();return;}
+  this.close();this.active=handler;window[handler]();
   if(typeof window.scsRefreshTournamentHeader==='function')window.scsRefreshTournamentHeader();
  }
 };
