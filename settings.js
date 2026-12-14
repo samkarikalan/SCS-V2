@@ -1330,7 +1330,7 @@ async function scsTournamentRegisterCreateSub(){
  try{
   if(msg)msg.textContent='Creating…';
   const parent=await scsResolveOrganizerClub();
-  const password=window.prompt('Enter the TEST/main club administrator password to create a sub-club:');
+  const password=window.prompt('Enter the main club administrator password to create a sub-club:');
   if(password===null){if(msg)msg.textContent='Creation cancelled.';return}
   const child=await dbAddSubClub(parent.id,name,password);
   window.__scsTournamentPreferredSubclub=child.id;
@@ -1455,6 +1455,7 @@ if (typeof regRenderStaging === 'function') regRenderStaging();
 }
 
 async function vaultRegisterAll() {
+const useTournamentRoster=window.__scsTournamentRegistration&&!!window.scsTournamentRosterV2;
 // Same as regRegisterAll but uses bulk default password for all players
 const defPw = document.getElementById('vregBulkDefaultPassword')?.value.trim();
 const fb    = document.getElementById('registerFeedback');
@@ -1491,6 +1492,10 @@ if (!Number.isFinite(playerRating) || playerRating < 1 || playerRating > 5) {
 try {
 const cleanName = scsRequireValidPlayerName(p.name);
 _regStagingList[i].name = cleanName;
+if(useTournamentRoster){
+ const result=await window.scsTournamentRosterV2('register',{clubId:club.id,password:defPw,name:cleanName,gender:p.gender||'Male',rating:playerRating,level:playerLevel});
+ if(result.duplicate){_regStagingList[i].status='duplicate';failCount++;continue;}
+}else{
 // Check duplicate
 const existing = await sbGet('memberships',
 'club_id=eq.' + club.id + '&nickname=ilike.' + encodeURIComponent(cleanName) + '&select=id');
@@ -1516,7 +1521,8 @@ if (existing && existing.length) { _regStagingList[i].status = 'duplicate'; fail
     club_points: 0
   });
 
-  _regStagingList[i].status = 'success';
+  }
+_regStagingList[i].status = 'success';
   successCount++;
 } catch(e) {
   _regStagingList[i].status = 'error';
@@ -1550,6 +1556,7 @@ if (successCount > 0 && !window.__scsTournamentRegistration) {
 }
 
 async function vaultDoRegisterPlayer() {
+const useTournamentRoster=window.__scsTournamentRegistration&&!!window.scsTournamentRosterV2;
 const club     = window.__scsTournamentRegistration ? scsTournamentRegistrationTarget() : ((typeof getMyClub === 'function') ? getMyClub() : { id: null });
 const nicknameInput = document.getElementById('vregNickname');
 let nickname = nicknameInput ? nicknameInput.value : '';
@@ -1577,6 +1584,10 @@ if (!defPw)     { setFb(t('enterDefaultPw'), false); return; }
 
 setFb(t('registeringDot'), true);
 try {
+if(useTournamentRoster){
+ const result=await window.scsTournamentRosterV2('register',{clubId:club.id,password:defPw,name:nickname,gender,rating,level});
+ if(result.duplicate){setFb(t('nicknameExists'),false);return;}
+}else{
 // Check nickname not already in this club
 const existing = await sbGet('memberships',
 'club_id=eq.' + club.id + '&nickname=ilike.' + encodeURIComponent(nickname) + '&select=id');
@@ -1602,6 +1613,7 @@ await sbPost('memberships', {
   club_points: 0
 });
 
+}
 setFb('✅ ' + nickname + ' registered!', true);
 // Show Add to Session button
 const addBtn = document.getElementById('vregAddToSessionBtn');
@@ -2233,8 +2245,10 @@ async function scsTournamentPlayersListLoad(){
   const allClubs=[_scsTournamentMainClub,..._scsTournamentClubs].filter(c=>c?.id);
   const clubs=selected?allClubs.filter(c=>String(c.id)===String(selected)):allClubs;
   try{
+    const roster=window.scsTournamentRosterV2?(await window.scsTournamentRosterV2('players',{parentId:_scsTournamentMainClub.id,clubId:selected||null})).rows:null;
+    if(selected!==(document.getElementById('scsTPlayersSubclub')?.value||''))return;
     const batches=await Promise.all(clubs.map(async c=>{
-      const rows=await sbGet('memberships','club_id=eq.'+encodeURIComponent(c.id)+'&order=nickname.asc&select=id,nickname,club_rating,user_account_id,player_id,players(id,gender,level,global_rating,wins,losses)');
+      const rows=roster?roster.filter(m=>m.club_id===c.id):await sbGet('memberships','club_id=eq.'+encodeURIComponent(c.id)+'&order=nickname.asc&select=id,nickname,club_rating,user_account_id,player_id,players(id,gender,level,global_rating,wins,losses)');
       return (rows||[]).map(m=>({id:m.id,playerId:m.player_id,displayName:m.nickname||'',gender:m.players?.gender||'Male',level:m.players?.level||5,rating:Number(m.club_rating)||1,wins:m.players?.wins||0,losses:m.players?.losses||0,userId:m.user_account_id||null,userAccountId:m.user_account_id||null,clubName:c.name,clubId:c.id}));
     }));
     _scsTournamentRoster=batches.flat().sort((a,b)=>{
@@ -2347,12 +2361,20 @@ async function scsTournamentClubManage(id,action){
  const host=document.getElementById('scsTPlayersFilterPills');host?.setAttribute('aria-busy','true');
  let notice=document.getElementById('scsTPlayersClubStatus');if(!notice&&host){notice=document.createElement('p');notice.id='scsTPlayersClubStatus';notice.setAttribute('role','status');host.after(notice);}if(notice)notice.textContent=action==='remove'?'Checking club players…':'Saving club name…';
  try{
+  if(window.scsTournamentRosterV2){
+   if(action==='remove'){
+    const count=(await window.scsTournamentRosterV2('players',{parentId:parent.id,clubId:id})).rows.length;
+    if(!confirm('Remove '+club.name+' and its '+count+' memberships?'))return;
+   }
+   await window.scsTournamentRosterV2(action,{parentId:parent.id,clubId:id,name});
+  }else{
   if(action==='remove'){const members=await sbGet('memberships','club_id=eq.'+encodeURIComponent(id)+'&select=id');const count=members?.length||0;if(!confirm('Remove '+club.name+' and '+(count>=1000?'all its (at least '+count+')':count)+' player roster entries? Player accounts and memberships in other clubs are kept. Existing tournament draws and results are kept.')){if(notice)notice.textContent='';return;}}
   const body={parentId:parent.id,clubId:id,action,name,userAccountId:typeof authGetUser==='function'?authGetUser()?.id:null,sessionToken:typeof _getLocalToken==='function'?_getLocalToken():null};
   if(notice)notice.textContent=action==='remove'?'Removing club and its roster entries…':'Saving club name…';
   let response=await _sbFetch(WORKER_URL+'/tournament/roster-club',body),result=await response.json().catch(()=>({}));
   if(result.code==='ADMIN_REQUIRED'){const password=prompt('Enter the main club administrator password to '+(action==='rename'?'rename':'remove')+' this club.');if(!password){if(notice)notice.textContent='Club unchanged.';return;}response=await _sbFetch(WORKER_URL+'/tournament/roster-club',{...body,adminPassword:password});result=await response.json().catch(()=>({}));}
   if(!response.ok)throw Error(response.status===404?'Update the Worker to enable club management.':result.error||'Could not change this club. Please retry.');
+  }
   const choice=document.getElementById('scsTPlayersSubclub');if(action==='remove'&&choice?.value===String(id))choice.value='';
   if(typeof getMyClub==='function'&&String(getMyClub()?.id)===String(id)&&typeof setMyClub==='function')setMyClub(action==='remove'?parent.id:id,action==='remove'?parent.name:result.name);
   await scsTournamentPlayersListOpen(false);

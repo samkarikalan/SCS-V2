@@ -617,10 +617,12 @@ api.players.select=async function({selected=[],onDone,onCancel,host:requestedHos
   try{
    if(!mainClub)throw Error('Main club is not available');
    const sources=chosen?[mainClub,...clubs].filter(c=>String(c.id)===String(chosen)):[mainClub,...clubs];
-   const groups=await Promise.all(sources.map(async c=>({club:c,rows:await timed(()=>sbGet('memberships','club_id=eq.'+encodeURIComponent(c.id)+'&select=nickname,player_id'))})));
+   const roster=window.scsTournamentRosterV2?(await timed(()=>window.scsTournamentRosterV2('players',{parentId:mainClub.id,clubId:chosen||null}))).rows:null;
+   const groups=roster?sources.map(club=>({club,rows:roster.filter(r=>r.club_id===club.id)})):await Promise.all(sources.map(async c=>({club:c,rows:await timed(()=>sbGet('memberships','club_id=eq.'+encodeURIComponent(c.id)+'&select=nickname,player_id'))})));
    if(request!==generation||sel.value!==chosen)return;
    const ids=[...new Set(groups.flatMap(g=>(g.rows||[]).map(m=>m.player_id).filter(Boolean)))];let info=new Map();
-   if(ids.length){const rows=await timed(()=>sbGet('players','id=in.('+ids.map(encodeURIComponent).join(',')+')&select=id,gender,level'));info=new Map((rows||[]).map(p=>[String(p.id),p]))}
+   if(roster)info=new Map(roster.map(m=>[String(m.player_id),m.players||{}]));
+   else if(ids.length){const rows=await timed(()=>sbGet('players','id=in.('+ids.map(encodeURIComponent).join(',')+')&select=id,gender,level'));info=new Map((rows||[]).map(p=>[String(p.id),p]))}
    if(request!==generation||sel.value!==chosen)return;
    const seen=new Set();
    const players=groups.flatMap(({club,rows})=>(rows||[]).filter(m=>m.nickname).map(m=>{

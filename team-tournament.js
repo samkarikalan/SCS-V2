@@ -266,11 +266,12 @@ async function registeredClubChoices(){
 }
 async function registeredClubPlayers(id){
  if(!id||typeof sbGet!=='function')return [];
- const rows=await sbGet('memberships','club_id=eq.'+encodeURIComponent(id)+'&select=nickname,player_id');
+ const roster=window.scsTournamentRosterV2?(await window.scsTournamentRosterV2('players',{clubId:id})).rows:null;
+ const rows=roster||await sbGet('memberships','club_id=eq.'+encodeURIComponent(id)+'&select=nickname,player_id');
  const ids=[...new Set((rows||[]).map(r=>r.player_id).filter(Boolean))];
  if(ids.length){
   try{
-   const playerRows=await sbGet('players','id=in.('+ids.join(',')+')&select=id,level');
+   const playerRows=roster?roster.map(r=>r.players).filter(Boolean):await sbGet('players','id=in.('+ids.join(',')+')&select=id,level');
    const byId=new Map((playerRows||[]).map(r=>[r.id,r.level]));
    (rows||[]).forEach(r=>{const v=Number(byId.get(r.player_id));if(Number.isInteger(v)&&v>=1&&v<=5)teamPlayerLevels.set(playerKey(r.nickname),v)});
   }catch(err){console.warn('Player levels unavailable:',err)}

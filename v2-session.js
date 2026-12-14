@@ -32,6 +32,35 @@
   if(!response.ok)throw Object.assign(new Error('V2 request failed'),{status:response.status});
   return response.json();
  }
+ if(moduleName==='tournaments'){
+  const roster=window.scsTournamentRosterV2=async(op,args={})=>{
+   const userAccountId=authGetUser()?.id,currentClub=getMyClub()?.id,sessionToken=_getLocalToken();
+   if(!userAccountId||!sessionToken||!currentClub)throw Error('Sign in and select a club first.');
+   const response=await originalFetch(WORKER_URL+'/v2/tournament/roster',{
+    method:'POST',headers:{'Content-Type':'application/json','X-SCS-App':'tournaments'},
+    body:JSON.stringify({userAccountId,currentClub,sessionToken,op,args}),signal:AbortSignal.timeout(20000)
+   });
+   const result=await response.json().catch(()=>null);
+   if(authGetUser()?.id!==userAccountId||getMyClub()?.id!==currentClub||_getLocalToken()!==sessionToken)throw Error('Club or account changed. Reopen Players Manager.');
+   if(!response.ok||!result||result.error)throw Error(response.status===401?'Sign in again.':result?.error||'Roster unavailable. Please retry.');
+   return result;
+  };
+  let directory;
+  window.scsResolveOrganizerClub=async()=>{
+   const data=await roster('list');
+   directory={data,user:authGetUser()?.id,current:getMyClub()?.id,at:Date.now()};
+   return data.parent;
+  };
+  window.dbGetSubClubs=async parentId=>{
+   const cached=directory;directory=null;
+   if(cached?.data.parent.id===parentId&&cached.user===authGetUser()?.id&&cached.current===getMyClub()?.id&&Date.now()-cached.at<5000)return cached.data.clubs;
+   return (await roster('list',{parentId})).clubs;
+  };
+  window.dbAddSubClub=async(parentId,name,password)=>{
+   directory=null;
+   return roster('create',{parentId,name,password});
+  };
+ }
  window.scsV2SearchClubs=async query=>{
   const accountId=authGetUser()?.id,sessionToken=_getLocalToken();
   if(!accountId||!sessionToken)throw Object.assign(Error(),{status:401});
