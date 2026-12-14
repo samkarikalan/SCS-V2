@@ -901,17 +901,62 @@ async function pullShared(options={}){
 }
 function tournamentVisible(){return window.SCSSportContext?.appModule!=='scoreboard'&&[...document.querySelectorAll('#scsTournamentManager,#scsTournamentContinue,#scsTournamentOverlay,#scsGroupTournament,#scsTeamTournament')].some(root=>!root.hidden&&root.getClientRects().length&&getComputedStyle(root).display!=='none');}
 async function automaticMaster(timerTick=false){if(document.hidden||navigator.onLine===false||!scope()||!tournamentVisible())return;flushMasterViews();const owner=scope();if(timerTick!==true&&Date.now()-(automaticReadTimes.get(owner.key)||0)<300000)return;automaticReadTimes.set(owner.key,Date.now());try{await pullShared();}catch(_){/* Local pending edits and the last confirmed master remain intact. */}finally{flushMasterViews();if(window.SCSEventEditor&&await SCSEventEditor.enabled().catch(()=>false))sync({background:true}).catch(()=>{});}}
-async function ensureEvent(parent,event){
+function localEventForEntry(s,parent,event,format,ref,known){
+ const id=String(event.id),parents=[parent.id,parent._scsClientTournamentId,parent._scsCloudTournamentId].filter(Boolean).map(String);
+ if(!ref||!id||!parent.events?.some(e=>String(e.id)===id)||known?.base||known?.canonical||known?.publishRequested)return null;
+ const matches=st=>st&&!st._scsMainTournament&&st._scsGroupKnockoutStage==null&&
+  (!st._scsEventFormat||st._scsEventFormat===format)&&
+  parents.includes(String(st._scsParentTournamentId||st._scsKoMainId||st._scsTeamMainId||''))&&
+  String(st._scsCourtPoolEventId||st._scsGroupEventId||st._scsKoEventId||st._scsClientTournamentId||st._scsCloudTournamentId)===id;
+ const candidates=[...records.values()].filter(r=>r.scope===s.key&&r.table==='tournaments'&&!r.supersededBy&&r.row.format===format&&matches(r.row.state));
+ if(candidates.length>1)return null;
+ const r=candidates[0]||known;
+ let st;
+ if(r){
+  if(r.retired||r.serverDeleted||r.deleted||r.canonical||r.base||r.publishRequested||r.server||!matches(r.row.state))return null;
+  st=clone(r.row.state);
+ }else{
+  // Only use this account and club's saved event. Never create a blank draw.
+  for(const name of new Set([format,parent._scsTournamentFormat])){
+   const raw=legacy.get(s.key+'|scs_'+name+'_event_'+id);
+   if(!raw)continue;
+   try{const saved=JSON.parse(raw);if(matches(saved)){st=saved;break;}}catch(_){}
+  }
+  if(!st||st._scsCloudTournamentId&&String(st._scsCloudTournamentId)!==id||redirectedRecord(s,'tournaments',id))return null;
+ }
+ const cloud=r?.row.id||id;
+ if(!/^[a-f0-9-]{36}$/i.test(cloud))return null;
+ return {...st,_scsCloudTournamentId:cloud,_scsParentTournamentId:ref,_scsCourtPoolEventId:id,_scsClientTournamentId:st._scsClientTournamentId||id};
+}
+async function ensureEvent(parent,event,options={}){
  const s=scope();if(!s)return null;await ready(s);const format=event.format||parent?._scsTournamentFormat||'group',ref=parent?._scsClientTournamentId||parent?.id||parent?._scsCloudTournamentId||'',state={_scsParentTournamentId:ref,_scsClientTournamentId:String(event.id),...(format==='group'?{_scsGroupEventId:String(event.id)}:format==='knockout'?{_scsKoEventId:String(event.id)}:{})},known=findRecord(s,'tournaments',{format,state}),owner=findRecord(s,'tournaments',{format:parent?._scsTournamentFormat||'knockout',id:parent?._scsCloudTournamentId,state:parent});
  const eventView=(record,row)=>viewState(record,window.SCSLiveMatches?.overlay?SCSLiveMatches.overlay('tournaments',row,SCSLiveMatches.values()):row);
  if(known?.deleted||known?.serverDeleted)throw Error('This event was deleted.');
+ const access=window.SCSTournamentEntry?.forParent?.(parent);
+ const selected=access?.role==='event'&&access.eventId===String(event.id);
+ if(options.entry||selected){
+  assertScope(s);
+  const local=localEventForEntry(s,parent,event,format,ref,known);
+  if(local)return local;
+ }
  const confirmedEvent=!!known?.canonical&&!!known?.server?.updated_at;
  if(known?.draft&&!confirmedEvent&&!known.publishRequested)return clone(known.row.state);
  const published=!!owner?.canonical&&!!owner?.server?.updated_at&&!owner.serverDeleted,member=(owner?.base?.state.events||[]).some(e=>String(e.id)===String(event.id));
  if(!published||!member&&!known?.base)return clone(known?.row.state||null);
  if(known?.base&&!known.deleted&&!known.serverDeleted&&Date.now()-(editorMasterReads.get(s.key+'|'+known.row.id)||0)<5000){await adoptView(known.row.id);return eventView(known,known.errorCode==='CONFLICT'?known.server||known.base:known.row);}
- if(navigator.onLine!==false){try{const rows=await request(s,'resolve','tournaments','',{format,state});if(rows?.[0]){await remember(s,'tournaments',rows);const record=records.get(key(s,'tournaments',rows[0].id));await adoptView(rows[0].id);const selected=record?.errorCode==='CONFLICT'?record.server:record?.row;return eventView(record,selected||rows[0]);}}catch(error){if(!known?.base)throw error;}}
+ if(navigator.onLine!==false){try{const rows=await request(s,'resolve','tournaments','',{format,state});assertScope(s);
+ // A parent listing may have a PIN but no published draw. Pass only its
+ // identity to the PIN dialog. The normal setup action restores the draft.
+ if(Array.isArray(rows)&&rows.length===0&&member&&!known&&format==='knockout'&&ref&&
+    /^[a-f0-9-]{36}$/i.test(String(event.id))&&!redirectedRecord(s,'tournaments',event.id)&&
+    !event.live&&!event.started&&!Number(event.matches)&&!Number(event.completed)&&!Number(event.teams)&&
+    !['completed','live'].includes(event.status)){
+  if(options.entry)return {...state,_scsCloudTournamentId:String(event.id),_scsCourtPoolEventId:String(event.id)};
+  if(selected)return null;
+ }
+ if(rows?.[0]){await remember(s,'tournaments',rows);const record=records.get(key(s,'tournaments',rows[0].id));await adoptView(rows[0].id);const selected=record?.errorCode==='CONFLICT'?record.server:record?.row;return eventView(record,selected||rows[0]);}}catch(error){if(!known?.base)throw error;}}
  if(known?.base){await adoptView(known.row.id);return eventView(known,known.server||known.base);}
+ if(options.entry&&navigator.onLine!==false&&!known)throw Error('No published event was found. Open the draft on the device and account where it was created.');
  throw Error('This published event is still downloading. Its server data will not be replaced by an empty event.');
 }
 
