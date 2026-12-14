@@ -48,12 +48,19 @@
   if(snap?.profile?.id!==accountId || !['clubs','memberships','managerGrants','pending'].every(k=>Array.isArray(snap[k])))return;
   clubsCache={accountId,sessionToken,snap,revision:data.revision};
  }
+ let pendingClubs;
  window.scsV2MyClubs=async function(accountId){
   const sessionToken=_getLocalToken();
   const current=()=>sessionToken && _getLocalToken()===sessionToken && authGetUser()?.id===accountId;
   if(!current())throw Object.assign(Error(),{status:401});
   const cached=clubsCache?.accountId===accountId&&clubsCache.sessionToken===sessionToken&&Number.isFinite(clubsCache.revision);
-  const result=await session('check',{accountId,sessionToken,includeClubs:!cached,revision:cached?clubsCache.revision:undefined});
+  // Share only concurrent reads for the same signed-in session.
+  if(pendingClubs?.accountId!==accountId||pendingClubs.sessionToken!==sessionToken){
+   pendingClubs={accountId,sessionToken,request:session('check',{accountId,sessionToken,includeClubs:!cached,revision:cached?clubsCache.revision:undefined})};
+  }
+  const flight=pendingClubs;
+  let result;
+  try{result=await flight.request;}finally{if(pendingClubs===flight)pendingClubs=null;}
   if(!current() || !result.valid || !(result.expiresAt>Date.now()))throw Object.assign(Error(),{status:401});
   if(result.snapshot)rememberClubs(result,accountId,sessionToken);
   if(clubsCache?.accountId!==accountId||clubsCache.sessionToken!==sessionToken)throw Object.assign(Error(),{status:409});
@@ -99,7 +106,7 @@
  authRejectRequest=requestId=>rosterResult('reject',{requestId});
  window.scsV2ReadSnapshot=async(table,query)=>{
   const uid=authGetUser()?.id;
-  if(authGetUser()?.guest||!uid||!['clubs','memberships','user_club_roles','club_join_requests','user_accounts'].includes(table))return null;
+  if(authGetUser()?.guest||!uid||!['clubs','memberships','user_club_roles','club_organizers','club_join_requests','user_accounts'].includes(table))return null;
   const q=new URLSearchParams(query);
   const id=q.get('id')||'';
   if(table==='clubs'&&id.startsWith('eq.')&&(q.has('admin_password')||q.has('select_password'))){
@@ -120,10 +127,10 @@
   if(table==='clubs'?(!id&&!q.has('created_by')):q.get(table==='user_accounts'?'id':'user_account_id')!=='eq.'+uid)return null;
   for(const [k,v] of q)if(!['select','order','limit'].includes(k)&&(!['id','club_id','user_account_id','created_by','sport','vault_verified','organiser_verified','status'].includes(k)||!(/^(eq\.|in\.\()/.test(v))))return null;
   const snap=await window.scsV2MyClubs(uid);
-  let rows=({clubs:snap.clubs,memberships:snap.memberships,user_club_roles:snap.managerGrants,club_join_requests:snap.pending,user_accounts:[snap.profile]})[table].map(r=>({...r}));
+  let rows=({clubs:snap.clubs,memberships:snap.memberships,user_club_roles:snap.managerGrants,club_organizers:snap.organizers||[],club_join_requests:snap.pending,user_accounts:[snap.profile]})[table].map(r=>({...r}));
   if(table==='clubs'&&sportScope())rows=rows.filter(r=>r.sport===sportScope());
   for(const r of rows){
-   if(['memberships','user_club_roles','club_join_requests'].includes(table))r.user_account_id=uid;
+   if(['memberships','user_club_roles','club_organizers','club_join_requests'].includes(table))r.user_account_id=uid;
    if(table==='club_join_requests')r.status='pending';
   }
   for(const [k,v] of q){
@@ -212,7 +219,7 @@
  }
  loginForm.prepend(choices);
  const note=document.createElement('small');
- note.textContent='First V2 login? Use Forgot password to set a new password.';
+ note.textContent='Existing users can sign in with their original password.';
  loginForm.append(note);
  field('loginPassword').onkeydown=e=>{if(e.key==='Enter'&&!loginForm.querySelector('.auth-btn-primary').disabled)authDoLogin()};
  function button(label,fn){
