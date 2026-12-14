@@ -138,6 +138,30 @@ api.events.overview=function({name='Event',parent='',format='',sport='',rules=''
 api.events.createForm=function(){
  return '<section class="scs-gt-card scs-team-main-create"><div class="scs-team-main-icon">🏆</div><h2>'+esc(tx('scsCreateMainHeading','New Tournament'))+'</h2><p>'+esc(tx('scsCreateMainHelp','Enter a tournament name.'))+'</p><label for="scs-main-name">'+esc(tx('scsCreateMainName','Tournament Name'))+'</label><input id="scs-main-name" data-main-name type="text" maxlength="100" autocomplete="off" placeholder="'+esc(tx('scsCreateMainPlaceholder','e.g. Spring Tournament 2027'))+'" /><label>Total tournament courts<input data-main-courts type="number" inputmode="numeric" min="1" step="1" required placeholder="Number of physical courts" /></label><label>Tournament Manager PIN<input data-main-password type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" placeholder="4-digit PIN" /></label><label>Confirm admin PIN<input data-main-password-confirm type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" /></label><label style="display:flex;align-items:center;gap:10px"><input type="checkbox" data-main-remember style="width:20px;height:20px" />Remember on this device</label><small data-main-error role="status" hidden>'+esc(tx('scsCreateMainError','Please enter a tournament name.'))+'</small><div class="scs-team-main-actions"><button type="button" data-main-cancel>'+esc(tx('scsTournamentCancel','Cancel'))+'</button><button type="button" class="scs-gt-primary" data-main-create>'+esc(tx('scsCreateMainButton','Create Tournament'))+' →</button></div></section>';
 };
+const nameKey=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
+api.events.checkTournamentName=async function(value,self){
+ const key=nameKey(value);
+ if(!key)throw Error('Enter a tournament name.');
+ if(self&&nameKey(self.title)===key)return;
+ const rows=await SCSTournamentLocal.tournamentNames();
+ const own=new Set([self?.id,self?._scsClientTournamentId,self?._scsCloudTournamentId].filter(Boolean));
+ if(rows.some(r=>![r.id,r.state.id,r.state._scsClientTournamentId].some(id=>own.has(id))&&nameKey(r.state.title||r.title)===key))
+  throw Error('This tournament name is already used in this club. Choose another name.');
+};
+api.events.checkEventName=function(parent,value,id){
+ const key=nameKey(value);
+ if(!key)return 'Enter an event name.';
+ const events=parent?.events||[];
+ const current=events.find(e=>id&&e.id===id);
+ if(current&&nameKey(current.title)===key)return '';
+ const saved=window.SCSTournamentLocal?.indexedEventNames?.(parent)||[];
+ return [...events,...saved].some(e=>(!id||e.id!==id)&&nameKey(e.title)===key)?'This event name is already used in this tournament. Choose another name.':'';
+};
+api.events.allowEventName=function(parent,value,id){
+ const message=api.events.checkEventName(parent,value,id);
+ if(message)alert(message);
+ return !message;
+};
 api.events.prepareMain=async function(host,format='knockout'){
  const name=host.querySelector('[data-main-name]'),password=host.querySelector('[data-main-password]'),confirm=host.querySelector('[data-main-password-confirm]'),status=host.querySelector('[data-main-error]');
  try{
@@ -145,6 +169,9 @@ api.events.prepareMain=async function(host,format='knockout'){
   const courts=host.querySelector('[data-main-courts]'),total=Number(courts?.value);if(!Number.isSafeInteger(total)||total<1){courts?.focus();throw Error('Enter the total number of tournament courts (at least 1).');}
   if(!password||!/^[0-9]{4}$/.test(password.value)){password?.focus();throw Error('Use exactly 4 digits for the Tournament Manager PIN.');}
   if(password.value!==confirm.value){confirm.focus();throw Error('Passwords do not match.');}
+  const proposed=name.value.trim();
+  await api.events.checkTournamentName(proposed);
+  if(name.value.trim()!==proposed||host.isConnected===false)throw Error('Review the tournament name and try again.');
   const id=host._scsPreparedMain?.id||crypto.randomUUID();
   const state=host._scsPreparedMain||{id,_scsClientTournamentId:id,_scsCloudTournamentId:id,_scsMainTournament:true,_scsTournamentFormat:format,events:[],activeEventId:null,createdAt:new Date().toISOString()};
   host._scsPreparedMain=state;state.title=name.value.trim();state.courtCount=total;
@@ -496,7 +523,9 @@ api.events.chooseEventStage=function(event,state){
  if(!(Number(state?.config?.knockouts)>1))return Promise.resolve('group');
  return new Promise(resolve=>{const previous=document.activeElement,overlay=document.createElement('div');overlay.className='scs-court-popup-overlay';overlay.dataset.eventStageChooser='';const dialog=document.createElement('section');dialog.className='scs-court-popup scs-stage-choice';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Choose stage for '+(event.title||'Event'));dialog.innerHTML='<div class="scs-court-popup-head"><h3>'+esc(event.title||'Event')+' · Choose stage</h3><button type="button" data-stage-cancel aria-label="Cancel">×</button></div><p>Choose the stage you are organising. Only that stage will open.</p>'+[['group','Group','Group setup, matches and results'],['0','KO 1','Draw, assignment and approval for KO 1'],['1','KO 2','Draw, assignment and approval for KO 2']].map(([id,label,description])=>'<button type="button" class="scs-stage-choice-option" data-stage-choice="'+id+'"><strong>'+label+'</strong><small>'+description+'</small><span aria-hidden="true">›</span></button>').join('');let done=false;const finish=value=>{if(done)return;done=true;overlay.remove();document.removeEventListener('keydown',keyboard);previous?.isConnected&&previous.focus();resolve(value);},keyboard=e=>{if(e.key==='Escape'){e.preventDefault();finish(null);}if(e.key==='Tab'){const buttons=[...dialog.querySelectorAll('button')],first=buttons[0],last=buttons.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}};dialog.querySelectorAll('[data-stage-choice]').forEach(button=>api.eventIdentity.paint(button,event,undefined,button.dataset.stageChoice));dialog.querySelector('[data-stage-cancel]').onclick=()=>finish(null);dialog.querySelectorAll('[data-stage-choice]').forEach(button=>button.onclick=()=>finish(button.dataset.stageChoice));overlay.append(dialog);overlay.onclick=e=>{if(e.target===overlay)finish(null);};document.addEventListener('keydown',keyboard);document.body.append(overlay);dialog.querySelector('[data-stage-choice]').focus();});
 };
-api.events.prepareEvent=async function(host,parentState,eventFormat){const password=host.querySelector('[data-event-password]'),confirm=host.querySelector('[data-event-password-confirm]'),status=host.querySelector('[data-event-error]');try{if(!password||!/^[0-9]{4}$/.test(password.value))throw Error('Use exactly 4 digits for the event PIN.');if(password.value!==confirm.value)throw Error('Passwords do not match.');const id=await SCSEventEditor.createEventPassword(password.value,parentState,{title:host.querySelector('[data-event-name]')?.value.trim(),format:eventFormat||host.querySelector('[data-event-format]')?.value||'group',remember:!!host.querySelector('[data-event-remember]')?.checked});password.value='';confirm.value='';return id;}catch(e){status.textContent=e.message;status.hidden=false;return null;}};
+api.events.prepareEvent=async function(host,parentState,eventFormat){const password=host.querySelector('[data-event-password]'),confirm=host.querySelector('[data-event-password-confirm]'),status=host.querySelector('[data-event-error]');try{if(!password||!/^[0-9]{4}$/.test(password.value))throw Error('Use exactly 4 digits for the event PIN.');if(password.value!==confirm.value)throw Error('Passwords do not match.');const conflict=api.events.checkEventName(parentState,host.querySelector('[data-event-name]')?.value);
+ if(conflict)throw Error(conflict);
+ const id=await SCSEventEditor.createEventPassword(password.value,parentState,{title:host.querySelector('[data-event-name]')?.value.trim(),format:eventFormat||host.querySelector('[data-event-format]')?.value||'group',remember:!!host.querySelector('[data-event-remember]')?.checked});password.value='';confirm.value='';return id;}catch(e){status.textContent=e.message;status.hidden=false;return null;}};
 api.events.syncFormatCards=function(host){const card=host?.querySelector('.scs-assist-format-card'),select=card?.querySelector('[data-assist-format]');if(!card||!select)return;select.disabled=card.dataset.formatLocked==='true'||host.dataset.formatChanging==='true';};
 api.events.formatCard=function(format,locked,action){
  return '<section class="scs-em-card scs-assist-format-card" data-format-locked="'+locked+'"><div class="scs-format-row"><label>Event Format</label><select aria-label="Event Format" data-assist-format '+action.replace(/onclick=/g,'onchange=')+' '+(locked?'disabled':'')+'>'+[['group-only','Group'],['knockout','Knockout'],['group','Group + Knockout']].map(([value,label])=>'<option value="'+value+'" '+(format===value?'selected':'')+'>'+label+'</option>').join('')+'</select></div><p data-format-status role="status" hidden></p></section>';
@@ -514,13 +543,13 @@ api.events.changeAssistFormat=async function({host,parent,eventId,state,format,o
 };
 api.events.requestEvent=function({parentTitle='',parentState,onCreate,onCancel,chooseFormat=false}={}){
  const courtTotal=Number(parentState?.courtCount||parentState?.numCourts);if(!Number.isSafeInteger(courtTotal)||courtTotal<1){alert('Set total tournament courts in Tournament Manager → Settings before creating events.');return;}
- const creationParent=parentState?JSON.parse(JSON.stringify(parentState)):null;
+
  const backdrop=document.createElement('div');backdrop.className='scs-gt-overlay scs-team-overlay';backdrop.style.zIndex='2147483000';
  backdrop.innerHTML='<div class="scs-gt-sheet scs-team-sheet scs-team-create-sheet" role="dialog" aria-label="'+esc(tx('scsCreateEventHeading','Add Event'))+'"><header><strong>'+esc(parentTitle)+'</strong><button type="button" data-event-cancel aria-label="'+esc(tx('scsTournamentClose','Close'))+'">✕</button></header>'+api.events.eventForm({parentTitle})+'</div>';
 
  document.body.appendChild(backdrop);const input=backdrop.querySelector('[data-event-name]');
  const cancel=()=>{backdrop.remove();onCancel?.()};backdrop.querySelectorAll('[data-event-cancel]').forEach(b=>b.onclick=cancel);
- let submitting=false;const submit=async()=>{if(submitting)return;const name=input.value.trim();if(!name){backdrop.querySelector('[data-event-error]').hidden=false;input.focus();return}const format=chooseFormat?'knockout':null;submitting=true;const button=backdrop.querySelector('[data-event-create]');button.disabled=true;button.textContent='Creating…';try{const id=await api.events.prepareEvent(backdrop,creationParent);if(!id)return;backdrop.remove();onCreate?.(name,format,id)}finally{submitting=false;button.disabled=false;button.textContent='Create Event →';}};
+ let submitting=false;const submit=async()=>{if(submitting)return;const name=input.value.trim();if(!name){backdrop.querySelector('[data-event-error]').hidden=false;input.focus();return}const format=chooseFormat?'knockout':null;submitting=true;const button=backdrop.querySelector('[data-event-create]');button.disabled=true;button.textContent='Creating…';try{const id=await api.events.prepareEvent(backdrop,JSON.parse(JSON.stringify(parentState||null)));if(!id)return;backdrop.remove();onCreate?.(name,format,id)}finally{submitting=false;button.disabled=false;button.textContent='Create Event →';}};
  backdrop.querySelector('[data-event-create]').onclick=submit;input.onkeydown=e=>{if(e.key==='Enter')submit()};setTimeout(()=>input.focus(),0);
 };
 api.events.home=function({events=[],activeEventId=null,viewOnly=false}={}){
