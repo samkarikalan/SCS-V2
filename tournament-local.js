@@ -484,7 +484,11 @@ function enqueue(s,table,data,options={}){
 
 function snapshot(format,state,forScope){const s=forScope||scope();if(!s)throw Error('Sign in and select a club before saving tournaments.');let st=clone(state);const identityMeta=window.SCSEventEditor?.identityMetadata?.(st);if(identityMeta)for(const [field,value] of Object.entries(identityMeta))if(st[field]==null||st[field]==='')st[field]=value;st._scsClientTournamentId=st._scsClientTournamentId||st._scsGroupEventId||st._scsKoEventId||(st._scsMainTournament?st.id:null)||st._scsCloudTournamentId||uuid();const old=findRecord(s,'tournaments',{format,state:st,id:st._scsCloudTournamentId});
  if(old?.base&&(st._scsCloudTournamentId&&st._scsCloudTournamentId!==old.row.id||old.base.state?._scsClientTournamentId&&st._scsClientTournamentId!==old.base.state._scsClientTournamentId)){st=clone(old.server?.state||old.base.state);Object.assign(state,clone(st));queueMasterView(old.key);return {s,row:clone(old.server||old.base)};}
- const id=old?.canonical?old.row.id:st._scsCloudTournamentId||old?.row.id||window.SCSEventEditor?.preparedEventId?.(st._scsClientTournamentId)||uuid();st._scsCloudTournamentId=id;state._scsCloudTournamentId=id;state._scsClientTournamentId=st._scsClientTournamentId;return {s,row:{...(old?.row||{}),id,club_id:s.clubId,format,title:String(st.title||'Tournament'),status:typeof _scsTournamentStatus==='function'?_scsTournamentStatus(format,st):(st.status||'draft'),state_version:1,state:st,created_by:old?.row.created_by||s.accountId,updated_at:stamp()}};
+ // A stale cloud ID must not fork an existing local parent during queued saves.
+ const reuseDraft=st._scsMainTournament===true&&old?.draft&&!old.base&&!old.deleted&&!old.retired&&!old.publishRequested&&
+  old.row.state?._scsMainTournament===true&&old.row.format===format&&
+  (old.row.state._scsClientTournamentId||old.row.state.id)===st._scsClientTournamentId;
+ const id=(old?.canonical||reuseDraft)?old.row.id:st._scsCloudTournamentId||old?.row.id||window.SCSEventEditor?.preparedEventId?.(st._scsClientTournamentId)||uuid();st._scsCloudTournamentId=id;state._scsCloudTournamentId=id;state._scsClientTournamentId=st._scsClientTournamentId;return {s,row:{...(old?.row||{}),id,club_id:s.clubId,format,title:String(st.title||'Tournament'),status:typeof _scsTournamentStatus==='function'?_scsTournamentStatus(format,st):(st.status||'draft'),state_version:1,state:st,created_by:old?.row.created_by||s.accountId,updated_at:stamp()}};
 }
 
 

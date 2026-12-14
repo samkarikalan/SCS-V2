@@ -1470,16 +1470,16 @@ html body #scsTournamentAccessChoice.scs-soft-entry .scs-tournament-access-conte
 @media(max-width:360px){html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-icon{width:36px;height:36px;flex-basis:36px;padding:5px} html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-card button.scs-entry-heading{gap:10px;padding:17px 12px}}
 
 /* Staging 017 — Tournament Manager and My Tournaments */
-html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list>article.scs-tmgr-tournament-card{
+html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card{
  --wash:#20416c;--ink:#94c5ff;--paper:#191c22;--title:#fafbff;--muted:#cbd5e4;
  background:linear-gradient(115deg,var(--wash),transparent 84%),var(--paper)!important;
  padding:16px 20px 11px!important;border-radius:30px!important;border:1px solid #ffffff14!important;
  color:var(--title)!important;box-shadow:0 8px 22px #0002!important;overflow:visible!important;min-width:0}
-html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list>article.scs-tmgr-tournament-card:has(.scs-tm-status-completed){--wash:#10483f;--ink:#76e7c6}
-html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list>article.scs-tmgr-tournament-card:has(.scs-tm-status-draft){--wash:#422965;--ink:#d1b6ff}
-html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list>article.scs-tmgr-tournament-card:has(.scs-tm-status-progress){--wash:#16445a;--ink:#80dff8}
+html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card:has(.scs-tm-status-completed){--wash:#10483f;--ink:#76e7c6}
+html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card:has(.scs-tm-status-draft){--wash:#422965;--ink:#d1b6ff}
+html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card:has(.scs-tm-status-progress){--wash:#16445a;--ink:#80dff8}
 html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) article.scs-tmgr-tournament-card:has(details[open]){z-index:5}
-html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list>article.scs-tmgr-tournament-card::after,
+html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card::after,
 html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) article .scs-tm-card-title::before,html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) article .scs-tm-card-date::before{display:none!important}
 html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) article .scs-tm-card-top{margin:0 0 10px;gap:8px;min-height:44px;background:transparent!important}
 html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) article .scs-tm-card-format{color:var(--muted)!important;min-width:0;overflow-wrap:anywhere;letter-spacing:.055em;font-size:11px!important;gap:10px}
@@ -1500,12 +1500,12 @@ html:root body #scsTournamentContinue .scs-tmgr-card button.scs-tmgr-new-tournam
 html:root body #scsTournamentContinue .scs-tmgr-card button.scs-tmgr-new-tournament::after{display:none}
 html body #scsTournamentManager #scsTournamentDataStatus{border-radius:20px!important;background:linear-gradient(115deg,#173d40,#172831)!important;color:#ccede6!important}
 @media(max-width:365px){
- html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list>article.scs-tmgr-tournament-card{padding:13px 14px 9px!important}
+ html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card{padding:13px 14px 9px!important}
  html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) article .scs-tm-card-format>span{display:none}
  html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) article .scs-tm-card-format{font-size:10px!important}
 }
-html.app-light body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list>article.scs-tmgr-tournament-card,
-html body.app-light :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list>article.scs-tmgr-tournament-card{--paper:#fff;--wash:#deedff;--title:#132a45;--muted:#445c76;--ink:#15569c}
+html.app-light body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card,
+html body.app-light :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card{--paper:#fff;--wash:#deedff;--title:#132a45;--muted:#445c76;--ink:#15569c}
 html.app-light body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card:has(.scs-tm-status-completed),html body.app-light :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card:has(.scs-tm-status-completed){--wash:#d3f6ed;--ink:#09654b}
 
 /* Staging 018: one club-wide sync notice below the first live action. */
@@ -1631,3 +1631,4 @@ html body :is(#scsGroupTournament#scsGroupTournament#scsGroupTournament,#scsTour
 }
 .scs-prestart-actions > button:disabled {opacity:.55}
 .scs-event-overview > .scs-prestart-actions ~ :where(section,div,p,details):not(:focus-within,:active,:hover,[role=alert],[role=status]):not(:has([role=alert],[role=status],[role=dialog],dialog[open])) {opacity:.66}
+.scs-draft-stack {min-width:0;width:100%}.scs-draft-stack>details>article {margin-block:12px}.scs-draft-stack>details>summary {color:var(--scs-ui-text,inherit);font-weight:600}
