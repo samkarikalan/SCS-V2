@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#09121e">
+<title>Tournament Schedule · SCS</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(ellipse at 0 0,#213451,transparent 520px),#080f19;color:#f7f9ff;min-height:100vh;font:16px/1.4 system-ui,sans-serif;color-scheme:dark}
+main{max-width:620px;margin:auto;padding:calc(22px + env(safe-area-inset-top)) 16px 48px}
+header,.meta,.side,.count{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{font-weight:650;letter-spacing:.02em}
+h1{margin:22px 0 2px;line-height:1.2;font-size:1.7rem;overflow-wrap:anywhere}
+p,.count{font-size:.87rem;color:#bacbdf;margin:6px 0 16px}
+button,select,input{border-radius:13px;border:1px solid #ffffff26;background:#17273c;color:inherit;font:inherit;padding:9px;min-height:44px;width:100%}
+button{cursor:pointer;font-weight:650}
+header button{width:auto;flex:none;color:#ffce86}
+button:disabled{opacity:.6}
+.filters,nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+input{grid-column:1/-1}
+nav{grid-template-columns:.65fr .75fr 1.25fr 1.4fr;gap:4px}
+nav button{font-size:clamp(12px,3.5vw,15px);padding:4px 1px}
+[aria-pressed=true]{background:#ffce86;color:#281903}
+progress{width:100%;height:9px;accent-color:#75dfc0;display:block}
+.count{margin:15px 0 4px}
+h2{font-size:1rem;margin:22px 0 10px}
+article{padding:12px 14px;border-radius:18px;border:1px solid #ffffff22;background:#19273b;background:linear-gradient(110deg,color-mix(in srgb,var(--event) 55%,#101927),#161c27);margin:9px 0;overflow-wrap:anywhere}
+.meta{font-size:.78rem;color:#dae7f5;margin-bottom:6px}
+.meta b,.side strong{flex:none;text-align:right;max-width:43%}
+.side{font-weight:600;font-size:.96rem;padding:2px 0}
+.side strong{color:white;font-variant-numeric:tabular-nums}
+.finished{background:#121e2b;background:linear-gradient(110deg,color-mix(in srgb,var(--event) 23%,#09111e),#10151c);color:#b2bfd0}
+.finished .meta{color:#acbdd2}
+.playing{border-color:#67ebce;box-shadow:inset 4px 0 #67ebce}
+.playing b,.winner{color:#88f4d1}
+.next{border-color:#ffc471}
+.next b,.approval b{color:#ffd28a}
+.planned{border-style:dashed;color:#b9c6d6}
+#message{color:#ffce86}
+:empty#message{display:none}
+@media(max-width:355px){nav{grid-template-columns:1fr 1fr}}
+body{background:radial-gradient(ellipse at 8% 0,#233653,transparent 455px),#080f19}
+main{padding-inline:clamp(12px,4vw,22px)}
+.brand{display:flex;gap:10px;align-items:center;font-size:.95rem;letter-spacing:-.02em}
+.brand svg{color:#ffc56a;width:34px;height:34px;background:#ffca7714;padding:6px;border-radius:11px}
+#refresh{display:flex;align-items:center;gap:5px;justify-content:center;border-color:#ffd28940;background:#ffca7710;border-radius:14px;font-size:.88rem}
+.hero{margin:18px 0;padding:18px 18px 20px;border-radius:23px;background:linear-gradient(114deg,#573b20b0,#1c2433 75%);border:1px solid #ffda951f}
+.eyebrow{font-size:.69rem;color:#ffcf87;font-weight:750;letter-spacing:.14em;text-transform:uppercase}
+h1{margin:6px 0 8px;font-size:1.85rem;letter-spacing:-.035em}
+#stamp{font-size:.8rem;margin:0;color:#d1d8e6}
+#totals{display:flex;justify-content:space-between;gap:8px;margin:16px 0 8px;font-size:.85rem;font-variant-numeric:tabular-nums}
+#totals b{color:#83eed4}
+#totals:empty{display:none}
+progress{appearance:none;background:#ffffff22;border:none;border-radius:10px;overflow:hidden;height:6px}
+progress::-webkit-progress-bar{background:transparent}
+progress::-webkit-progress-value{background:#77e0c0;border-radius:10px}
+progress::-moz-progress-bar{background:#77e0c0}
+[hidden]{display:none!important}
+input,select{background:#152131;border-color:#ffffff1f}
+input::placeholder{color:#aebbd1}
+nav{background:#141f2e;padding:4px;border-radius:16px}
+nav button{color:#c3cfe1;border:0;background:none}
+nav button[aria-pressed=true]{background:#ffd18a;color:#21180a}
+h2{letter-spacing:.04em;font-weight:650;font-size:.94rem;color:#ced8eb}
+.meta{font-size:.77rem;margin-bottom:8px}
+.meta b{padding:4px 9px;background:#ffffff0d;border-radius:99px;font-size:.71rem}
+.playing b{background:#1aecd816;color:#83f2db}
+.playing b:before{content:"● ";font-size:.68rem}
+.side strong{font-size:1.07rem;letter-spacing:.02em}
+.finished .winner{color:#cceadf}
+footer{text-align:center;font-size:.78rem;color:#9faec4;margin:26px auto;padding-bottom:12px}
+@media(max-width:355px){.brand svg{display:none}}
+</style>
+<main>
+<header><span class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m3 0h3m-9 3h3"/></svg>Tournament Schedule</span><button id="refresh">↻ Refresh</button></header>
+<div class="hero"><div class="eyebrow" id="phase">SCS · Player view</div><h1 id="title">Schedule</h1><p id="stamp"></p><div id="totals"></div><progress hidden id="progress" aria-label="Overall match progress"></progress></div>
+<p id="message" role="status"></p>
+<section id="content" hidden>
+<div class="filters"><select id="event" aria-label="Event"></select><select id="court" aria-label="Court"></select><input id="search" type="search" placeholder="Search players" aria-label="Search players"></div>
+<nav aria-label="Match status"><button>All</button><button>Live</button><button>Upcoming</button><button>Completed</button></nav>
+<div id="results"></div>
+</section>
+<footer>Read only · Tap Refresh for the latest scores</footer></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),refresh=el('refresh'),message=el('message'),eventFilter=el('event'),court=el('court'),search=el('search'),tabs=[...document.querySelectorAll('nav button')],results=el('results');
+let rows=[],mode=0;
+function add(root,tag,text,cls){
+ const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;root.append(node);return node;
+}
+function choices(select,label,items){
+ const old=select.value;select.replaceChildren(new Option(label,''));
+ for(const item of items)select.add(new Option(item,item));
+ if(items.includes(old))select.value=old;
+}
+function paint(){
+ const q=search.value.trim().toLowerCase();
+ const filtered=rows.filter(m=>(!eventFilter.value||eventFilter.value===m.event)&&(!court.value||court.value===String(m.court))&&m.names.join(' ').toLowerCase().includes(q));
+ const done=filtered.filter(m=>m.status==='finished').length;
+ results.replaceChildren();
+ if(filtered.length!==rows.length)add(results,'div',done+' of '+filtered.length+' selected matches completed','count');
+ const total=rows.filter(m=>m.status==='finished').length,live=rows.filter(m=>m.status==='playing').length;
+ const progress=el('progress');progress.hidden=false;progress.max=rows.length||1;progress.value=total;
+ el('totals').replaceChildren();add(el('totals'),'span',total+' / '+rows.length+' completed');add(el('totals'),'b',live?live+' live':Math.round(total*100/(rows.length||1))+'%');
+ tabs.forEach((t,i)=>t.setAttribute('aria-pressed',String(mode===i)));
+ const visible=filtered.filter(m=>!mode||(mode===1?m.status==='playing':mode===3?m.status==='finished':!['playing','finished','approval'].includes(m.status)));
+ if(!visible.length)add(results,'p','No matches to show for these filters.');
+ let stage='';
+ for(const m of visible){
+  if(m.stage!==stage){stage=m.stage;add(results,'h2',stage);}
+  const card=add(results,'article',null,m.status);card.style.setProperty('--event',m.color);
+  const meta=add(card,'div',null,'meta');
+  add(meta,'span',m.label+(m.court?' · Court '+m.court:''));
+  add(meta,'b',({playing:'Live',finished:'Completed',approval:'Awaiting approval',next:'Next',ready:'Assigned',waiting:'Upcoming',planned:'Planned'})[m.status]);
+  m.names.forEach((name,i)=>{
+   const side=add(card,'div',null,'side'),won=m.status==='finished'&&m.winner===i;
+   add(side,'span',name+(won?' ✓':''),won?'winner':'');
+   add(side,'strong',m.sets.map(s=>s[i]).join(' · '));
+  });
+ }
+}
+async function load(){
+ if(refresh.disabled)return;
+ const token=location.hash.slice(1);
+ if(!/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(token)){message.textContent='Open the full schedule link from your tournament manager.';return;}
+ refresh.disabled=true;message.textContent='Checking for a published schedule…';
+ try{
+  const response=await fetch('https://scs-app-v2.karikalan-indo.workers.dev/v2/schedule/view',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),signal:AbortSignal.timeout(15000)});
+  if(response.status===404){rows=[];results.replaceChildren();el('progress').hidden=true;el('totals').replaceChildren();el('phase').textContent='SCS · Player view';el('content').hidden=true;el('title').textContent='SCS';el('stamp').textContent='';message.textContent='This link has expired or sharing has stopped.';return;}
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  const first=!rows.length;rows=data.matches;el('title').textContent=data.title;
+  el('stamp').textContent='Updated '+new Date(data.time).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+  el('phase').textContent=data.completed?'Tournament completed':'SCS · Player view';
+  choices(eventFilter,'All events',[...new Set(rows.map(m=>m.event))]);
+  choices(court,'All courts',[...new Set(rows.map(m=>m.court).filter(Boolean))].sort((a,b)=>a-b).map(String));
+  el('content').hidden=false;paint();message.textContent='';
+  const focus=results.querySelector('.playing')||results.querySelector('.next');
+  if(first&&focus&&focus.getBoundingClientRect().top>innerHeight)focus.scrollIntoView({block:'center'});
+ }catch{message.textContent=rows.length?'Refresh failed. Showing the previous schedule.':'Schedule unavailable. Tap Refresh to try again.';}
+ finally{refresh.disabled=false;}
+}
+window.addEventListener('hashchange',()=>location.reload());
+refresh.onclick=load;eventFilter.onchange=court.onchange=search.oninput=paint;
+tabs.forEach((t,i)=>t.onclick=()=>{mode=i;paint();});
+load();
+</script>
+</html>
