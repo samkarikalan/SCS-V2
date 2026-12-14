@@ -1029,6 +1029,25 @@ function patternEditorCard(){
 }
 function savedTournamentCard(){var saved=localTournamentLoad();if(!saved)return '';var left=Number(saved.leftCount||Math.ceil((saved.entries||[]).length/2)),right=(saved.entries||[]).length-left,live=saved.live===true;return '<section class="scs-tm-saved-card"><div><small>'+(live?'TOURNAMENT LIVE':'SAVED TOURNAMENT')+'</small><h3>'+esc(saved.title||'Tournament')+'</h3><p>'+left+' Left · '+right+' Right · '+(saved.matches||[]).length+' Matches'+(live?' · '+Math.max(1,Number(saved.numCourts)||1)+' Courts':'')+'</p></div><button type="button" class="scs-tm-start-live" onclick="SCSTournament.enterSavedTournament()">'+(live?'● <span>Tournament Live</span>':'▶ <span>Tournament Start</span>')+'</button></section>'}
 function openEventSetup(){if(!root)return;switchTournamentTab('main')}
+function prioritizeEventActions(overview,schedule,settings){
+ const start=schedule?.querySelector('[data-event-start]');
+ if(!start||readonly||groupChildMode||tournamentStarted()||draw.status==='completed')return;
+ const bar=document.createElement('section'),edit=document.createElement('button');
+ bar.className='scs-prestart-actions';
+ bar.setAttribute('aria-label','Event actions');
+ edit.type='button';
+ edit.textContent='Edit event setup';
+ edit.onclick=()=>{
+  if(eventStarting||readonly||tournamentStarted())return;
+  if(koAssistAvailable(koActiveId))return koOpenSavedAssist(koActiveId);
+  const target=settings||schedule;
+  if(settings)settings.open=true;
+  (target.querySelector('summary,button')||target).focus({preventScroll:true});
+  target.scrollIntoView({block:'center'});
+ };
+ bar.append(start,edit);
+ overview.prepend(bar);
+}
 function eventScheduleControls(){
  var n=SCSEventCourtPool.ids(draw).length;
  if(readonly)return '<h3>Schedule & Courts</h3><p>'+n+' court'+(n===1?'':'s')+'</p><p>'+(draw.live?'Event live':'Event not started')+'</p>';
@@ -1295,7 +1314,11 @@ function organizeTournamentTabs(){
  bar.querySelectorAll('[data-tm-nav]').forEach(function(btn){var key=btn.getAttribute('data-tm-nav');var found=tabs.find(function(t){return t[1]===key});if(found)btn.setAttribute('data-tm-tab',found[0]);});
  root.insertBefore(bar,root.firstChild);
  function panel(name,els){var wrap=document.createElement('section');wrap.className='scs-tm-tab-panel';wrap.setAttribute('data-tm-panel',name);root.appendChild(wrap);els.forEach(function(el){if(el)wrap.appendChild(el)});return wrap}
- {var overview=document.createElement('div');overview.innerHTML=ScsApi.events.overview({name:ScsApi.eventIdentity.label(draw,koMain),parent:koMain&&koMain.title||draw._scsParentTournamentTitle||'',format:'Knockout',sport:draw.sport||'',rules:eventScoringSummary()||(draw.pointsToWin?draw.pointsToWin+' points':''),teams:draw.entries.map(function(e){return e.name}),matches:draw.matches.map(function(m){return {status:draw.results&&draw.results[m.id]?'approved':'pending'}}),courts:draw.numCourts,status:draw.status,sharedProgress:window.SCSTournamentCourts?.eventProgressMarkup(draw,undefined,[],groupChildMode?'knockout':'event') });var schedule=overview.querySelector('[data-event-schedule]');if(schedule){if(groupChildMode)schedule.remove();else schedule.innerHTML=eventScheduleControls();}var eventPanel=panel('main',[overview]);if(summary){if(readonly)summary.remove();else{var settings=document.createElement('details');settings.className='scs-overview-card scs-event-settings';settings.innerHTML='<summary>Event settings</summary>'+eventScoringSettings();settings.appendChild(summary);settings.open=!draw.live;overview.querySelector('.scs-event-overview').appendChild(settings)}}if(schedule&&!groupChildMode)overview.querySelector('.scs-event-overview').appendChild(schedule);}
+ {var overview=document.createElement('div');overview.innerHTML=ScsApi.events.overview({name:ScsApi.eventIdentity.label(draw,koMain),parent:koMain&&koMain.title||draw._scsParentTournamentTitle||'',format:'Knockout',sport:draw.sport||'',rules:eventScoringSummary()||(draw.pointsToWin?draw.pointsToWin+' points':''),teams:draw.entries.map(function(e){return e.name}),matches:draw.matches.map(function(m){return {status:draw.results&&draw.results[m.id]?'approved':'pending'}}),courts:draw.numCourts,status:draw.status,sharedProgress:window.SCSTournamentCourts?.eventProgressMarkup(draw,undefined,[],groupChildMode?'knockout':'event') });var schedule=overview.querySelector('[data-event-schedule]');if(schedule){if(groupChildMode)schedule.remove();else schedule.innerHTML=eventScheduleControls();}var eventPanel=panel('main',[overview]);if(summary){if(readonly)summary.remove();else{var settings=document.createElement('details');settings.className='scs-overview-card scs-event-settings';settings.innerHTML='<summary>Event settings</summary>'+eventScoringSettings();settings.appendChild(summary);settings.open=!draw.live;overview.querySelector('.scs-event-overview').appendChild(settings)}}if(schedule&&!groupChildMode){
+ const container=overview.querySelector('.scs-event-overview');
+ container.appendChild(schedule);
+ prioritizeEventActions(container,schedule,settings);
+}}
  // Knockout Teams uses the very same cards and metadata hydration as Assist Step 1.
  // Do not maintain a second, reduced roster layout.
  var playersPanel=document.createElement('div');

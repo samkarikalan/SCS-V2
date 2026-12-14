@@ -1611,3 +1611,23 @@ html:root body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scs
 .scs-spotlight summary b{white-space:nowrap}
 .scs-spotlight summary b:after{content:' ⌄'}
 .scs-spotlight details[open] summary b:after{content:' ⌃'}
+
+/* Event Manager before play. Only editable, unstarted events render this section. */
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-event-overview > .scs-prestart-actions {
+ display:grid!important; grid-template-columns:minmax(0,1fr); gap:10px;
+ width:100%; box-sizing:border-box; padding:12px; margin:0 0 12px;
+ background:var(--scs-ui-surface,#172c49); border:1px solid var(--scs-ui-border,#65839a);
+ border-radius:18px; grid-column:1/-1; order:-1;
+}
+html body :is(#scsGroupTournament#scsGroupTournament#scsGroupTournament,#scsTournamentOverlay#scsTournamentOverlay#scsTournamentOverlay) .scs-event-overview > .scs-prestart-actions > button {
+ display:block!important; width:100%!important; margin:0!important; min-height:48px!important;
+ padding:12px!important; box-sizing:border-box!important; border-radius:13px!important;
+ font-size:1rem!important; font-weight:700!important; line-height:1.35!important;
+ color:var(--scs-ui-text,#fff)!important; background:var(--scs-ui-raised,#244063)!important;
+ border:1px solid var(--scs-ui-border,#65839a)!important;
+}
+html body :is(#scsGroupTournament#scsGroupTournament#scsGroupTournament,#scsTournamentOverlay#scsTournamentOverlay#scsTournamentOverlay) .scs-event-overview > .scs-prestart-actions > button:first-child {
+ background:var(--scs-ui-accent,#91e5d0)!important; color:var(--scs-ui-on-accent,#071622)!important; border-color:transparent!important;
+}
+.scs-prestart-actions > button:disabled {opacity:.55}
+.scs-event-overview > .scs-prestart-actions ~ :where(section,div,p,details):not(:focus-within,:active,:hover,[role=alert],[role=status]):not(:has([role=alert],[role=status],[role=dialog],dialog[open])) {opacity:.66}
