@@ -228,7 +228,70 @@ function managerProgress(x,label='Match progress'){
  const total=Math.max(0,Number(x.total)||0),approved=Math.min(total,Number(x.approved)||0),playing=Math.min(total-approved,Number(x.playing)||0),remaining=Math.max(0,total-approved-playing-(Number(x.approval)||0)),width=n=>total?n/total*100:0;
  return '<div class="scs-manager-progress"><strong>'+esc(label)+'</strong><div class="scs-progress-track scs-progress-stacked" role="progressbar" aria-label="'+esc(label)+'" aria-valuemin="0" aria-valuemax="'+Math.max(1,total)+'" aria-valuenow="'+approved+'" aria-valuetext="'+approved+' approved, '+playing+' playing, '+total+' total"><span class="scs-progress-approved" style="width:'+width(approved)+'%"></span><span class="scs-progress-playing" style="width:'+width(playing)+'%"></span></div><div class="scs-progress-bar-legend"><span><i class="scs-progress-approved"></i>Approved '+approved+'</span><span><i class="scs-progress-playing"></i>Playing '+playing+'</span><span><i class="scs-progress-remaining"></i>Remaining '+remaining+'</span></div>'+(x.approval?'<small>'+x.approval+' awaiting approval</small>':'')+(x.planned?'<small>'+x.planned+' not generated yet</small>':'')+'</div>';
 }
-function managerHome(root,landing,data,title,events,loadState){
+function managerEventFilter(landing,panel,events,data,loadState){
+ const host=landing.querySelector('.scs-manager-tournament');
+ const cards=[...panel.querySelectorAll('[data-event-card-id]')];
+ if(!host||!cards.length)return;
+ const groups=['Ongoing','Completed','Draft'];
+ const rows=cards.map(card=>{
+  const id=card.dataset.eventCardId,event=events.find(x=>String(x.id)===id)||{},metrics=data.events.find(x=>String(x.id)===id)||{};
+  let saved;try{saved=loadState?.(event)}catch(_){}
+  const done=event.status==='completed'||saved?.status==='completed'||(metrics.total>0&&metrics.approved===metrics.total);
+  const active=saved?.live||saved?.started||saved?.encounters?.some(x=>x.matches?.some(m=>m.status&&m.status!=='pending'))||metrics.playing||metrics.approved||metrics.approval||['live','ongoing','in_progress'].includes(event.status);
+  return {card,id,title:event.title||card.querySelector('h3')?.textContent||'Event',group:done?1:active?0:2};
+ }).sort((a,b)=>a.group-b.group||events.findIndex(e=>String(e.id)===a.id)-events.findIndex(e=>String(e.id)===b.id));
+ const signature=JSON.stringify(rows.map(r=>[r.id,r.title,r.group]));
+ if(host._filterKey===signature&&rows.every(r=>r.card.closest('[data-status-list]')))return;
+ host._filterKey=signature;
+ const filter=host.querySelector('.scs-card-filter')||document.createElement('div');
+ filter.className='scs-card-filter';filter.dataset.progressViewControls='';
+ if(!filter.parentNode){host.append(filter);filter.addEventListener('click',e=>e.stopPropagation());}
+ const ids=rows.map(r=>r.id);
+ let chosen=new Set(ids.filter(id=>!host._chosen||host._chosen.has(id)));
+ if(!chosen.size)chosen=new Set(ids);
+ const wasOpen=!!filter.querySelector('[data-pick][aria-expanded=true]');
+ filter.innerHTML='<div class="scs-filter-bar"><button type="button" data-all>All events</button><button type="button" data-pick aria-expanded="false">Select events</button></div><div data-choices hidden></div>';
+ const all=filter.querySelector('[data-all]'),pick=filter.querySelector('[data-pick]'),choices=filter.querySelector('[data-choices]');
+ let list=panel.querySelector('[data-status-list]');
+ if(!list){
+  list=document.createElement('div');list.dataset.statusList='';
+  const anchor=cards[0].closest('.scs-team-event-section')||cards[0].parentNode;
+  if(anchor===panel)cards[0].before(list);else anchor.before(list);
+ }
+ const headers=[];
+ const fragment=document.createDocumentFragment();
+ groups.forEach((name,i)=>{
+  const header=document.createElement('h2');header.dataset.phase=String(i);headers.push(header);fragment.append(header);
+  for(const r of rows.filter(x=>x.group===i)){
+   const label=document.createElement('label'),input=document.createElement('input'),text=document.createElement('span'),tag=document.createElement('small');
+   input.type='checkbox';input.value=r.id;text.textContent=r.title;tag.textContent=name;tag.dataset.phase=String(i);
+   label.append(input,text,tag);choices.append(label);
+   input.onchange=()=>{if(input.checked)chosen.add(r.id);else chosen.delete(r.id);paint();};
+   r.input=input;fragment.append(r.card);
+  }
+ });
+ list.replaceChildren(fragment);list.classList.add('scs-event-card-list');
+ for(const section of panel.querySelectorAll('.scs-team-event-section'))if(!section.querySelector('button,[data-event-card-id],input,select'))section.style.setProperty('display','none','important');
+ function toggle(open){if(!open&&!chosen.size){chosen=new Set(ids);paint();}choices.hidden=!open;pick.setAttribute('aria-expanded',String(open));}
+ function paint(){
+  const full=chosen.size===rows.length;
+  host._chosen=full?null:new Set(chosen);
+  all.setAttribute('aria-pressed',String(full));pick.setAttribute('aria-pressed',String(!full));
+  pick.textContent=full?'Select events':chosen.size+' selected';
+  for(const r of rows){r.input.checked=chosen.has(r.id);r.card.toggleAttribute('data-filtered-out',!r.input.checked);}
+  headers.forEach((h,i)=>{
+   const count=rows.filter(r=>r.group===i&&r.input.checked).length;
+   h.hidden=!count;h.textContent=groups[i]+' · '+count;
+  });
+  done.disabled=!chosen.size;done.textContent=chosen.size?'Show '+chosen.size+(chosen.size===1?' event':' events'):'Select an event';
+ }
+ const done=document.createElement('button');done.type='button';done.onclick=()=>{toggle(false);pick.focus({preventScroll:true});};choices.append(done);
+ const clear=document.createElement('button');clear.type='button';clear.textContent='Clear selection';clear.onclick=()=>{chosen.clear();paint();};choices.prepend(clear);
+ if(wasOpen)toggle(true);
+ pick.onclick=()=>toggle(choices.hidden);all.onclick=()=>{chosen=new Set(ids);paint();toggle(false);};
+ paint();
+}
+function managerHome(root,landing,data,title,events,loadState,eventPanel){
  const target=landing.querySelector('[data-manager-tournament-data]');
  const anyStarted=events.some(e=>{let state;try{state=loadState?.(e)}catch(_){}return state?.started||state?.live||state?.status==='completed'||e.status==='completed';});
  const status=data.total&&data.approved===data.total?'Completed':data.approved||data.playing||data.approval||anyStarted?'In progress':'Not started';
@@ -244,6 +307,7 @@ function managerHome(root,landing,data,title,events,loadState){
   let box=card.querySelector('.scs-manager-event-data');if(!box){box=document.createElement('div');box.className='scs-manager-event-data';stats.after(box);}
   const html=managerProgress(e,e.hasGroup?'Event progress':'Match progress');if(box._markup!==html){box._markup=html;box.innerHTML=html;}
  }
+ managerEventFilter(landing,eventPanel,events,data,loadState);
 }
 function timeLabel(minutes){const n=Math.max(0,Math.round(minutes));return n>=60?Math.floor(n/60)+'h'+(n%60?' '+n%60+'m':''):n+'m';}
 function modeMarkup(data,mode='matches',event='',fixedEvent=false){
@@ -271,7 +335,7 @@ function progressMarkup(data,title,updated,mode='matches',event='',embedded=fals
   return '<article class="scs-progress-event scs-page-progress" data-progress-event="'+esc(selected?.id||event)+'">'+compactBar(view,'')+legend+(view.planned?'<p class="scs-progress-detail">'+view.planned+' matches not generated yet</p>':'')+groups+'</article>';
  }
  const segment=[['approved','#38d66b'],['playing','#23a9f6'],['approval','#ffd056'],['remaining','#537b9e']];let angle=0;const stops=segment.map(([k,color])=>{const start=angle;angle+=data.total?data[k]/data.total*100:0;return color+' '+start+'% '+angle+'%';});
- return (embedded?'<section class="scs-progress-summary">'+modeMarkup(data,'matches',event,true)+'</section>':'<header class="scs-progress-heading"><h2>Tournament Manager</h2><p>'+esc(title)+'</p><small data-progress-updated>'+esc(updated)+'</small></header><section class="scs-progress-summary"><h3>Tournament progress</h3>'+modeMarkup(data,mode,event)+'<div class="scs-progress-metrics"><span><b>'+visibleEvents.length+'</b>Events</span><span><b>'+(mode==='matches'?view.teams:courts)+'</b>'+(mode==='matches'?'Teams':'Courts')+'</span><span><b>'+(mode==='matches'?view.percent+'%':free)+'</b>'+(mode==='matches'?'Approved':'Free')+'</span></div>'+(view.total?'':'<p>Match fixtures have not been generated yet.</p>')+'</section><h3 class="scs-progress-events-title">Events</h3>')+visibleEvents.map(e=>'<article class="scs-progress-event" data-progress-event="'+esc(e.id)+'">'+(embedded?'':'<header><h3>'+esc(e.name)+'</h3><span>'+e.teams+' teams</span></header>')+bar(e,'Event progress')+eventLegend(e)+(embedded&&!e.hasGroup?'':'<section class="scs-progress-stage"><h4>Group progress</h4>'+(e.groups.length?e.groups.map(g=>'<div class="scs-progress-group">'+bar(g,g.name,true)+'</div>').join(''):'<p>'+(e.hasGroup?'Group fixtures not generated yet.':'Not applicable to this event format.')+'</p>')+'</section>')+(embedded&&!e.knockouts.length?'':'<section class="scs-progress-stage is-knockout"><h4>Knockout progress</h4>'+(e.knockouts.length?e.knockouts.map(k=>'<div class="scs-progress-group"><h5>'+esc(k.name)+'</h5>'+(k.generated?bar(k,k.percent===100?'Completed':k.round||'Knockout matches')+detail(k):bar(k,'Planned knockout matches')+'<p>'+esc(k.waiting)+'</p>')+'</div>').join(''):'<p>No knockout stage configured.</p>')+'</section>')+'</article>').join('')+(visibleEvents.length?'':'<p>No events added yet.</p>');
+ return (embedded?'<section class="scs-progress-summary">'+modeMarkup(data,'matches',event,true)+'</section>':'<header class="scs-progress-heading"><p>'+esc(title)+'</p><small data-progress-updated>'+esc(updated)+'</small></header><section class="scs-progress-summary"><h3>Tournament progress</h3>'+modeMarkup(data,mode,event)+'<div class="scs-progress-metrics"><span><b>'+visibleEvents.length+'</b>Events</span><span><b>'+(mode==='matches'?view.teams:courts)+'</b>'+(mode==='matches'?'Teams':'Courts')+'</span><span><b>'+(mode==='matches'?view.percent+'%':free)+'</b>'+(mode==='matches'?'Approved':'Free')+'</span></div>'+(view.total?'':'<p>Match fixtures have not been generated yet.</p>')+'</section><h3 class="scs-progress-events-title">Events</h3>')+visibleEvents.map(e=>'<article class="scs-progress-event" data-progress-event="'+esc(e.id)+'">'+(embedded?'':'<header><h3>'+esc(e.name)+'</h3><span>'+e.teams+' teams</span></header>')+bar(e,'Event progress')+eventLegend(e)+(embedded&&!e.hasGroup?'':'<section class="scs-progress-stage"><h4>Group progress</h4>'+(e.groups.length?e.groups.map(g=>'<div class="scs-progress-group">'+bar(g,g.name,true)+'</div>').join(''):'<p>'+(e.hasGroup?'Group fixtures not generated yet.':'Not applicable to this event format.')+'</p>')+'</section>')+(embedded&&!e.knockouts.length?'':'<section class="scs-progress-stage is-knockout"><h4>Knockout progress</h4>'+(e.knockouts.length?e.knockouts.map(k=>'<div class="scs-progress-group"><h5>'+esc(k.name)+'</h5>'+(k.generated?bar(k,k.percent===100?'Completed':k.round||'Knockout matches')+detail(k):bar(k,'Planned knockout matches')+'<p>'+esc(k.waiting)+'</p>')+'</div>').join(''):'<p>No knockout stage configured.</p>')+'</section>')+'</article>').join('')+(visibleEvents.length?'':'<p>No events added yet.</p>');
 }
 
 
@@ -314,7 +378,7 @@ function mount(root,options){const config=options.courtDashboard;if(!config)retu
  function drawControl(){const policy=window.SCSEventEditor?.assignmentInfo?.(config.parentState?.())||{supported:false},button=control.querySelector('button'),on=controlSave.saving?controlSave.desired:policy.mode==='master';button.setAttribute('aria-checked',String(on));button.textContent=on?'ON':'OFF';button.setAttribute('aria-busy',String(controlSave.saving));button.disabled=controlSave.saving||options.viewOnly||!policy.supported||!!policy.unknown;control.querySelector('[data-master-mode-info]').textContent=!policy.supported?'Worker and SQL update required to use assignment control.':policy.unknown?'Checking assignment control…':on?'Tournament-level assignment.':'Events control assignment.';const autoButton=autoControl.querySelector('button');autoButton.disabled=options.viewOnly||controlSave.saving||!policy.autoSupported||!on||!!policy.unknown;control.querySelector('[data-master-save-status]').textContent=controlSave.message;autoButton.setAttribute('aria-busy',String(!!auto.starting));autoButton.setAttribute('aria-checked',String(!!auto.starting||auto.enabled));autoButton.textContent=auto.starting||auto.enabled?'ON':'OFF';const autoStatus=autoControl.querySelector('[data-iassign-status]');autoStatus.textContent=auto.status+(/5 minutes|Five-minute/i.test(auto.status)?'':' · Checks every 5 minutes or on Refresh.')+(auto.assigned?' · '+auto.assigned+' assigned.':'');}
  control.querySelector('button').onclick=async()=>{if(controlSave.saving)return;controlSave.desired=SCSEventEditor.assignmentInfo(config.parentState()).mode!=='master';controlSave.saving=true;controlSave.message='Saving…';if(!controlSave.desired){auto.enabled=false;auto.starting=false;auto.startSequence=(auto.startSequence||0)+1;auto.status='iAssign OFF.';}drawControl();try{await SCSEventEditor.setMasterAssignment(config.parentState(),controlSave.desired,config.format);controlSave.message='Assignment control saved on server.';}catch(e){controlSave.message='Couldn’t save assignment control. '+e.message;}finally{controlSave.saving=false;controlSave.desired=null;window.dispatchEvent(new CustomEvent('scs-iassign-status'));}};
  autoControl.querySelector('button').onclick=async()=>{if(auto.enabled||auto.starting){auto.startSequence=(auto.startSequence||0)+1;auto.starting=false;auto.enabled=false;autoMessage(auto,'iAssign OFF. An already-sent assignment may finish.');drawControl();return;}const sequence=auto.startSequence=(auto.startSequence||0)+1;auto.starting=true;autoMessage(auto,'Enabling iAssign…');drawControl();try{await SCSEventEditor.authorizeAutomaticAssignments(config.parentState());if(sequence!==auto.startSequence)return;for(const other of automaticAssignments.values())if(other!==auto)other.enabled=false;auto.starting=false;auto.enabled=true;auto.status='Checking ready matches…';auto.blockedUntil?.clear();drawControl();scheduleAutomatic(auto);}catch(e){if(sequence===auto.startSequence){auto.starting=false;autoMessage(auto,e.message);drawControl();}}finally{if(sequence===auto.startSequence){auto.starting=false;drawControl();}}};window.addEventListener('scs-iassign-status',drawControl);window.addEventListener('scs-assignment-control',drawControl);drawControl();
- const landing=document.createElement('div');landing.className='scs-rev1-landing';landing.innerHTML='<div class="scs-manager-card scs-manager-tournament" data-rev1-open="overview" aria-label="Tournament Manager"><small class="scs-manager-eyebrow">Tournament Manager</small><div data-manager-tournament-data></div></div>';
+ const landing=document.createElement('div');landing.className='scs-rev1-landing';landing.innerHTML='<div class="scs-manager-card scs-manager-tournament"><div data-rev1-open="overview" aria-label="Tournament Manager"><small class="scs-manager-eyebrow">Tournament Manager</small><div data-manager-tournament-data></div></div></div>';
  const back=document.createElement('button');back.className='scs-rev1-back';back.type='button';back.textContent='‹ Overview';back.onclick=()=>activate('landing');
  const overview=document.createElement('section');overview.className='scs-rev1-overview';overview.innerHTML='';let progressUpdated='Showing available data · Checking server…',lastProgressMarkup='',progressMode=dashboardViews.get(key)?.mode||'matches',progressEvent=dashboardViews.get(key)?.event||'';let navigationRevision=0;
  overview.addEventListener('click',e=>{const button=e.target.closest('[data-progress-mode]');if(button){progressMode=button.dataset.progressMode;dashboardViews.set(key,{mode:progressMode,event:progressEvent});draw();overview.querySelector('[data-progress-mode="'+progressMode+'"]')?.focus({preventScroll:true});}});overview.addEventListener('change',e=>{if(e.target.matches('[data-progress-event-select]')){progressEvent=e.target.value;dashboardViews.set(key,{mode:progressMode,event:progressEvent});draw();}});
@@ -345,7 +409,7 @@ function mount(root,options){const config=options.courtDashboard;if(!config)retu
  const view=root.dataset.rev1HomeView;
  if(view==='overview'||view==='landing'){
   const live=window.SCSLiveMatches?.values?.()||[];const homeData=view==='landing'&&progressMode==='matches'?progressModel(opts,rows,sessions,live):workloadModel(opts,rows,sessions,live);
-  if(view==='overview'){managerHome(root,landing,homeData,config.parentState?.()?.title||options.title||'Tournament',events,config.loadEventState);return;}
+  if(view==='overview'){managerHome(root,landing,homeData,config.parentState?.()?.title||options.title||'Tournament',events,config.loadEventState,eventPanel);return;}
   const progress=progressMarkup(homeData,config.parentState?.()?.title||options.title||'Tournament','',progressMode,progressEvent);
   if(progress!==lastProgressMarkup){lastProgressMarkup=progress;patchProgressMarkup(overview,progress);}
   const updated=overview.querySelector('[data-progress-updated]');if(updated&&updated.textContent!==progressUpdated)updated.textContent=progressUpdated;return;
