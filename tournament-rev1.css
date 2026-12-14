@@ -1632,3 +1632,49 @@ html body :is(#scsGroupTournament#scsGroupTournament#scsGroupTournament,#scsTour
 .scs-prestart-actions > button:disabled {opacity:.55}
 .scs-event-overview > .scs-prestart-actions ~ :where(section,div,p,details):not(:focus-within,:active,:hover,[role=alert],[role=status]):not(:has([role=alert],[role=status],[role=dialog],dialog[open])) {opacity:.66}
 .scs-draft-stack {min-width:0;width:100%}.scs-draft-stack>details>article {margin-block:12px}.scs-draft-stack>details>summary {color:var(--scs-ui-text,inherit);font-weight:600}
+
+html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=schedule]{--wash:#624019;--ink:#ffca77}
+#scsTournamentAccessChoice form[hidden]{display:none!important}
+#scsTournamentAccessChoice .ts-page{max-width:580px;margin:auto;color:#f7f9ff;line-height:1.4;font-size:16px}
+.ts-page *{box-sizing:border-box;min-width:0}
+.ts-page .ts-bar,.ts-meta,.ts-side{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ts-page .ts-bar{position:sticky;top:0;background:#0c1420;z-index:2;border-radius:16px;padding:4px;text-align:center;font-size:clamp(15px,4.6vw,20px)}
+#scsTournamentAccessChoice .ts-page :is(button,select,input){font:inherit;min-height:44px;border:1px solid #ffffff24;border-radius:12px;color:#f7f9ff;background:#182638;box-shadow:none;padding:7px;width:100%;margin:0}
+#scsTournamentAccessChoice .ts-bar button{flex:0 0 44px;font-size:23px;line-height:1}
+.ts-page h2,.ts-page h3{margin:18px 0 10px;overflow-wrap:anywhere}
+.ts-page h3{font-size:16px;color:#d4dfed}
+.ts-filters,.ts-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ts-filters input{grid-column:1/-1}
+.ts-page .ts-tabs{margin:12px 0;grid-template-columns:.65fr .75fr 1.3fr 1.4fr;gap:4px}
+#scsTournamentAccessChoice .ts-tabs button{font-size:clamp(12px,3.4vw,15px);padding:3px 1px;overflow-wrap:anywhere}
+#scsTournamentAccessChoice .ts-tabs button[aria-pressed=true]{color:#251903;background:#ffce82;font-weight:700}
+.ts-page p:empty{display:none}
+.ts-count{color:#c5d1df;font-size:14px}
+.ts-count progress{display:block;width:100%;height:10px;accent-color:#70dec0;margin-top:6px}
+.ts-match{padding:12px 14px;margin:9px 0;background:linear-gradient(110deg,color-mix(in srgb,var(--event) 54%,#101927),#161c27 92%);border:1px solid #ffffff21;border-radius:19px;overflow-wrap:anywhere}
+.ts-meta{font-size:12px;color:#dfebf6;margin-bottom:6px}
+.ts-meta b{flex:none;max-width:45%;text-align:right}
+.ts-side{font-size:15px;font-weight:600;padding-block:2px}
+.ts-side strong{font-variant-numeric:tabular-nums;flex:none;max-width:45%;color:white}
+.ts-side b{color:#8df8cd}
+.ts-match[data-phase=finished]{background:linear-gradient(110deg,color-mix(in srgb,var(--event) 22%,#0c121d),#10151c);color:#abbaca}
+.ts-match[data-phase=finished] .ts-meta{color:#a9bac9}
+.ts-match[data-phase=playing]{border-color:#54eccf;box-shadow:inset 4px 0 #54eccf}
+.ts-match[data-phase=playing] .ts-meta b{color:#75ffdd}
+.ts-match[data-phase=next]{border-color:#ffc471}
+.ts-match:is([data-phase=next],[data-phase=approval]) .ts-meta b{color:#ffd28a}
+.ts-match[data-phase=planned]{color:#b9c6d6;border-style:dashed}
+@media(max-width:360px){.ts-page .ts-tabs{grid-template-columns:1fr 1fr}}
+.ts-publish{padding:16px;margin:16px 0;border:1px solid var(--scs-ui-border,#52667a);border-radius:18px;background:var(--scs-ui-surface,#192e42)}
+.ts-publish p{font-size:.92rem;line-height:1.45}
+.ts-publish :is(input,button){box-sizing:border-box;width:100%;padding:10px;border-radius:12px;margin:5px 0;min-height:44px}
+.ts-publish>button:first-of-type{background:var(--scs-ui-accent,#ffc777);color:var(--scs-ui-on-accent,#191202);font-weight:700}
+.ts-publish [hidden],.ts-publish p:empty{display:none!important}
+.ts-publish{background:linear-gradient(125deg,#ffc67418,transparent 75%),var(--scs-ui-surface,#172338);border-radius:22px;padding:18px}
+.ts-link-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.ts-link-head strong{font-size:1.1rem}
+.ts-link-head span{background:#69e5ca1c;color:var(--scs-ui-text,#b3f3df);border-radius:24px;padding:5px 10px;font-size:.78rem}
+.ts-publish>div:not(.ts-link-head){display:flex;flex-wrap:wrap;gap:6px}
+.ts-publish>div button{flex:1}
+.ts-publish>button:last-of-type{border:0!important;background:transparent!important;color:var(--scs-ui-text,#ffc4b7)!important}
+.ts-publish [role=status]{font-size:.8rem;margin-bottom:0}
