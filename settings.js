@@ -2205,7 +2205,7 @@ function scsTournamentPlayersRenderFilters(){
   });
   scsTournamentPlayersMenuFilter();
 }
-async function scsTournamentPlayersListOpen(refresh){
+async function scsTournamentPlayersListOpen(refresh,initialClub){
   const choice=document.getElementById('scsTPlayersSubclub');
   const list=document.getElementById('scsTPlayersList');
   if(!choice||!list)return;
@@ -2215,7 +2215,7 @@ async function scsTournamentPlayersListOpen(refresh){
     if(!parent?.id)throw new Error('Select a main club first.');
     _scsTournamentMainClub={id:parent.id,name:parent.name};
     _scsTournamentClubs=await dbGetSubClubs(parent.id);
-    const previous=refresh?'':choice.value||'';
+    const previous=initialClub??(refresh?'':choice.value||'');
     choice.replaceChildren();
     const all=document.createElement('option');all.value='';all.textContent='All';choice.appendChild(all);
     // The parent is included in All, but is not itself a sub-club filter.
@@ -2272,6 +2272,9 @@ function scsTournamentPlayersListAdd(){
 }
 function scsTournamentPlayersListClose(){
   scsTournamentPlayersMenuClose();
+  const callerPage=document.getElementById('scsTournamentPlayersListPage');
+  const resume=callerPage?._returnToCaller;
+  if(resume){delete callerPage._returnToCaller;if(resume())return;}
   // Return to the suspended Knockout Assist without reinitialising its draft.
   if(window.__scsPlayersReturnToTournamentAssist){
     window.__scsPlayersReturnToTournamentAssist=false;

@@ -582,19 +582,46 @@ api.players.select=async function({selected=[],onDone,onCancel,host:requestedHos
  count.setAttribute('role','status');count.setAttribute('aria-live','polite');const redrawCount=()=>{count.textContent='Selected players ('+selectedMap.size+')';modal.querySelector('[data-done]').textContent=selectedMap.size?'Done · '+selectedMap.size+' selected':'Done';};
  let clubs=[],mainClub=null;
  const timed=(work)=>Promise.race([Promise.resolve().then(work),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Request timed out. Check connection and try again.')),15000))]);
- try{mainClub=await timed(()=>scsResolveOrganizerClub());clubs=await timed(()=>dbGetSubClubs(mainClub.id));[mainClub,...clubs].forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.appendChild(o)});status.textContent='Showing players from '+(mainClub.name||'main club')+' and its sub-clubs.';await loadSelection();}
- catch(e){status.textContent='Could not load sub-clubs: '+(e.message||e)}
+ const manage=document.createElement('button');
+ manage.type='button';manage.dataset.manageRoster='';
+ manage.style.cssText='display:flex;align-items:center;gap:12px;width:100%;min-height:48px;margin:10px 0;padding:12px 16px;background:#305b9e;color:white;border:0;border-radius:12px;font:inherit';
+ manage.innerHTML='<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M16 5a4 4 0 0 1 0 7m2 3q4 1 4 6"/></svg>Open Players Manager<span aria-hidden="true" style="margin-left:auto">›</span>';
+ if(window.SCSSportContext?.appModule==='tournaments')status.before(manage);
+ manage.onclick=()=>{
+  const scroll=modal.querySelector('.scs-team-club-scroll'),top=scroll.scrollTop;
+  window.scsTournamentManagerPlayers({clubId:sel.value,onReturn:async()=>{
+   if(!modal.isConnected)return;
+   manage.focus({preventScroll:true});
+   await refreshClubs();
+   if(modal.isConnected)scroll.scrollTop=top;
+  }});
+ };
+ let generation=0;
+ async function refreshClubs(){
+  const current=sel.value;
+  manage.disabled=true;
+  try{
+   mainClub=await timed(()=>scsResolveOrganizerClub());
+   clubs=await timed(()=>dbGetSubClubs(mainClub.id));
+   sel.options.length=1;
+   for(const c of [mainClub,...clubs])sel.add(new Option(c.name,c.id));
+   sel.value=[...sel.options].some(o=>o.value===current)?current:'';
+   await loadSelection();
+  }catch(e){status.textContent='Could not load sub-clubs: '+(e.message||e)}
+  finally{manage.disabled=false;}
+ }
+ await refreshClubs();
  async function loadSelection(){
-  const chosen=sel.value;
+  const request=++generation,chosen=sel.value;
   list.innerHTML='';status.textContent=(typeof t === 'function' ? t('scsLoadingPlayers') : 'Loading players…');
   try{
    if(!mainClub)throw Error('Main club is not available');
    const sources=chosen?[mainClub,...clubs].filter(c=>String(c.id)===String(chosen)):[mainClub,...clubs];
    const groups=await Promise.all(sources.map(async c=>({club:c,rows:await timed(()=>sbGet('memberships','club_id=eq.'+encodeURIComponent(c.id)+'&select=nickname,player_id'))})));
-   if(sel.value!==chosen)return;
+   if(request!==generation||sel.value!==chosen)return;
    const ids=[...new Set(groups.flatMap(g=>(g.rows||[]).map(m=>m.player_id).filter(Boolean)))];let info=new Map();
    if(ids.length){const rows=await timed(()=>sbGet('players','id=in.('+ids.map(encodeURIComponent).join(',')+')&select=id,gender,level'));info=new Map((rows||[]).map(p=>[String(p.id),p]))}
-   if(sel.value!==chosen)return;
+   if(request!==generation||sel.value!==chosen)return;
    const seen=new Set();
    const players=groups.flatMap(({club,rows})=>(rows||[]).filter(m=>m.nickname).map(m=>{
     const details=info.get(String(m.player_id))||{};
@@ -604,6 +631,7 @@ api.players.select=async function({selected=[],onDone,onCancel,host:requestedHos
    list.innerHTML='';players.forEach(p=>{
     const key=String(p.subClubId||p.subClub)+'|'+String(p.playerId||p.player).toLowerCase();const row=document.createElement('button');row.type='button';row.className='scs-gt-player scs-team-level-row scs-api-select-row';row.dataset.playerToggle='';row.setAttribute('role','checkbox');row.setAttribute('aria-label',p.player+(p.subClub?' · '+p.subClub:''));
     const checkbox=document.createElement('span');checkbox.className='scs-player-selection-check';checkbox.setAttribute('aria-hidden','true');
+    if(selectedMap.has(key))selectedMap.set(key,{...selectedMap.get(key),...p});
     const selected=()=>selectedMap.has(key)||selectedMap.has(p.subClub+'|'+p.player.toLowerCase());
     const paintSelection=()=>{const checked=selected();row.setAttribute('aria-checked',String(checked));checkbox.textContent=checked?'✓':'';row.classList.toggle('is-selected',checked);};
     row.onclick=()=>{if(!canEdit()){status.textContent='Editing access is required. Reopen this event and enter its password.';return;}if(selected()){selectedMap.delete(key);selectedMap.delete(p.subClub+'|'+p.player.toLowerCase());}else{selectedMap.delete(p.subClub+'|'+p.player.toLowerCase());selectedMap.set(key,p);}paintSelection();redrawCount();};paintSelection();
