@@ -138,7 +138,7 @@ async function koSaveProgressNow(){
  koManualSaveBusy=true;if(button)button.disabled=true;
  if(indicator)indicator.textContent=(typeof t === 'function' ? t('scsSaving') : "Saving…");
  try{
-  if(window.SCSCourtCenter?.tournamentGame&&Array.isArray(draw.matches))draw.matches.forEach(m=>koCaptureMatchScore(m.id,SCSCourtCenter.tournamentGame(m.id)));
+  if(window.SCSCourtCenter?.tournamentGame&&Array.isArray(draw.matches))draw.matches.forEach(m=>koCaptureMatchScore(m.id,SCSCourtCenter.tournamentGame(m.id,draw)));
   await localTournamentSave(target);
    const id=targetGroupChild?'group-child':await koSaveCloudNow(target,context);
   if(!id)throw Error('Server did not confirm save; local copy retained.');
@@ -238,7 +238,7 @@ function koAssistHasStarted(state){
  if(state.live===true||state.started===true||Object.keys(state.results||{}).length)return true;
  if(Array.isArray(state.matchCenterQueue)&&state.matchCenterQueue.some(function(m){return !!(m.started_at||m.start_time||['scoring','scored','completed','complete','under_approval','approval'].includes(String(m.score_status||m.status||'').toLowerCase()))}))return true;
  if(window.SCSCourtCenter&&typeof window.SCSCourtCenter.tournamentGame==='function'&&Array.isArray(state.matches)){
-  for(var m of state.matches){var game=window.SCSCourtCenter.tournamentGame(m.id);if(game&&(game.started_at||game.start_time||['scoring','scored','completed','complete'].includes(String(game.score_status||'').toLowerCase())))return true;}
+  for(var m of state.matches){var game=window.SCSCourtCenter.tournamentGame(m.id,state);if(game&&(game.started_at||game.start_time||['scoring','scored','completed','complete'].includes(String(game.score_status||'').toLowerCase())))return true;}
  }
  return false;
 }
@@ -512,7 +512,7 @@ function templateDiagram(){
   var {width,height,positions,entryPos}=templateGeometry();
 function qualificationRankStyle(flag){var rank=Number(String(flag).match(/\d+$/)?.[0])||1;var hue=[145,210,35,280,0,175][rank-1]??((rank-7)*137.508+75)%360;return 'background:hsl('+hue+' 55% 32%);color:#fff;border-radius:4px;padding:2px 5px;';}
   function entryCard(e){var name=e.name||('Entry '+e.id),tag=readonly?'div':'button',click=readonly?'':' onclick="SCSTournament.entryTap('+e.id+')"',eliminated=Object.keys(draw.results||{}).some(function(k){var r=draw.results[k];return r&&r.loser===name}),bye=(draw.leftByeIds||[]).concat(draw.rightByeIds||[]).indexOf(e.id)>=0,previewSelected=byeSelection&&selectedByeIds().indexOf(e.id)>=0,previewAuto=byeSelection&&draw.previewAutoByeIds&&draw.previewAutoByeIds.indexOf(e.id)>=0,valid=true;if(byeSelection&&!previewSelected){var side=byeSelectionSide(e.id),arr=side==='left'?byeSelection.leftSelected:byeSelection.rightSelected,need=side==='left'?byeSelection.needLeft:byeSelection.needRight,start=side==='left'?1:byeSelection.leftCount+1,count=side==='left'?byeSelection.leftCount:byeSelection.total-byeSelection.leftCount,ids=Array.from({length:count},function(_,i){return start+i});valid=arr.length<need&&(side==='left'?byeSelection.leftPatterns:byeSelection.rightPatterns).some(function(p){return arr.concat([e.id]).every(function(id){return p.byes.indexOf(Number(id))>=0})})}return '<'+tag+' type="button" class="scs-tm-template-entry '+(eliminated?'eliminated':'active')+(previewSelected?' bye bye-selected':previewAuto?' bye-preview':bye?' bye':'')+(byeSelection&&!valid?' bye-invalid':'')+'" data-entry-id="'+e.id+'" style="left:'+entryPos[e.id].x+'px;top:'+entryPos[e.id].y+'px'+(e.qualificationFlag?';padding-top:20px;padding-bottom:2px':'')+'"'+click+'><span class="scs-tm-bracket-entry-content">'+(e.qualificationFlag?'<small class="scs-tm-qualification-flag" style="'+qualificationRankStyle(e.qualificationFlag)+'position:absolute;top:0;left:0;right:0;box-sizing:border-box;height:18px;line-height:14px;text-align:left;border-radius:0;padding:2px 8px;'+'">'+esc(e.qualificationFlag)+'</small>':'')+(tournamentEntryPlayers(name,liveServingPlayerForEntry(name))||'<span>'+esc(name)+'</span>')+((byeSelection?previewSelected:bye)?' <small>BYE</small>':'')+'</span></'+tag+'>'}
-  function junction(m){var p=positions[m.id];if(!p)return '';var number=matchDisplayNumber(m.id),r=draw.results[m.id],g=window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame&&window.SCSCourtCenter.tournamentGame(m.id),st=r?'completed':g?(g.score_status==='scored'?'completed':g.score_status==='scoring'?'progress':'assigned'):'waiting';return '<button type="button" data-tm-id="'+m.id+'" aria-label="'+esc(matchDisplayLabel(m.id))+'" class="scs-tm-template-junction '+(m.final?'final ':'')+'status-'+st+' '+(selected===m.id?'selected':'')+'" style="left:'+p.x+'px;top:'+p.y+'px" onclick="SCSTournament.select('+m.id+')"><span>'+String(number).padStart(2,'0')+'</span></button>'}
+  function junction(m){var p=positions[m.id];if(!p)return '';var number=matchDisplayNumber(m.id),r=draw.results[m.id],g=window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame&&window.SCSCourtCenter.tournamentGame(m.id,draw),st=r?'completed':g?(g.score_status==='scored'?'completed':g.score_status==='scoring'?'progress':'assigned'):'waiting';return '<button type="button" data-tm-id="'+m.id+'" aria-label="'+esc(matchDisplayLabel(m.id))+'" class="scs-tm-template-junction '+(m.final?'final ':'')+'status-'+st+' '+(selected===m.id?'selected':'')+'" style="left:'+p.x+'px;top:'+p.y+'px" onclick="SCSTournament.select('+m.id+')"><span>'+String(number).padStart(2,'0')+'</span></button>'}
   var currentPattern=byeSelection?(byeSelection.patternMode==='right'?(byeSelection.rightPatterns[byeSelection.rightIndex]||{}):(byeSelection.leftPatterns[byeSelection.leftIndex]||{})):null;
   var currentSideCount=byeSelection?(byeSelection.patternMode==='right'?byeSelection.total-byeSelection.leftCount:byeSelection.leftCount):0;
   var currentCut=currentPattern&&currentPattern.cut!=null?Number(currentPattern.cut):Math.ceil(currentSideCount/2);
@@ -560,7 +560,7 @@ function knockoutStageLabel(match){
 function resolve(src){if(src==null)return 'BYE';if(typeof src==='number'){var e=draw.entries.find(function(e){return e.id===src});return e?(e.name||'Entry '+src):'Entry '+src}var type=String(src).charAt(0),id=String(src).slice(1),r=draw.results[id];return r?(type==='L'?r.loser:r.winner):(type==='L'?'Loser':'Winner')+' of '+matchDisplayLabel(id)}
 function matchInfo(id){var m=getMatch(id);if(!m)return null;return {a:resolve(m.a),b:resolve(m.b),number:matchDisplayLabel(id)}}
 function button(s,call){return '<button type="button" onclick="SCSTournament.'+call+'">'+s+'</button>'}
-function card(m){var r=draw.results[m.id],info=matchInfo(m.id),g=window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame&&window.SCSCourtCenter.tournamentGame(m.id),state=r?'Completed':g?(g.score_status==='scored'?'Awaiting approval':g.score_status==='scoring'?'Playing':'Assigned'):'Waiting';var label=function(src,value){return typeof src==='number'&&!draw.entries.some(function(e){return e.id===src&&e.name&&!/^Entry \d+$/.test(e.name)})?'Entry '+src+' · Empty':value};return '<button type="button" data-tm-id="'+m.id+'" class="scs-tm-node '+(r?'done ':'')+(selected===m.id?'selected':'')+'" onclick="SCSTournament.select('+m.id+')"><span class="scs-tm-number">MATCH '+esc(matchDisplayLabel(m.id))+(m.third?' · THIRD PLACE':'')+'</span><span class="scs-tm-team '+(r&&r.winner===info.a?'winner':'')+'">'+esc(label(m.a,info.a))+'</span><span class="scs-tm-team '+(r&&r.winner===info.b?'winner':'')+'">'+esc(label(m.b,info.b))+'</span><span class="scs-tm-status">'+esc(state)+(g&&g.court?' · Court '+esc(g.court):'')+'</span></button>'}
+function card(m){var r=draw.results[m.id],info=matchInfo(m.id),g=window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame&&window.SCSCourtCenter.tournamentGame(m.id,draw),state=r?'Completed':g?(g.score_status==='scored'?'Awaiting approval':g.score_status==='scoring'?'Playing':'Assigned'):'Waiting';var label=function(src,value){return typeof src==='number'&&!draw.entries.some(function(e){return e.id===src&&e.name&&!/^Entry \d+$/.test(e.name)})?'Entry '+src+' · Empty':value};return '<button type="button" data-tm-id="'+m.id+'" class="scs-tm-node '+(r?'done ':'')+(selected===m.id?'selected':'')+'" onclick="SCSTournament.select('+m.id+')"><span class="scs-tm-number">MATCH '+esc(matchDisplayLabel(m.id))+(m.third?' · THIRD PLACE':'')+'</span><span class="scs-tm-team '+(r&&r.winner===info.a?'winner':'')+'">'+esc(label(m.a,info.a))+'</span><span class="scs-tm-team '+(r&&r.winner===info.b?'winner':'')+'">'+esc(label(m.b,info.b))+'</span><span class="scs-tm-status">'+esc(state)+(g&&g.court?' · Court '+esc(g.court):'')+'</span></button>'}
 function isReferenceDraw(){var ids=draw.matches.map(function(m){return Number(m.id)}).sort(function(a,b){return a-b}).join(',');return draw.layout==='center'&&draw.entries.length===10&&ids==='1,2,3,4,5,6,7,8,10'}
 function referenceDiagram(){
   var pos={1:[70,75],2:[70,195],3:[70,265],4:[70,455],5:[70,525],6:[930,75],7:[930,195],8:[930,355],9:[930,425],10:[930,545]};
@@ -766,7 +766,7 @@ function playersManagerReturned(){
 function filterPlayerPool(q){var box=root&&root.querySelector('.scs-tm-pool-options');if(!box)return;box.querySelectorAll('[data-pool-name]').forEach(function(el){el.hidden=!el.getAttribute('data-pool-name').includes(String(q||'').toLowerCase())})}
 function setPoolPlayer(name,checked){if(readonly)return false;if(!draw)return;var pool=tournamentPool().slice();pool=pool.filter(function(n){return n.toLowerCase()!==name.toLowerCase()});if(checked)pool.push(name);draw.playerPool=pool;localTournamentSave(draw).catch(function(e){alert(e.message||'Unable to save player pool')});var h=root&&root.querySelector('.scs-tm-pool-heading h3');if(h)h.textContent='Players ('+pool.length+')';var chips=root&&root.querySelector('.scs-tm-pool-chips');if(chips)chips.innerHTML=pool.map(tournamentPlayerRow).join('')}
 var swapEntryId=null;var swapRecentIds=[];var swapUndo=null;var swapRecentTimer=null;
-function tournamentStarted(){if(layoutEditorContext)return !!(layoutEditorContext.isLocked?.()||layoutEditorContext.isBusy?.());if(draw&&draw.live===true)return true;if(Object.keys(draw.results||{}).length)return true;if(window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame){var active=typeof SCSCourtCenter.liveState==='function'?SCSCourtCenter.liveState():null;if(!active||!active.tournament||!sameSavedTournament(draw,active.tournament))return false;return draw.matches.some(function(m){var g=window.SCSCourtCenter.tournamentGame(m.id);if(!g)return false;var st=String(g.score_status||'').toLowerCase();return st==='scoring'||st==='scored'||st==='completed'||st==='complete'||!!g.started_at||!!g.start_time})}return false}
+function tournamentStarted(){if(layoutEditorContext)return !!(layoutEditorContext.isLocked?.()||layoutEditorContext.isBusy?.());if(draw&&draw.live===true)return true;if(Object.keys(draw.results||{}).length)return true;if(window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame){var active=typeof SCSCourtCenter.liveState==='function'?SCSCourtCenter.liveState():null;if(!active||!active.tournament||!sameSavedTournament(draw,active.tournament))return false;return draw.matches.some(function(m){var g=window.SCSCourtCenter.tournamentGame(m.id,draw);if(!g)return false;var st=String(g.score_status||'').toLowerCase();return st==='scoring'||st==='scored'||st==='completed'||st==='complete'||!!g.started_at||!!g.start_time})}return false}
 function entryInStartedMatch(id){
  if(layoutEditorContext)return tournamentStarted();
   id=Number(id);
@@ -775,7 +775,7 @@ function entryInStartedMatch(id){
   if(!entry)return false;
   var name=entry.name||('Entry '+id);
   return draw.matches.some(function(m){
-    var info=matchInfo(m.id),r=draw.results&&draw.results[m.id],g=window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame&&window.SCSCourtCenter.tournamentGame(m.id);
+    var info=matchInfo(m.id),r=draw.results&&draw.results[m.id],g=window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame&&window.SCSCourtCenter.tournamentGame(m.id,draw);
     var involved=info&&(info.a===name||info.b===name);
     if(!involved)return false;
     if(r)return true;
@@ -856,8 +856,15 @@ async function doneEntry(id){
 function closeEntryPopup(){if(!root)return;var popup=root.querySelector('.scs-tm-entry-modal');if(!popup)return;var id=Number(popup.dataset.entryId),entry=draw&&draw.entries&&draw.entries.find(function(item){return Number(item.id)===id});popup.remove();if(entry&&entry._scsPendingTeam){draw.entries=draw.entries.filter(function(item){return Number(item.id)!==id});saveAssistDraft();render()}}
 async function saveEntry(id,noRender){if(readonly)return false;if(readonly)return;if(entryInStartedMatch(id)){var locked=root&&root.querySelector('.scs-tm-entry-status');if(locked)locked.textContent='This team has already played and cannot be edited.';return;}var e=draw.entries.find(function(x){return Number(x.id)===Number(id)}),box=root&&root.querySelector('.scs-tm-entry-editor');if(!e||!box)return;var p1=box.querySelector('#scsTmP1').value.trim(),p2=box.querySelector('#scsTmP2').value.trim(),status=box.querySelector('.scs-tm-entry-status');if(!p1||!p2){if(status)status.textContent='Enter both player names to save this team.';return false}if(p1.toLowerCase()===p2.toLowerCase()){if(status)status.textContent='Choose two different players.';return false}var assigned=tournamentAssignedNames(id),played=tournamentPlayedNames();if(played.has(p1.toLocaleLowerCase())||played.has(p2.toLocaleLowerCase())){if(status)status.textContent='A player who has already played cannot be reassigned.';return false}if(assigned.has(p1.toLocaleLowerCase())||assigned.has(p2.toLocaleLowerCase())){if(status)status.textContent='Player already assigned to another tournament team. Choose an available player.';return false}var next=p1+' / '+p2,old=e.name,wasPending=!!e._scsPendingTeam;if(old===next){delete e._scsPendingTeam;return true}e.name=next;delete e._scsPendingTeam;if(!assistSaved){saveAssistDraft();if(status)status.textContent='Saved to draft.';if(!noRender)render();return true}try{await localTournamentSave(draw);if(saveFn&&saveFn!==localTournamentSave)await saveFn(draw);await localTournamentSave(draw);if(status)status.textContent='Saved automatically.';if(!noRender)render();return true;}catch(err){e.name=old;if(wasPending)e._scsPendingTeam=true;await localTournamentSave(draw).catch(function(){});if(status)status.textContent=err.message||'Could not save team entry.';return false}}
 // Knockout owns its scoreboard snapshots, independent of the Court Center session.
+function koScoreMatchesFixture(id,score){
+ var info=matchInfo(id),names=score?.names;
+ if(!info||!Array.isArray(names)||names.length!==4)return false;
+ var a=splitTeam(info.a).players,b=splitTeam(info.b).players;
+ return a.length===2&&b.length===2&&koTeamKey(a)===koTeamKey(names.slice(0,2))&&koTeamKey(b)===koTeamKey(names.slice(2,4));
+}
 function koCaptureMatchScore(id,game){
- if(!draw||!game||!game.score||!Array.isArray(game.score.names)||game.score.names.length!==4)return false;
+ if(!draw||!game||!koScoreMatchesFixture(id,game.score))return false;
+ if(String(game.ccid||'').startsWith('match:')&&game.ccid!=='match:'+draw._scsCloudTournamentId+':'+String(id))return false;
  var score=game.score;
  if(!Array.isArray(score.completedSets)&&!Array.isArray(score.currentScore))return false;
  if(!draw.matchScores)draw.matchScores={};
@@ -891,12 +898,14 @@ function koApprovalGame(id,game){var row=koApprovalRow(id);return row?{...game,.
 function koScoreForMatch(id){
  var match=draw&&Array.isArray(draw.matches)&&draw.matches.find(function(m){return String(m.id)===String(id)});
  var saved=(draw&&draw.matchScores&&draw.matchScores[id])||(match&&match.scoreboard);
- if(saved&&Array.isArray(saved.names)&&saved.names.length===4)return saved;
- var game=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id);
- return game&&game.score&&Array.isArray(game.score.names)&&game.score.names.length===4?game.score:null;
+ var row=draw?._scsCloudTournamentId&&window.SCSLiveMatches?.values?.().find(r=>!r.deleted&&r.tournament_id===draw._scsCloudTournamentId&&String(r.match_key)===String(id));
+ if(row)return koScoreMatchesFixture(id,row.data?.score)?row.data.score:null;
+ var game=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id,draw);
+ if(game)return koScoreMatchesFixture(id,game.score)?game.score:null;
+ return koScoreMatchesFixture(id,saved)?saved:null;
 }
 function koUpdateCompletedScore(id,score,winner){if(readonly)return false;
- if(readonly||!draw||!score||!score.finished)return false;
+ if(readonly||!draw||!score||!score.finished||!koScoreMatchesFixture(id,score))return false;
  if(!draw.matchScores)draw.matchScores={};draw.matchScores[id]=JSON.parse(JSON.stringify(score));
  var m=Array.isArray(draw.matches)&&draw.matches.find(function(x){return String(x.id)===String(id)});if(m)m.scoreboard=JSON.parse(JSON.stringify(score));
  var info=matchInfo(id);if(info&&info.a&&info.b){if(!draw.results)draw.results={};draw.results[id]={winner:winner==='L'?info.a:info.b,loser:winner==='L'?info.b:info.a};}
@@ -907,17 +916,17 @@ function openMatchScore(id,editable){
  if(!score||!window.SCSScoring||typeof SCSScoring.openCompleted!=='function'){
   selected=id;render();return;
  }
- if(!readonly){var g=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id);if(koCaptureMatchScore(id,g))localTournamentSave(draw);}
+ if(!readonly){var g=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id,draw);if(koCaptureMatchScore(id,g))localTournamentSave(draw);}
  if(editable&&!readonly&&SCSScoring.openEditableCompleted)SCSScoring.openEditableCompleted(id,score,function(payload,winner){return koUpdateCompletedScore(id,payload,winner)},function(){if(root)root.hidden=false;});else SCSScoring.openCompleted(score,function(){if(root)root.hidden=false;});
 }
 function scoreSummary(g){if(!g||!g.score)return '';var s=g.score,sets=Array.isArray(s.completedSets)?s.completedSets:[];if(sets.length)return sets.map(function(x){return Array.isArray(x.score)?x.score.join('–'):''}).filter(Boolean).join(' · ');return Array.isArray(s.currentScore)?s.currentScore.join('–'):''}
 function currentServingPlayer(g){var sc=g&&g.score;if(!sc||sc.finished===true||!Array.isArray(sc.names)||!Number.isInteger(sc.server))return '';return sc.names[sc.server]||''}
 function details(){
  if(!selected)return '<p class="scs-tm-hint">Tap a numbered junction to see the two teams playing.</p>';
- var m=getMatch(selected),info=matchInfo(selected),r=draw.results[selected],g=window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame&&window.SCSCourtCenter.tournamentGame(selected);if(!m)return '';
+ var m=getMatch(selected),info=matchInfo(selected),r=draw.results[selected],g=window.SCSCourtCenter&&window.SCSCourtCenter.tournamentGame&&window.SCSCourtCenter.tournamentGame(selected,draw);if(!m)return '';
  // Show the already-proven Generated Match card in the dedicated selected-match space.
  if(draw.knockoutFixturesGenerated&&window.SCSSharedMatchCenter&&typeof SCSSharedMatchCenter.completed==='function')return knockoutFixtureCards(selected);
- var score=scoreSummary(g)||scoreSummary({score:koScoreForMatch(selected)});
+ var score=scoreSummary({score:koScoreForMatch(selected)});
  // Reuse the one shared tournament result card below the bracket as well.
  if((score||r)&&window.SCSSharedMatchCenter&&typeof SCSSharedMatchCenter.completed==='function'){
   var winner='';if(r&&r.winner){if(String(r.winner)===String(info.a))winner='left';else if(String(r.winner)===String(info.b))winner='right'}
@@ -945,7 +954,7 @@ function knockoutFixtureCards(onlyMatchId){
  // Capture completed scoring details while the court session is still available.
  if(!readonly&&window.SCSCourtCenter&&typeof SCSCourtCenter.tournamentGame==='function'){
   var scoreChanged=false;
-  draw.matches.forEach(function(m){var g=SCSCourtCenter.tournamentGame(m.id);if(g&&g.score&&g.score.finished===true)scoreChanged=koCaptureMatchScore(m.id,g)||scoreChanged;});
+  draw.matches.forEach(function(m){var g=SCSCourtCenter.tournamentGame(m.id,draw);if(g&&g.score&&g.score.finished===true)scoreChanged=koCaptureMatchScore(m.id,g)||scoreChanged;});
   if(scoreChanged)localTournamentSave(draw);
  }
  var shared=window.SCSSharedMatchCenter;
@@ -961,11 +970,10 @@ function knockoutFixtureCards(onlyMatchId){
   if(!onlyMatchId)html+='<section class="scs-ko-fixture-round"><h4>'+esc(knockoutStageLabel(matches[0]))+'</h4>';
   matches.forEach(function(m){
    if(onlyMatchId&&String(m.id)!==String(onlyMatchId))return;
-   var info=matchInfo(m.id),result=(draw.results||{})[m.id],game=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame?SCSCourtCenter.tournamentGame(m.id):null;
+   var info=matchInfo(m.id),result=(draw.results||{})[m.id],game=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame?SCSCourtCenter.tournamentGame(m.id,draw):null;
    var left=splitTeam(info.a).players,right=splitTeam(info.b).players;
    var winner=result&&result.winner===info.a?'left':result&&result.winner===info.b?'right':null;
-   var scored=scoreSummary(game);
-   var savedScore=koScoreForMatch(m.id);if(!scored&&savedScore)scored=scoreSummary({score:savedScore});
+   var savedScore=koScoreForMatch(m.id),scored=scoreSummary({score:savedScore});
    var card=shared.completed({number:matchDisplayLabel(m.id),title:knockoutStageLabel(m)+' · Match '+matchDisplayLabel(m.id),left:info.a,right:info.b,leftPlayers:left,rightPlayers:right,score:String(scored||'').replace(/\s*·\s*/g,' | '),winner:winner,playerRenderer:tournamentPlayerRow});
    if(!result){card=card.replace('<span class="scs-tm-completed-check">✓</span>','<span class="scs-ko-fixture-pending">○</span>')}
    // Reuse the existing team edit popup by tapping the team's player area.
@@ -1071,7 +1079,7 @@ async function startSavedTournamentRun(){if(readonly)return false;
   if(saveFn&&saveFn!==localTournamentSave)await saveFn(draw);
  }catch(e){console.warn('Event started locally; Supabase sync pending:',e);}
 }
-function sameSavedTournament(a,b){if(!a||!b)return false;var aei=String(a._scsKoEventId||''),bei=String(b._scsKoEventId||'');if(aei&&bei)return aei===bei;var ac=String(a._scsClientTournamentId||''),bc=String(b._scsClientTournamentId||'');if(ac&&bc)return ac===bc;var ai=String(a._scsCloudTournamentId||''),bi=String(b._scsCloudTournamentId||'');if(ai&&bi&&ai===bi)return true;var at=String(a.title||'').trim(),bt=String(b.title||'').trim();if(!at||at!==bt)return false;var ae=Array.isArray(a.entries)?a.entries:[],be=Array.isArray(b.entries)?b.entries:[];if(ae.length!==be.length)return false;return ae.every(function(e,i){return String(e&&e.name||'')===String(be[i]&&be[i].name||'')})}
+function sameSavedTournament(a,b){if(!a||!b)return false;const ac=a._scsCloudTournamentId,bc=b._scsCloudTournamentId;if(ac&&bc)return String(ac)===String(bc);const ag=a._scsGroupEventId||a._scsKoEventId,bg=b._scsGroupEventId||b._scsKoEventId;const as=String(a._scsGroupKnockoutStage??'main'),bs=String(b._scsGroupKnockoutStage??'main');if(ag&&bg)return String(ag)===String(bg)&&as===bs;const ai=a._scsClientTournamentId||a.id,bi=b._scsClientTournamentId||b.id;return !!(ai&&bi&&String(ai)===String(bi)&&as===bs);}
 async function koResumeOpenedEvent(eventId,saved){
  if(!saved||!saved.matches||!saved.matches.length||!window.SCSCourtCenter||typeof SCSCourtCenter.resumeTournament!=='function')return;
  try{
@@ -1116,8 +1124,8 @@ async function resumeGroupCourtSession(){
 function liveTournamentPanel(){
   if(!draw||!tournamentStarted())return '';
   var state=window.SCSCourtCenter&&SCSCourtCenter.liveState?SCSCourtCenter.liveState():{ready:false,courtCount:Number(draw.numCourts)||1,games:[]};
-  var allGames=state.games||[];
-  function tg(id){return allGames.find(function(g){return Number(g.tournament_match)===Number(id)})}
+  var allGames=sameSavedTournament(draw,state.tournament)?(state.games||[]):[];
+  function tg(id){return SCSCourtCenter.tournamentGame(id,draw)}
   var matches=draw.matches.map(function(m){return {m:m,info:matchInfo(m.id),g:koApprovalGame(m.id,tg(m.id))}});
   var completed=matches.filter(function(x){return (x.g&&x.g.court_center_status==='approved')||!!draw.results[x.m.id]});
    var waiting=matches.filter(function(x){return (!x.g||x.g.court_center_status!=='approved')&&!draw.results[x.m.id]&&!/^(Winner|Loser) of /.test(x.info.a)&&!/^(Winner|Loser) of /.test(x.info.b)&&!/^Entry \d+$/.test(x.info.a)&&!/^Entry \d+$/.test(x.info.b)});
@@ -1540,7 +1548,7 @@ function hydrateKoCourtPasswords(){
   }).catch(()=>{if(node._koPinIdentity===identity)node._koPinIdentity=null;});
  });
 }
-function bindKoScoreCards(){if(!root)return;hydrateKoCourtPasswords();root.querySelectorAll('[data-ko-completed-card],[data-ko-court-card]').forEach(function(card){if(card._scsKoScoreBound)return;card._scsKoScoreBound=true;function open(){if(readonly){openMatchScore(Number(card.dataset.koCompletedCard||card.dataset.koCourtCard),false);return}var id=Number(card.dataset.koCompletedCard||card.dataset.koCourtCard);if(card.hasAttribute('data-ko-completed-card')){openMatchScore(id,false);return}var g=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id);if(g&&g.score_status==='scored'&&g.score){openMatchScore(id)}else if(g&&g.started_at){if(window.SCSScoring)SCSScoring.open()}else startCourtMatch(id)}card.addEventListener('click',function(e){if(!e.target.closest('button,a,input,select'))open()});card.addEventListener('keydown',function(e){if(e.target===card&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open()}})})}
+function bindKoScoreCards(){if(!root)return;hydrateKoCourtPasswords();root.querySelectorAll('[data-ko-completed-card],[data-ko-court-card]').forEach(function(card){if(card._scsKoScoreBound)return;card._scsKoScoreBound=true;function open(){if(readonly){openMatchScore(Number(card.dataset.koCompletedCard||card.dataset.koCourtCard),false);return}var id=Number(card.dataset.koCompletedCard||card.dataset.koCourtCard);if(card.hasAttribute('data-ko-completed-card')){openMatchScore(id,false);return}var g=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id,draw);if(g&&g.score_status==='scored'&&g.score){openMatchScore(id)}else if(g&&g.started_at){if(window.SCSScoring)SCSScoring.open()}else startCourtMatch(id)}card.addEventListener('click',function(e){if(!e.target.closest('button,a,input,select'))open()});card.addEventListener('keydown',function(e){if(e.target===card&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open()}})})}
 function render(...args){if(instanceDisposed)return false;return window.ScsApi?.events?.preserveViewport?ScsApi.events.preserveViewport(root,()=>renderBody(...args)):renderBody(...args);}
 function renderBody(){if(layoutEditorContext){renderEmbeddedLayoutEditor();return;}if(!koHome&&root?.classList.contains('scs-api-home-host'))window.ScsApi.events.leaveHome(root);if(!readonly)window.SCSTournamentLocal?.editorView?.(draw,root);var renderRevision=++koRenderRevision;updateKnockoutIdentity();if(root&&window.ScsApi?.tournamentAccess)ScsApi.tournamentAccess.attach(root,readonly);if(!root)return;root.dataset.assistOnly=String(!readonly&&(!assistSaved||assistStep===1||assistStep===2&&(!draw?.matches?.length)||assistStep===3&&(!draw?.matches?.length)));if(!readonly&&!assistSaved)saveAssistDraft();if(!readonly&&assistStep===1){assistPlayersTeams();return}if(!readonly&&assistStep===2&&!byeSelection&&(!draw||!draw.matches||!draw.matches.length)){assistPatternPage();return}if(!readonly&&!assistSaved&&!groupChildMode&&assistStep===3){koFixturesPage();return}if(!readonly&&assistStep===3&&(!draw||!draw.matches||!draw.matches.length)){assistPatternPage();return}if(!readonly&&!assistSaved&&assistStep===0){assistIndex();return}if(!readonly&&!assistSaved&&!groupChildMode&&assistStep>=4&&assistStep<=6){assistOpen(assistStep-1);return}var retainedEntryPopup=root.querySelector(".scs-tm-entry-modal");if(retainedEntryPopup)retainedEntryPopup.remove();ensure();if(!readonly&&!byeSelection&&(creationScreenPinned||!draw.matches.length)){root.innerHTML='<div class="scs-tm-head"><div><small class="scs-tm-flow-kicker">'+t('scsKoSetup')+'</small><h2>Knockout</h2></div><button type="button" onclick="SCSTournament.close()">Close</button></div><div class="scs-tm-one-card"><h3>Create Tournament</h3><p>'+t('scsKoCreateChoice')+'</p><div class="scs-tm-import-actions"><button type="button" class="scs-tm-primary" onclick="SCSTournament.pickImage()">'+t('scsKoImportImage')+'</button><button type="button" onclick="SCSTournament.manualCreate()">'+t('scsKoCreateManual')+'</button></div><input id="scsTmSinglePhoto" type="file" accept="image/*" hidden><div id="scsTmSingleStatus" role="status"></div></div>'+savedTournamentCard();var input=root.querySelector('#scsTmSinglePhoto');input.onchange=function(){var f=input.files&&input.files[0];if(!f)return;if(!f.type.startsWith('image/')||f.size>18*1024*1024){root.querySelector('#scsTmSingleStatus').textContent='Select an image under 18 MB.';return}if(scanImage&&scanImage.startsWith('blob:'))URL.revokeObjectURL(scanImage);scanImage=URL.createObjectURL(f);scanRecognition=null;draw=init();showImportedPhoto()};return}var livePage=draw.livePage===true||draw.live===true||tournamentStarted();var patternEditable=!readonly&&!groupChildMode&&draw.entries.length>=4&&!byeSelection&&!tournamentStarted()&&draw.status!=='completed';var completion=koCompletion(draw);var finalMatchInfo=completion?matchInfo(completion.matchId):null;var finalScore=completion?koScoreForMatch(completion.matchId):null;var finalGame=completion&&window.SCSCourtCenter&&SCSCourtCenter.tournamentGame?SCSCourtCenter.tournamentGame(completion.matchId):null;var finalSets=finalScore&&Array.isArray(finalScore.completedSets)?finalScore.completedSets:(finalGame&&finalGame.score&&Array.isArray(finalGame.score.completedSets)?finalGame.score.completedSets:[]);var finalWinnerLeft=finalScore?.names?.length===4?(koTeamKey(completion.winner)===koTeamKey(finalScore.names.slice(0,2))?true:koTeamKey(completion.winner)===koTeamKey(finalScore.names.slice(2,4))?false:null):null;var finalSetLine=function(left){return finalSets.map(function(x){var v=Array.isArray(x.score)?x.score:(x.a!=null&&x.b!=null?[x.a,x.b]:null);return v&&v.length>1?'<span>'+esc(v[left?0:1])+'</span>':''}).filter(Boolean).join('<i>|</i>')};var finalWinnerScore=finalWinnerLeft===null?'':finalSetLine(finalWinnerLeft);var finalRunnerScore=finalWinnerLeft===null?'':finalSetLine(!finalWinnerLeft);var championBanner=completion?'<section class="scs-ko-champion"><div class="scs-ko-champion-status">'+((draw.status==='completed'||(koMain&&koMain.status==='completed'))?'🏆 Tournament Completed':'Final played · Awaiting completion')+'</div><div class="scs-ko-champion-title">🏆 Final Result</div><div class="scs-ko-final-team scs-ko-final-winner"><div class="scs-ko-final-detail"><small><span class="scs-ko-final-medal" aria-hidden="true">🏆</span> CHAMPION</small><strong>'+esc(completion.winner)+'</strong></div>'+(finalWinnerScore?'<div class="scs-ko-final-scores">'+finalWinnerScore+'</div>':'')+'</div><div class="scs-ko-final-team scs-ko-final-runner"><div class="scs-ko-final-detail"><small><span class="scs-ko-final-medal" aria-hidden="true">🥈</span> RUNNER-UP</small><strong>'+esc(koFinalStanding(draw).runner)+'</strong></div>'+(finalRunnerScore?'<div class="scs-ko-final-scores">'+finalRunnerScore+'</div>':'')+'</div>'+(draw.status==='completed'||readonly?'':'<button type="button" onclick="SCSTournament.markTournamentCompleted()">✓ Mark Tournament Completed</button>')+'</section>':'';var normalSummary=!byeSelection&&draw.matches.length&&!(assistStep===3&&!livePage)?'<div class="scs-tm-tournament-dashboard"><div class="scs-tm-tournament-title"><span class="scs-tm-kicker">KNOCKOUT · '+(livePage?'LIVE TOURNAMENT':'ASSIST · STEP 2 OF 4')+'</span><h2>'+esc(draw.title||'Tournament')+'</h2><span class="scs-tm-pattern-state">'+(livePage?(draw.status==='completed'?'Tournament Completed':draw.live===true?'Tournament in progress':'Ready to start tournament'):(patternEditable?'Review the bracket, then save the tournament':'Tournament pattern locked'))+'</span></div><div class="scs-tm-side-summary"><div><small>LEFT SIDE</small><b>'+Number(draw.leftCount||Math.ceil(draw.entries.length/2))+' Teams</b><em>'+((draw.leftByeIds||[]).length)+' '+(((draw.leftByeIds||[]).length)===1?'BYE':'BYEs')+'</em></div><div><small>RIGHT SIDE</small><b>'+Number(draw.entries.length-(draw.leftCount||Math.ceil(draw.entries.length/2)))+' Teams</b><em>'+((draw.rightByeIds||[]).length)+' '+(((draw.rightByeIds||[]).length)===1?'BYE':'BYEs')+'</em></div></div><div class="scs-tm-dashboard-actions">'+(livePage&&!readonly?'<span data-ko-save-progress-status role="status" aria-live="polite"></span>':'')+(patternEditable?'<button type="button" class="scs-tm-edit-pattern" onclick="SCSTournament.editPattern()">✎ <span>Edit Pattern</span></button>':'')+'</div></div>':'';var assistReturn='';var oldBracketScroll=root.querySelector('#scsTmScroll');if(oldBracketScroll)bracketScrollState={left:oldBracketScroll.scrollLeft,top:oldBracketScroll.scrollTop};root.innerHTML=assistReturn+championBanner+(byeSelection?patternEditorCard():normalSummary)+(byeSelection||readonly||assistStep===3||assistStep===2?'':tournamentPoolCard()+tournamentTeamsCard())+'<div class="scs-tm-workspace"'+(draw.live===true?' data-live-tournament="true"':'')+'>'+(assistStep===2&&!byeSelection&&!readonly?'<div class="scs-tm-swap-toolbar"><span id="scsTmSwapStatus" role="status">Tap a team to select it for swapping.</span><button id="scsTmSwapUndo" type="button" onclick="SCSTournament.undoTeamSwap()"'+(swapUndo?'':' hidden')+'>Undo Swap</button></div>':'')+(scanImage?'<aside class="scs-tm-reference"><strong>Original photo</strong><img src="'+scanImage+'" alt="Original tournament bracket"></aside>':'')+'<main class="scs-tm-main">'+(byeSelection?'<div class="scs-tm-pattern-preview-heading"><strong>Pattern preview · Left and Right to Center</strong><span>Review the BYE positions and connections before approving this pattern.</span></div>':'')+diagram()+'</main></div>'+(assistStep===2&&!readonly?'<div class="scs-ko-players-done"><button type="button" onclick="SCSTournament.assistCloseStep()">Done</button></div>':'')+(!byeSelection&&livePage?(readonly&&!draw.live?spectatorMatchList():(tournamentStarted()?liveTournamentPanel():tournamentStartPanel())):'');if(retainedEntryPopup)root.appendChild(retainedEntryPopup);if(renderRevision!==koRenderRevision||!root||root.hidden)return;arrangeBracketControls();hydrateTournamentPlayerCards();organizeTournamentTabs();if(renderRevision!==koRenderRevision)return;finalizeBracketViewport(true);bindGestures();hydrateTournamentPlayerCards();bindKoScoreCards();swapDecorate();}
 async function saveTournament(){if(readonly)return false;if(savedPatternEditing&&byeSelection)return confirmByeSelection();if(!draw||!String(draw.title||'').trim()||String(draw.title).trim().toLocaleLowerCase()==='tournament'){alert('Enter a specific tournament name before saving.');return}if(!assistReady(3)){alert('Confirm team assignments in Step 3 before saving.');return}if(!draw.matches||!draw.matches.length){alert('Create the knockout bracket first.');return}var previous=draw.live;var previousPage=draw.livePage;if(!draw.live){draw.live=false;draw.livePage=false;}draw.assistFinalized=true;try{if(saveFn)await saveFn(draw);await localTournamentSave(draw);await koSaveCloudNow(draw);assistSaved=true;try{localStorage.removeItem(koDraftKey())}catch(e){}assistStep=0;selected=null;swapEntryId=null;if(koMain){koShowHome()}else assistIndex();}catch(e){draw.live=previous;draw.livePage=previousPage;draw.assistFinalized=false;alert(e.message||'Could not save tournament.')}}
@@ -1564,7 +1572,8 @@ function latestCompletedPlayerKeys(games){
 function matchNeedsRest(m,recent){return !!(recent&&recent.size&&playerKeysForMatch(m).some(function(n){return recent.has(n)}))}
 function playableTournamentMatches(){
   if(!draw||!draw.live||!window.SCSCourtCenter||!SCSCourtCenter.liveState)return [];
-  var games=SCSCourtCenter.liveState().games||[],assigned=new Set(games.filter(function(g){return g.tournament_match!=null}).map(function(g){return Number(g.tournament_match)}));
+  var state=SCSCourtCenter.liveState();if(!sameSavedTournament(draw,state.tournament))return [];
+  var games=state.games||[],assigned=new Set(games.filter(function(g){return g.tournament_match!=null}).map(function(g){return Number(g.tournament_match)}));
   var busyNames=new Set();games.filter(function(g){return g.court_center_status!=='approved'}).forEach(function(g){(g.pair1||[]).concat(g.pair2||[]).forEach(function(n){busyNames.add(String(n).trim().toLowerCase())})});
   var recent=latestCompletedPlayerKeys(games);
   return draw.matches.filter(function(m){if(assigned.has(Number(m.id))||draw.results[m.id])return false;var x=matchInfo(m.id);if(!x)return false;var a=splitTeam(x.a).players,b=splitTeam(x.b).players,v=a.concat(b).map(function(n){return String(n).trim().toLowerCase()});return a.length===2&&b.length===2&&new Set(v).size===4&&!v.some(function(n){return busyNames.has(n)})&&!/^(Winner|Loser) of |^Entry \d+$/.test(x.a)&&!/^(Winner|Loser) of |^Entry \d+$/.test(x.b)}).sort(function(a,b){return Number(matchNeedsRest(a,recent))-Number(matchNeedsRest(b,recent))||Number(matchDisplayNumber(a.id))-Number(matchDisplayNumber(b.id))});
@@ -1773,7 +1782,7 @@ async function approveLive(id){
    draw.results[id]=result.bracketResult;await localTournamentSave(draw);render();return true;
   }catch(e){window.SCSiFix?.report('knockout-approval',e);alert(e.message||'Could not approve this match.');return false;}finally{koApprovalFlights.delete(key);}
  }
- var g=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id);
+ var g=window.SCSCourtCenter&&SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id,draw);
  if(!g)return;
  if(g.score_status!=='scored'){alert('Complete the score first.');return;}
  if(!window.SCSCourtCenter||typeof SCSCourtCenter.approve!=='function')return;
@@ -1782,7 +1791,7 @@ async function approveLive(id){
  // Do not publish an approved bracket result until Court Center confirms approval.
  try{
   await SCSCourtCenter.approve(g.ccid);
-  var approvedGame=SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id);
+  var approvedGame=SCSCourtCenter.tournamentGame&&SCSCourtCenter.tournamentGame(id,draw);
   if(!approvedGame||approvedGame.court_center_status!=='approved')throw new Error('Match approval was not confirmed.');
   koCaptureMatchScore(id,approvedGame);
   if(!draw.results)draw.results={};
@@ -1835,7 +1844,7 @@ async function selectAssignmentCourt(court){if(!draw||!draw.live)return false;if
  if(draw!==assigningDraw||draw.assigningMatch!==assigningId||readonly)return false;
  var unavailable=SCSTournamentOrder.check(draw,draw.assigningMatch);if(unavailable){alert(unavailable);return false;}
  if(!draw||!draw.assigningMatch)return;
- var id=Number(draw.assigningMatch),cc=window.SCSCourtCenter,state=cc.liveState(),games=state.games||[];
+ var id=Number(draw.assigningMatch),cc=window.SCSCourtCenter,state=cc.liveState();if(!sameSavedTournament(draw,state.tournament)){alert('Reopen this event Match Center.');return false;}var games=state.games||[];
  if(!draw._scsCloudTournamentId){draw._scsCloudTournamentId=state.tournament?._scsCloudTournamentId||crypto.randomUUID();await localTournamentSave(draw);}
  var occupied=games.find(function(g){return Number(g.court)===Number(court)&&g.court_center_status!=='approved'&&Number(g.tournament_match)!==id});
  if(occupied){alert('Court is occupied. Select a free court.');return false;}
@@ -1865,8 +1874,8 @@ async function changeLiveCourts(delta){if(readonly)return false;if(root?._scsEve
   render();
  }catch(e){alert(e.message||'Unable to change court count.')}
 }
-function openCourtScore(id){if(!draw||!draw.live)return false;if(readonly)return false;var match=window.SCSCourtCenter&&SCSCourtCenter.scoringMatch&&SCSCourtCenter.scoringMatch(id);if(match&&window.SCSScoring&&typeof SCSScoring.openGroupMatch==='function'){SCSScoring.openGroupMatch(match,function(){if(root)root.hidden=false;});return true}alert('Scoring match is unavailable. Reopen Match Center and try again.');return false}
-function startCourtMatch(id){if(!draw||!draw.live)return false;if(readonly)return false;if(!window.SCSCourtCenter||!SCSCourtCenter.startTournamentMatch){alert('Match Center is still loading.');return}SCSCourtCenter.startTournamentMatch(id).then(function(ok){if(!ok)throw new Error('Match assignment is unavailable. Reopen Match Center and try again.');render();openCourtScore(id)}).catch(function(e){alert((e&&e.message)||'Could not start this match.');})}
+function openCourtScore(id){if(!draw||!draw.live)return false;if(readonly)return false;var match=window.SCSCourtCenter&&SCSCourtCenter.scoringMatch&&SCSCourtCenter.scoringMatch(id,draw);if(match&&window.SCSScoring&&typeof SCSScoring.openGroupMatch==='function'){SCSScoring.openGroupMatch(match,function(){if(root)root.hidden=false;});return true}alert('Scoring match is unavailable. Reopen Match Center and try again.');return false}
+function startCourtMatch(id){if(!draw||!draw.live)return false;if(readonly)return false;if(!window.SCSCourtCenter||!SCSCourtCenter.startTournamentMatch){alert('Match Center is still loading.');return}SCSCourtCenter.startTournamentMatch(id,draw).then(function(ok){if(!ok)throw new Error('Match assignment is unavailable. Reopen Match Center and try again.');render();openCourtScore(id)}).catch(function(e){alert((e&&e.message)||'Could not start this match.');})}
 
 function approved(id,winner){if(readonly)return false;var info=matchInfo(id);if(!info||winner!==info.a&&winner!==info.b)throw Error('Winner must match a team in the bracket');draw.results[id]={winner:winner,loser:winner===info.a?info.b:info.a};render()}
 

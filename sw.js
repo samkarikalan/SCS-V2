@@ -2,7 +2,7 @@
 /* Sports Club Scheduler service worker — complete installed-app updates. */
 const APP_BASE = new URL('./', self.location.href);
 const CACHE_PREFIX = 'scs-repo-cache-' + encodeURIComponent(APP_BASE.pathname) + '-';
-const CACHE_NAME = CACHE_PREFIX + 'Rev2-20261213-Staging-011';
+const CACHE_NAME = CACHE_PREFIX + 'Rev2-20261214-Staging-012';
 const APP_SHELL = './index.html?v=Rev1';
 
 const ASSETS = [
@@ -24,7 +24,7 @@ const ASSETS = [
   './scs-icon-180.png?v=V921', './scs-icon-192.png?v=V921', './scs-icon-512.png?v=V921', './scs-icon-maskable-512.png?v=V921',
   './sport-theme.js?v=003',
   APP_SHELL,
-  './shared-court-popup.js?v=Rev1-20261211-Full-151', './scs-api.js?v=Rev1-20261212-Full-209', './tournament-engine.js?v=Rev1-20261211-Full-151', './team-tournament.js?v=Rev1-20261212-Full-211', './shared-match-center.js?v=Rev1-20261211-Full-157', './group-tournament.js?v=Rev1-20261212-Full-211', './tournament-team-picker.js?v=V911', './tournament-players-page.js?v=Rev1-20261211-Full-151', './tournament-bracket.js?v=Rev1-20261212-Full-211', './pickleball-scoring.js?v=V965-R3', './scoring.js?v=Rev1-20261212-Full-211', './standalone-scoring.js?v=V965-R3', './court-center.js?v=Rev1-20261211-Full-151', './offline-db.js?v=V149', './full-schedule.js?v=V626', './snapshot.js?v=V911', './unfinished-rounds.js?v=V939', './supabase.js?v=Rev2-20261213-Staging-011', './auth.js?v=Rev1-20261211-Full-151',
+  './shared-court-popup.js?v=Rev1-20261211-Full-151', './scs-api.js?v=Rev1-20261212-Full-209', './tournament-engine.js?v=Rev1-20261211-Full-151', './team-tournament.js?v=Rev1-20261212-Full-211', './shared-match-center.js?v=Rev1-20261211-Full-157', './group-tournament.js?v=Rev1-20261212-Full-211', './tournament-team-picker.js?v=V911', './tournament-players-page.js?v=Rev1-20261211-Full-151', './tournament-bracket.js?v=Rev2-20261214-Staging-012', './pickleball-scoring.js?v=V965-R3', './scoring.js?v=Rev1-20261212-Full-211', './standalone-scoring.js?v=V965-R3', './court-center.js?v=Rev2-20261214-Staging-012', './offline-db.js?v=V149', './full-schedule.js?v=V626', './snapshot.js?v=V911', './unfinished-rounds.js?v=V939', './supabase.js?v=Rev2-20261213-Staging-011', './auth.js?v=Rev1-20261211-Full-151',
   './authUI.js?v=002', './subscription.js?v=005', './HomeScreen.js?v=006', './role-workspaces.js?v=Rev1-20261211-Full-151', './round-walkthrough.js?v=V911', './scoreboard-walkthrough.js?v=V911', './knockout-walkthrough.js?v=V911', './workspace-help.js?v=V965-R3', './member-home-empty.js?v=V911',
   './engjap.js?v=V939', './main.js?v=008', './games.js?v=V939',
   './round-assistant.js?v=V919', './offline-rounds.js?v=V939', './rounds.js?v=V939', './mbm.js?v=V626', './players.js?v=V919',
