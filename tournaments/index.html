@@ -105,14 +105,14 @@
 
   <script src="supabase.js?v=Rev2-20261213-Staging-011" defer></script>
   <script src="tournament-entry.js?v=Rev2-20261214-Staging-020" defer></script>
-  <script src="tournament-local.js?v=Rev2-20261214-Staging-022" defer></script>
+  <script src="tournament-local.js?v=Rev2-20261214-Staging-026" defer></script>
 
   <script src="club-sport.js?v=V939" defer></script>
   <script src="sport-pwa.js?v=Rev1-20261211-Full-151" defer></script>
   <script src="single-login.js?v=002" defer></script>
   <script src="tournament-score-sync.js?v=Rev2-20261214-Staging-016" defer></script>
   <script src="tournament-assignment-order.js?v=Rev1-20261211-Full-151" defer></script>
-  <link rel="stylesheet" href="tournament-rev1.css?v=Rev2-20261214-Staging-025">
+  <link rel="stylesheet" href="tournament-rev1.css?v=Rev2-20261214-Staging-026">
   <script src="tournament-courts.js?v=Rev2-20261214-Staging-022" defer></script>
   <script src="event-court-pool.js?v=Rev2-20261214-Staging-016" defer></script>
   <script src="workspace-bounds.js?v=Rev1-20261211-Full-153" defer></script>
@@ -389,10 +389,40 @@ function scsMyTournamentDisplayStatus(row){
  if(scsMyTournamentCompleted(row))return 'completed';
  return scsMyTournamentStarted(row)?'live':row.status||'draft';
 }
+function scsRowTime(row){return Date.parse(row.updated_at||row.created_at)||0;}
+function scsDraftGroups(rows){
+ const groups=[],drafts=new Map();
+ for(const row of rows){
+  const name=String(row.title||'').trim();
+  if(!name||!row.state?._scsMainTournament||scsMyTournamentDisplayStatus(row)!=='draft'){
+   groups.push([row]);continue;
+  }
+  // Group visually only. Keep independent open and delete actions for every ID.
+  const key=JSON.stringify([row.club_id,row.format,name]);
+  if(!drafts.has(key)){const group=[];drafts.set(key,group);groups.push(group);}
+  drafts.get(key).push(row);
+ }
+ for(const group of drafts.values())group.sort((a,b)=>scsRowTime(b)-scsRowTime(a));
+ return groups;
+}
 function scsGroupKnockoutTournamentRows(rows){
  // Only actual parent tournament records belong on My Tournaments.
  const parents=new Map(),aliases=new Map(),result=[];
- for(const row of rows){const state=row.state||{};if(state._scsMainTournament!==true)continue;const id=state._scsClientTournamentId||state.id||row.id,key=row.format+':'+id;if(parents.has(key))continue;const parent={...row,_scsParentClientId:id,_scsLeagueRows:[]};parents.set(key,parent);result.push(parent);for(const ref of [row.id,state.id,state._scsClientTournamentId])if(ref)aliases.set(String(ref),parent);}
+ for(const row of rows){
+  const state=row.state||{};
+  if(state._scsMainTournament!==true)continue;
+  const id=state._scsClientTournamentId||state.id||row.id,key=row.format+':'+id;
+  let parent=parents.get(key);
+  if(!parent){
+   parent={...row,_scsParentClientId:id,_scsLeagueRows:[]};
+   parents.set(key,parent);result.push(parent);
+  }else{
+   const rank=r=>scsMyTournamentCompleted(r)?2:scsMyTournamentStarted(r)?1:0;
+   if(rank(row)>rank(parent)||rank(row)===rank(parent)&&scsRowTime(row)>scsRowTime(parent))
+    Object.assign(parent,row,{_scsParentClientId:id,_scsLeagueRows:[]});
+  }
+  for(const ref of [row.id,state.id,state._scsClientTournamentId])if(ref)aliases.set(String(ref),parent);
+ }
  for(const row of rows){const state=row.state||{};if(state._scsMainTournament)continue;const ref=state._scsParentTournamentId||state._scsTeamMainId||state._scsKoMainId,parent=ref&&aliases.get(String(ref));if(!parent)continue;parent._scsLeagueRows.push(row);if(new Date(row.updated_at||0)>new Date(parent.updated_at||0))parent.updated_at=row.updated_at;}
  return result.map(function(row){
   // A main tournament is Completed only when explicitly marked so.
@@ -435,7 +465,7 @@ function scsPaintTournamentRows(options){
  const rows=options?.rows||scsMyTournamentRows.filter(r=>scsMyTournamentFilter==='completed'?scsMyTournamentCompleted(r):!scsMyTournamentCompleted(r));
  if(options&&!rows.length){box.innerHTML='<div class="scs-tmgr-empty">No live tournaments yet.</div>';return}
  if(!rows.length){box.innerHTML='<div class="scs-tmgr-empty">'+(scsMyTournamentFilter==='completed'?'No completed tournaments for this club.':'No active tournaments yet. Start a new tournament below.')+'</div>';return}
- box.innerHTML=rows.map(function(row){
+ function card(row){
   const format=row.format==='team'?'team':row.format==='group'?'group':'knockout';
   const label=(row.state||{})._scsMainTournament?'TOURNAMENT':format==='team'?'TEAM':format==='group'?'GROUP STAGE + KNOCKOUT':'KNOCKOUT';
   const completed=scsMyTournamentCompleted(row);
@@ -453,6 +483,11 @@ function scsPaintTournamentRows(options){
   const menu=row._scsLocalOnly?'':`<details class="scs-tm-card-menu"><summary aria-label="Options for ${title}">⋯</summary><div class="scs-tm-card-menu-panel"><button type="button" class="scs-tmgr-tournament-delete" data-delete-tournament="${scsTournamentEscape(row.id||'')}" onclick="scsDeleteTournament(event,decodeURIComponent('${id}'),'${format}',decodeURIComponent('${encodeURIComponent(row.title||'Tournament').replace(/'/g,'%27')}'))">Delete tournament</button></div></details>`;
   return '<article class="scs-tmgr-tournament-card '+format+'"><header class="scs-tm-card-top"><small class="scs-tm-card-format"><span aria-hidden="true">'+(completed?'♜':format==='knockout'?'▦':format==='group'?'◎':'♧')+'</span> '+label+'</small><span class="scs-tm-status scs-tm-status-'+tone+'">'+status+'</span>'+menu+'</header><button type="button" class="scs-tmgr-tournament-open" onclick="'+onOpen+'"><strong class="scs-tm-card-title'+(options?.home&&String(row.title||'Tournament').length>28?' scs-tm-long-title':'')+'">'+title+'</strong><time class="scs-tm-card-date"'+(date.datetime?' datetime="'+date.datetime+'"':'')+'>'+scsTournamentEscape(date.label)+'</time><span class="scs-tm-card-action">'+action+'<span aria-hidden="true">→</span></span></button></article>';
 
+ }
+ box.innerHTML=scsDraftGroups(rows).map(group=>{
+  const [first,...others]=group;
+  if(!others.length)return card(first);
+  return '<div class="scs-draft-stack">'+card(first)+'<details><summary style="cursor:pointer;padding:14px 8px">Other drafts with this name ('+others.length+')</summary>'+others.map(card).join('')+'</details></div>';
  }).join('');
 }
 async function scsOpenMyCompletedTournament(id,format){
