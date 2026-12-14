@@ -5,8 +5,19 @@
  function active(){if(selection&&selection.owner!==owner())selection=null;return selection;}
  function forParent(parent){const s=active();return s&&aliases(parent).some(id=>s.aliases.includes(id))?s:null;}
  function allowsState(state){const s=active();if(!s||s.role!=='event')return true;if(state?._scsMainTournament)return false;const logical=String(state?._scsCourtPoolEventId||state?._scsGroupEventId||state?._scsKoEventId||state?._scsClientTournamentId||'');const parent=String(state?._scsParentTournamentId||state?._scsKoMainId||state?._scsTeamMainId||'');return logical===s.eventId&&s.aliases.includes(parent);}
+ function savedParent(format){const name=format==='group'?'scs_group_multi_event_v1':format==='team'?'scs_team_main_tournament_v1':'scs_knockout_multi_event_v1';let state;try{state=JSON.parse(localStorage.getItem(name)||'null');}catch(_){}return state;}
+ function refreshEvents(row){
+  const parent=row.state,format=row.format||parent._scsTournamentFormat||'knockout';
+  const saved=savedParent(format);
+  if(!saved?._scsMainTournament||!Array.isArray(saved.events))return row;
+  const cloud=parent._scsCloudTournamentId||row.id;
+  if(cloud&&saved._scsCloudTournamentId&&String(cloud)!==String(saved._scsCloudTournamentId))return row;
+  const ids=aliases(parent).concat(row.id?[String(row.id)]:[]);
+  if(!aliases(saved).some(id=>ids.includes(id)))return row;
+  return {...row,state:{...parent,events:saved.events}};
+ }
  async function exit(){
-  if(returning)return;returning=true;const target=lastEntry;selection=null;window.TournamentNavigation?.close?.();
+  if(returning)return;returning=true;const target=lastEntry;if(target?.owner===owner())target.row=refreshEvents(target.row);selection=null;window.TournamentNavigation?.close?.();
   try{if(target?.owner===owner()){
    const sourceId=(window.scsTournamentParentStack||[]).at(-1)?.id||'scsTournamentContinue';
    const accepted=await enter(target.row);
@@ -34,7 +45,7 @@
   }
   form.querySelector('[data-entry-overview]').onclick=()=>open('admin','landing');form.querySelector('[data-entry-admin-open]').onclick=()=>open('admin','overview');form.onsubmit=e=>{e.preventDefault();if(expanded)open(expanded);};overlay.append(form);document.body.append(overlay);
  });}
- async function enterSaved(format){const name=format==='group'?'scs_group_multi_event_v1':format==='team'?'scs_team_main_tournament_v1':'scs_knockout_multi_event_v1';let state;try{state=JSON.parse(localStorage.getItem(name)||'null');}catch(_){}return state?enter({format,state,title:state.title}):true;}
+ async function enterSaved(format){const state=savedParent(format);return state?enter({format,state,title:state.title}):true;}
  window.SCSTournamentEntry=Object.freeze({enter,enterSaved,active,forParent,allowsState,exit});
  document.addEventListener('click',e=>{const s=active();if(!s)return;const back=e.target.closest?.('[data-event-return-home]');if(back){e.preventDefault();e.stopImmediatePropagation();exit();}},true);
 })();
