@@ -48,6 +48,10 @@
   if(snap?.profile?.id!==accountId || !['clubs','memberships','managerGrants','pending'].every(k=>Array.isArray(snap[k])))return;
   clubsCache={accountId,sessionToken,snap,revision:data.revision};
  }
+ // Display only. Never use this count for permissions.
+ window.scsV2ClubCount=()=>clubsCache && clubsCache.accountId===authGetUser()?.id &&
+   clubsCache.sessionToken===_getLocalToken()
+   ? new Set(clubsCache.snap.clubs.map(c=>c.id).filter(Boolean)).size : undefined;
  let pendingClubs;
  window.scsV2MyClubs=async function(accountId){
   const sessionToken=_getLocalToken();

@@ -1580,3 +1580,34 @@ html:root body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scs
 html:root body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay):is([data-event-identity],[data-event-manager-page=true]):not(.scs-api-home-host):not([data-assist-only="true"])[data-scs-tournament-theme] .scs-ko-champion .scs-ko-final-winner{background:color-mix(in srgb,#20b981 13%,var(--scs-ui-surface))!important}
 html:root body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay):is([data-event-identity],[data-event-manager-page=true]):not(.scs-api-home-host):not([data-assist-only="true"])[data-scs-tournament-theme] .scs-ko-champion :is(.scs-ko-champion-title,.scs-ko-final-detail strong,.scs-ko-final-scores),html:root body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay):is([data-event-identity],[data-event-manager-page=true]):not(.scs-api-home-host):not([data-assist-only="true"])[data-scs-tournament-theme] .scs-tm-height-control{color:var(--scs-ui-text)!important}
 html:root body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay):is([data-event-identity],[data-event-manager-page=true]):not(.scs-api-home-host):not([data-assist-only="true"])[data-scs-tournament-theme] .scs-ko-champion :is(.scs-ko-champion-status,.scs-ko-final-detail small),html:root body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay):is([data-event-identity],[data-event-manager-page=true]):not(.scs-api-home-host):not([data-assist-only="true"])[data-scs-tournament-theme] .scs-tm-bracket-shell .scs-tm-gesture-hint{color:var(--scs-ui-muted)!important}
+
+#scsRoleWorkspaceChooser.scs-tournament-app-welcome .scs-manager-start {
+  --mint:#a4f5dc;
+  --base:var(--scs-ui-surface,var(--welcome-card,#181d26));
+  box-sizing:border-box;width:100%;min-width:0;padding:16px;border-radius:28px;
+  background:linear-gradient(115deg,color-mix(in srgb,#0b4139 83%,var(--base)),color-mix(in srgb,#181b22 88%,var(--base)) 90%);
+  border:1px solid #92dec933;color:#fff;text-align:left;
+}
+#scsRoleWorkspaceChooser .scs-manager-start .manager-summary{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:center;gap:12px;padding:4px 0 12px;margin-bottom:14px;border-bottom:1px solid #ffffff26;overflow-wrap:anywhere}
+#scsRoleWorkspaceChooser .manager-summary svg{width:46px;height:46px;padding:10px;box-sizing:border-box;background:#ffffff09;border:1px solid #ffffff18;border-radius:14px;color:#72e1c5}
+#scsRoleWorkspaceChooser .manager-summary strong{font-size:18px;line-height:1.3}
+#scsRoleWorkspaceChooser .manager-club{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px;min-height:36px;font-size:15px;color:#c7d2df}
+#scsRoleWorkspaceChooser .scs-manager-start button{cursor:pointer;border:0;box-shadow:none;padding:0;font:inherit;font-weight:650;min-height:44px;width:auto;background:transparent;color:#78e5ca}
+#scsRoleWorkspaceChooser .scs-manager-start button.manager-enter{display:block;width:100%;background:var(--mint);color:#062823;border-radius:15px;min-height:48px;font-size:16px}
+#scsRoleWorkspaceChooser .scs-manager-start button:active{opacity:.8}
+
+.scs-spotlight .scs-result-title,.scs-spotlight summary{display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.scs-result-title b{font-size:21px}
+.scs-result-title span{font-size:12px;white-space:nowrap;border-radius:20px;padding:5px 9px;background:#ffffff19}
+.scs-spotlight .scs-podium-row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:9px;margin:16px 0;overflow-wrap:anywhere}
+.scs-podium-row{--medal:#ffda79}
+.scs-podium-row+.scs-podium-row{--medal:#dbe6f3}
+.scs-podium-row span{font-size:23px}
+.scs-podium-row small{display:block;font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:1.3px;margin-bottom:3px;color:var(--medal)!important}
+.scs-podium-row b{font-size:17px;color:white!important}
+.scs-podium-row strong{font-size:20px;max-width:6em;text-align:right;color:var(--medal)!important}
+.scs-spotlight summary{cursor:pointer;border-top:1px solid #ffffff38;padding-top:10px;min-height:36px;font-size:13px;color:#ffffffd9}
+.scs-spotlight summary::-webkit-details-marker{display:none}
+.scs-spotlight summary b{white-space:nowrap}
+.scs-spotlight summary b:after{content:' ⌄'}
+.scs-spotlight details[open] summary b:after{content:' ⌃'}

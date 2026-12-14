@@ -203,24 +203,30 @@
     if(window.SCSSportContext?.appModule==='tournaments'){
       if(window.TournamentNavigation)TournamentNavigation.close();
       overlay.classList.add('scs-tournament-app-welcome');
-      // Group the existing independent buttons without changing their handlers.
-      const clubButton=overlay.querySelector('#scsCentralClubCard');
-      const enterButton=overlay.querySelector('#scsWelcomeEnter');
-      const clubPanel=document.createElement('div');
-      clubPanel.className='scs-tournament-welcome-club-panel';
-      clubButton.before(clubPanel);
-      clubPanel.append(clubButton,enterButton);
+      const panel=document.createElement('section');
+      panel.className='scs-manager-start';
+      panel.innerHTML=`<div class="manager-summary">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v6a5 5 0 0 1-10 0zM7 6H2q0 7 6 7m9-7h5q0 7-6 7m-4 2v5m-4 0h8"/></svg>
+        <div><strong>Tournament Manager</strong><div class="manager-club"><span></span><button type="button">Change club</button></div></div>
+      </div><button type="button" class="manager-enter"></button>`;
+      overlay.querySelector('#scsCentralClubCard').replaceWith(panel);
+      overlay.querySelector('#scsWelcomeEnter').remove();
+      const club=typeof getMyClub==='function'?getMyClub():sharedClubIdentity();
+      const change=panel.querySelector('.manager-club button');
+      const enter=panel.querySelector('.manager-enter');
+      panel.querySelector('.manager-club span').textContent=club?.id?(club.name||'Active club'):'No club selected';
+      const count=window.scsV2ClubCount?.() ?? window.authGetUser?.()?.membershipCount;
+      if(!club?.id || !(count>1)) change.remove();
+      else change.onclick=openCentralMyClubs;
+      enter.textContent=club?.id?'Enter →':'Select club →';
+      enter.setAttribute('aria-label',club?.id?'Enter Tournament Manager':'Select club');
+      enter.onclick=club?.id?()=>selectRole('tournament').catch(error=>{if(typeof showToast==='function')showToast(error.message);}):openCentralMyClubs;
       tournamentWelcomeAccount=typeof authGetUser==='function'?authGetUser()?.id||null:null;
       overlay.querySelector('#scsRoleChooserTitle').textContent='Welcome to SCS Tournaments';
       overlay.querySelector('.scs-role-brand > span').textContent='Tournament Manager';
       overlay.querySelector('.scs-welcome-tagline').textContent='Create · Organise · Manage';
-      overlay.querySelector('#scsWelcomeEnter b').textContent='Enter Tournament Manager';
-      overlay.querySelector('#scsWelcomeEnter').dataset.roleChoice='tournament';
-      overlay.querySelector('#scsWelcomeEnter').onclick=()=>selectRole('tournament').catch(error=>{if(typeof showToast==='function')showToast(error.message);});
-      const active=typeof getMyClub==='function'?getMyClub():null;
-      overlay.querySelector('.scs-central-club-label').textContent=active?.id?'ACTIVE CLUB':'MY CLUB / LOGIN';
       const help=overlay.querySelector('#scsWelcomeSettings');help.textContent='?';help.setAttribute('aria-label','Tournament welcome help');
-      help.onclick=()=>{const sheet=document.createElement('dialog');sheet.id='scsWelcomeModeSettings';sheet.setAttribute('aria-labelledby','scsTournamentWelcomeHelpTitle');sheet.innerHTML='<header><h2 id="scsTournamentWelcomeHelpTitle">Getting started</h2><button type="button" aria-label="Close help">×</button></header><p>Choose or log in to your club, then select Enter Tournament Manager to view and manage its tournaments.</p>';sheet.querySelector('button').onclick=()=>sheet.close();sheet.addEventListener('close',()=>{sheet.remove();help.focus();});document.body.append(sheet);sheet.showModal();};
+      help.onclick=()=>{const sheet=document.createElement('dialog');sheet.id='scsWelcomeModeSettings';sheet.setAttribute('aria-labelledby','scsTournamentWelcomeHelpTitle');sheet.innerHTML='<header><h2 id="scsTournamentWelcomeHelpTitle">Getting started</h2><button type="button" aria-label="Close help">×</button></header><p>Choose or log in to your club, then select Enter to view and manage its tournaments.</p>';sheet.querySelector('button').onclick=()=>sheet.close();sheet.addEventListener('close',()=>{sheet.remove();help.focus();});document.body.append(sheet);sheet.showModal();};
 
     }
 

@@ -194,7 +194,7 @@ function progressModel(options,states,sessions,live=[]){
  const knockouts=Array.from({length:Math.max(count,...koRows.map(x=>x.state._scsGroupKnockoutStage!=null?Number(x.state._scsGroupKnockoutStage)+1:1),0)},(_,i)=>{
   const selected=own.filter(c=>c.kind==='knockout'&&(c.stage==null?i===0:Number(c.stage)===i)),st=koRows.find(x=>(x.state._scsGroupKnockoutStage==null?i===0:Number(x.state._scsGroupKnockoutStage)===i))?.state;
   const entrants=group?(group.config?.qualificationMode==='overall'?1:positive(group.config?.groups))*positive(i===0?group.config?.top:group.config?.bottom):positive(st?.entries?.length),expected=selected.length?selected.length:Math.max(0,entrants-1)+(st?.third===true&&entrants>=4?1:0);
-  return {name:count===1?'Knockout':'Knockout '+(i+1),...summary(selected,expected),generated:!!selected.length,waiting:group?'Awaiting group results':'Not generated',round:selected.find(c=>c.status==='playing')?.heading||selected.find(c=>c.status!=='finished')?.heading|| (selected.length?'Completed':'')};
+  return {finalists:overviewFinal(st,live,selected),name:count===1?'Knockout':'Knockout '+(i+1),...summary(selected,expected),generated:!!selected.length,waiting:group?'Awaiting group results':'Not generated',round:selected.find(c=>c.status==='playing')?.heading||selected.find(c=>c.status!=='finished')?.heading|| (selected.length?'Completed':'')};
  });
  const teams=group?Object.values(group.assignments||{}).filter(a=>Array.isArray(a)&&a.some(Boolean)).length:positive(event.teams)||Math.max(0,...rows.map(x=>x.state.entries?.length||x.state.clubs?.length||0));
  const team=rows.find(x=>Array.isArray(x.state.encounters))?.state,teamExpected=team?positive(team.clubs?.length)*Math.max(0,positive(team.clubs?.length)-1)/2*positive(team.matchesPerEncounter):0;const stats=summary(own,groups.reduce((n,g)=>n+g.total,0)+knockouts.reduce((n,k)=>n+k.total,0)+teamExpected);return {id:event.id,hasGroup:!!group,name:event.title||group?.title||'Event',teams,groups,knockouts,...stats};});
@@ -319,6 +319,28 @@ function modeMarkup(data,mode='matches',event='',fixedEvent=false){
  return (fixedEvent?'':'<div data-progress-view-controls class="scs-progress-view-controls"><div class="scs-progress-modes" role="group" aria-label="Progress view">'+['matches','workload','courts'].map(m=>'<button type="button" data-progress-mode="'+m+'" aria-pressed="'+(mode===m)+'">'+m[0].toUpperCase()+m.slice(1)+'</button>').join('')+'</div><label><span class="sr-only">Event</span><select data-progress-event-select aria-label="Progress event"><option value="">All events</option>'+data.events.map(e=>'<option value="'+esc(e.id)+'" '+(selected===e?'selected':'')+'>'+esc(e.name)+'</option>').join('')+'</select></label></div>')+'<div class="scs-progress-donut" role="img" aria-label="'+esc(mode==='matches'?view.approved+' of '+view.total+' matches approved':center+' '+label)+'" style="background:conic-gradient('+(gradient||'#537b9e 0% 100%')+')"><div><strong>'+esc(center)+'</strong><span>'+label+'</span></div></div><p class="scs-progress-detail">'+esc(note)+'</p><div class="scs-progress-legend">'+segments.map(e=>'<span><i style="background:'+e.color+'"></i><span>'+esc(e.name)+' <b>'+esc(e.text)+'</b>'+(e.note?'<small>'+esc(e.note)+'</small>':'')+'</span></span>').join('')+'</div>';
 }
 
+function overviewFinal(st,live,selected){
+ const matches=st?.matches?.filter(m=>!m.third)||[];
+ const final=matches.find(m=>m.final)||matches.at(-1);
+ const result=final&&st.results?.[final.id];
+ if(!result?.winner||!result.loser)return null;
+ const row=st._scsCloudTournamentId&&live.find(m=>!m.deleted&&m.tournament_id===st._scsCloudTournamentId&&String(m.match_key)===String(final.id));
+ const score=row?row.data?.score:st.matchScores?.[final.id]||final.scoreboard||selected.find(c=>String(c.matchId)===String(final.id))?.score;
+ const key=v=>(Array.isArray(v)?v:String(v).split(' / ')).map(x=>String(x).trim()).sort().join(' / ');
+ const names=score?.names||[],half=names.length/2;
+ const sides=[key(names.slice(0,half)),key(names.slice(half))];
+ const index=sides.indexOf(key(result.winner));
+ const sets=Array.isArray(score?.completedSets)?score.completedSets.map(x=>x.score||[x.a,x.b]):[];
+ const valid=index>=0&&sides[1-index]===key(result.loser)&&sets.every(x=>x[0]!=null&&x[1]!=null);
+ return [result.winner,result.loser].map((name,i)=>({name,score:valid?sets.map(x=>x[i?1-index:index]).join(' | '):''}));
+}
+function spotlight(e,content){
+ if(!e.total||e.approved!==e.total||!e.knockouts.length||!e.knockouts.every(k=>k.finalists))return '';
+ const colour=eventCourtColor(e);
+ const rows=e.knockouts.map(k=>(e.knockouts.length>1?'<h4>'+esc(k.name)+'</h4>':'')+k.finalists.map(({name,score},i)=>
+  '<div class="scs-podium-row"><span aria-hidden="true">'+(i?'🥈':'🏆')+'</span><div><small>'+(i?'Runner-up':'Winner')+'</small><b>'+esc(name)+'</b></div><strong>'+esc(score)+'</strong></div>').join('')).join('');
+ return '<article class="scs-progress-event scs-spotlight" data-progress-event="'+esc(e.id)+'" style="background:linear-gradient(115deg,#0003,#0008),'+esc(colour)+' !important;color:white!important"><div class="scs-result-title"><b>'+esc(e.name)+'</b><span>✓ Completed</span></div>'+rows+'<details><summary><span>'+e.teams+' teams · '+e.approved+'/'+e.total+' approved</span><b>Details</b></summary>'+content+'</details></article>';
+}
 function progressMarkup(data,title,updated,mode='matches',event='',embedded=false,scope=''){
  const selected=data.events.find(e=>String(e.id)===String(event)),view=selected||data,visibleEvents=selected?[selected]:data.events;
  const courts=selected?Math.max(selected.allocated,selected.occupied):data.courts,free=selected?selected.idle:data.free;
@@ -335,7 +357,7 @@ function progressMarkup(data,title,updated,mode='matches',event='',embedded=fals
   return '<article class="scs-progress-event scs-page-progress" data-progress-event="'+esc(selected?.id||event)+'">'+compactBar(view,'')+legend+(view.planned?'<p class="scs-progress-detail">'+view.planned+' matches not generated yet</p>':'')+groups+'</article>';
  }
  const segment=[['approved','#38d66b'],['playing','#23a9f6'],['approval','#ffd056'],['remaining','#537b9e']];let angle=0;const stops=segment.map(([k,color])=>{const start=angle;angle+=data.total?data[k]/data.total*100:0;return color+' '+start+'% '+angle+'%';});
- return (embedded?'<section class="scs-progress-summary">'+modeMarkup(data,'matches',event,true)+'</section>':'<header class="scs-progress-heading"><p>'+esc(title)+'</p><small data-progress-updated>'+esc(updated)+'</small></header><section class="scs-progress-summary"><h3>Tournament progress</h3>'+modeMarkup(data,mode,event)+'<div class="scs-progress-metrics"><span><b>'+visibleEvents.length+'</b>Events</span><span><b>'+(mode==='matches'?view.teams:courts)+'</b>'+(mode==='matches'?'Teams':'Courts')+'</span><span><b>'+(mode==='matches'?view.percent+'%':free)+'</b>'+(mode==='matches'?'Approved':'Free')+'</span></div>'+(view.total?'':'<p>Match fixtures have not been generated yet.</p>')+'</section><h3 class="scs-progress-events-title">Events</h3>')+visibleEvents.map(e=>'<article class="scs-progress-event" data-progress-event="'+esc(e.id)+'">'+(embedded?'':'<header><h3>'+esc(e.name)+'</h3><span>'+e.teams+' teams</span></header>')+bar(e,'Event progress')+eventLegend(e)+(embedded&&!e.hasGroup?'':'<section class="scs-progress-stage"><h4>Group progress</h4>'+(e.groups.length?e.groups.map(g=>'<div class="scs-progress-group">'+bar(g,g.name,true)+'</div>').join(''):'<p>'+(e.hasGroup?'Group fixtures not generated yet.':'Not applicable to this event format.')+'</p>')+'</section>')+(embedded&&!e.knockouts.length?'':'<section class="scs-progress-stage is-knockout"><h4>Knockout progress</h4>'+(e.knockouts.length?e.knockouts.map(k=>'<div class="scs-progress-group"><h5>'+esc(k.name)+'</h5>'+(k.generated?bar(k,k.percent===100?'Completed':k.round||'Knockout matches')+detail(k):bar(k,'Planned knockout matches')+'<p>'+esc(k.waiting)+'</p>')+'</div>').join(''):'<p>No knockout stage configured.</p>')+'</section>')+'</article>').join('')+(visibleEvents.length?'':'<p>No events added yet.</p>');
+ return (embedded?'<section class="scs-progress-summary">'+modeMarkup(data,'matches',event,true)+'</section>':'<header class="scs-progress-heading"><p>'+esc(title)+'</p><small data-progress-updated>'+esc(updated)+'</small></header><section class="scs-progress-summary"><h3>Tournament progress</h3>'+modeMarkup(data,mode,event)+'<div class="scs-progress-metrics"><span><b>'+visibleEvents.length+'</b>Events</span><span><b>'+(mode==='matches'?view.teams:courts)+'</b>'+(mode==='matches'?'Teams':'Courts')+'</span><span><b>'+(mode==='matches'?view.percent+'%':free)+'</b>'+(mode==='matches'?'Approved':'Free')+'</span></div>'+(view.total?'':'<p>Match fixtures have not been generated yet.</p>')+'</section><h3 class="scs-progress-events-title">Events</h3>')+visibleEvents.map(e=>{const content=bar(e,'Event progress')+eventLegend(e)+(embedded&&!e.hasGroup?'':'<section class="scs-progress-stage"><h4>Group progress</h4>'+(e.groups.length?e.groups.map(g=>'<div class="scs-progress-group">'+bar(g,g.name,true)+'</div>').join(''):'<p>'+(e.hasGroup?'Group fixtures not generated yet.':'Not applicable to this event format.')+'</p>')+'</section>')+(embedded&&!e.knockouts.length?'':'<section class="scs-progress-stage is-knockout"><h4>Knockout progress</h4>'+(e.knockouts.length?e.knockouts.map(k=>'<div class="scs-progress-group"><h5>'+esc(k.name)+'</h5>'+(k.generated?bar(k,k.percent===100?'Completed':k.round||'Knockout matches')+detail(k):bar(k,'Planned knockout matches')+'<p>'+esc(k.waiting)+'</p>')+'</div>').join(''):'<p>No knockout stage configured.</p>')+'</section>');return (!embedded&&spotlight(e,content))||'<article class="scs-progress-event" data-progress-event="'+esc(e.id)+'">'+(embedded?'':'<header><h3>'+esc(e.name)+'</h3><span>'+e.teams+' teams</span></header>')+content+'</article>';}).join('')+(visibleEvents.length?'':'<p>No events added yet.</p>');
 }
 
 
@@ -350,6 +372,8 @@ function patchProgressMarkup(host,html){
    if(!current){target.append(desired.cloneNode(true));continue;}
    if(current.nodeType!==desired.nodeType||current.nodeName!==desired.nodeName){current.replaceWith(desired.cloneNode(true));continue;}
    if(current.nodeType!==1){if(current.nodeValue!==desired.nodeValue)current.nodeValue=desired.nodeValue;continue;}
+   if(current.tagName==='DETAILS'&&current.open&&target.closest('.scs-spotlight')&&target.dataset.progressEvent===desired.parentElement.dataset.progressEvent)desired.open=true;
+   if(current.matches('.scs-spotlight')&&current.dataset.progressEvent!==desired.dataset.progressEvent)current.querySelector('details')?.removeAttribute('open');
    for(const attr of Array.from(current.attributes))if(!desired.hasAttribute(attr.name))current.removeAttribute(attr.name);
    for(const attr of Array.from(desired.attributes))if(current.getAttribute(attr.name)!==attr.value)current.setAttribute(attr.name,attr.value);
    patchChildren(current,desired);
