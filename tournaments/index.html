@@ -105,7 +105,7 @@
 
   <script src="supabase.js?v=Rev2-20261213-Staging-011" defer></script>
   <script src="tournament-entry.js?v=Rev2-20261214-Staging-020" defer></script>
-  <script src="tournament-local.js?v=Rev2-20261214-Staging-021" defer></script>
+  <script src="tournament-local.js?v=Rev2-20261214-Staging-022" defer></script>
 
   <script src="club-sport.js?v=V939" defer></script>
   <script src="sport-pwa.js?v=Rev1-20261211-Full-151" defer></script>
@@ -113,7 +113,7 @@
   <script src="tournament-score-sync.js?v=Rev2-20261214-Staging-016" defer></script>
   <script src="tournament-assignment-order.js?v=Rev1-20261211-Full-151" defer></script>
   <link rel="stylesheet" href="tournament-rev1.css?v=Rev2-20261214-Staging-021">
-  <script src="tournament-courts.js?v=Rev2-20261214-Staging-021" defer></script>
+  <script src="tournament-courts.js?v=Rev2-20261214-Staging-022" defer></script>
   <script src="event-court-pool.js?v=Rev2-20261214-Staging-016" defer></script>
   <script src="workspace-bounds.js?v=Rev1-20261211-Full-153" defer></script>
   <script src="scoreboard-app.js?v=Rev1-20261211-Full-151" defer></script>
@@ -228,6 +228,7 @@ function scsTournamentDataStatus(message,retry=false){
  }
 }
 async function scsLoadClubTournamentData(force=false){
+ document.getElementById('scsHomeNewTournament').hidden=!scsTournamentCanManage();
  const user=typeof authGetUser==='function'?authGetUser():null,club=typeof getMyClub==='function'?getMyClub():null,key=scsTournamentScopeKey(),current=()=>key===scsTournamentScopeKey();
  if(!user?.id||!club?.id){scsRefreshHomeLiveTournaments([]);scsTournamentDataStatus(!user?.id?'Sign in to load your club tournaments.':'Select a club to load its tournaments.');return false;}
  if(scsTournamentDataFlights.has(key))return scsTournamentDataFlights.get(key);
@@ -316,6 +317,7 @@ async function scsTournamentRefreshClubAccess(){
  function paint(){
   var allowed=scsTournamentCanManage();
   controls.forEach(function(action){var button=document.querySelector('#scsTournamentSideMenu button[onclick*="'+action+'"]');if(button){button.hidden=false;button.classList.toggle("scs-tmgr-restricted",!allowed);button.setAttribute("aria-disabled",String(!allowed));button.title=allowed?"":(id?"Club owner or authorized manager required":"Use My Club login to manage tournaments") }});
+  document.getElementById('scsHomeNewTournament').hidden=!allowed;
   var note=document.getElementById('scsTournamentClubAccessNote');
   if(note){note.hidden=allowed;note.textContent=id?'Tournament management requires club owner or authorized manager access. Viewing and standalone scoring remain available.':'You can view tournaments and use standalone Score a Match without a club.'}
  }
@@ -439,9 +441,7 @@ async function scsOpenMyCompletedTournament(id,format){
 function scsRefreshHomeLiveTournaments(rows){
  const box=document.getElementById('scsTournamentHomeLiveList');if(!box)return;
  if(!Array.isArray(rows))return scsLoadClubTournamentData(true);
- const guides=document.getElementById('scsTournamentHomeGuides');
  const liveRows=scsGroupKnockoutTournamentRows(rows).filter(row=>!scsMyTournamentCompleted(row)&&scsMyTournamentDisplayStatus(row)==='live');
- if(guides)guides.hidden=liveRows.length>0;
  scsRenderMyTournamentRows({box,home:true,rows:liveRows});
 }
 async function scsTournamentManagerMyTournaments(){if(!scsTournamentCanManage()&&!await window.SCSEventEditor?.canBrowse?.()){scsTournamentRequireClub();return;}scsMyTournamentFilter='live';return scsTournamentManagerContinue();}
@@ -687,6 +687,15 @@ function scsStartKnockoutTournament(){
   <link rel="stylesheet" href="app.css?v=Rev1-20261211-Full-157">
 <style>
 #scsTournamentHomeLive{margin-top:28px}
+#scsTournamentManager #scsHomeNewTournament[hidden]{display:none!important}
+#scsTournamentManager #scsHomeNewTournament:not([hidden]){
+ position:fixed;z-index:5;right:calc(20px + env(safe-area-inset-right,0px));bottom:calc(22px + env(safe-area-inset-bottom,0px));
+ display:grid!important;place-items:center;width:58px!important;height:58px!important;padding:0!important;border-radius:50%!important;
+ background:var(--scs-ui-accent,#91efda)!important;color:var(--scs-ui-on-accent,#072c32)!important;
+ border:1px solid #ffffff55;box-shadow:0 5px 18px #0005;touch-action:manipulation
+}
+#scsTournamentManager #scsHomeNewTournament:active{transform:scale(.95)}
+#scsTournamentManager:has(#scsHomeNewTournament:not([hidden])) .scs-tmgr-simple{padding-bottom:calc(98px + env(safe-area-inset-bottom,0px))!important}
 #scsTournamentHomeLiveList{display:grid;gap:18px}
 </style></head>
 <body>
@@ -4190,16 +4199,11 @@ window.scsActivityReturnHome=function(){
       <span class="scs-tmgr-simple-brand">Tournament Manager</span>
       <button type="button" class="scs-workspace-help" aria-label="Help" onclick="SCSWorkspaceHelp.open(this)">?</button>
     </div>
-    <section id="scsTournamentHomeGuides" class="scs-home-guide-links" aria-labelledby="scsTournamentGuidesTitle">
-      <h2 id="scsTournamentGuidesTitle">Guides</h2>
-      <button type="button" onclick="SCSWorkspaceHelp.openGuide('register',this)"><span aria-hidden="true">♙</span><span><strong>Register Players</strong><small>Add players for your tournaments</small></span><span aria-hidden="true">›</span></button>
-      <button type="button" onclick="SCSWorkspaceHelp.openGuide('knockout',this)"><span aria-hidden="true">⑂</span><span><strong>Knockout Guide</strong><small>Follow the highlighted setup steps</small></span><span aria-hidden="true">›</span></button>
-      <button type="button" onclick="SCSWorkspaceHelp.openGuide('group',this)"><span aria-hidden="true">▦</span><span><strong>Round Robin + Knockout</strong><small>Set up groups and knockout stages</small></span><span aria-hidden="true">›</span></button>
-    </section>
     <section id="scsTournamentHomeLive" class="scs-home-guide-links" aria-labelledby="scsTournamentLiveTitle"><h2 id="scsTournamentLiveTitle">Live</h2><div id="scsTournamentHomeLiveList" class="scs-tmgr-tournament-list" aria-live="polite"></div></section>
     <p id="scsTournamentClubAccessNote" class="scs-tmgr-simple-hint" hidden>To create or manage tournaments, log in to a club from My Club. You can still watch tournaments or use Score a Match.</p>
 
   </section>
+  <button hidden id="scsHomeNewTournament" type="button" aria-label="Create tournament" title="New Tournament" onclick="scsTournamentManagerStart()"><svg aria-hidden="true" viewBox="0 0 24 24" width="30" height="30"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></svg></button>
   <div class="scs-tmgr-side-shade" onclick="scsTournamentMenuToggle(false)" hidden></div>
   <nav id="scsTournamentSideMenu" class="scs-tmgr-side-menu" aria-label="Tournament navigation" aria-hidden="true">
     <div class="scs-tmgr-side-top"><strong data-scs-active-club-name>SCS</strong><button type="button" onclick="scsTournamentMenuToggle(false)" aria-label="Close tournament menu">×</button></div>
