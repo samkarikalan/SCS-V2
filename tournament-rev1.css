@@ -1440,3 +1440,10 @@ html body :is(#scsGroupTournament#scsGroupTournament#scsGroupTournament,#scsTour
 html body #scsTournamentAccessChoice .scs-tournament-access-content:has(> .scs-entry-card.is-expanded:not([hidden])) > .scs-entry-card:not(.is-expanded) {
   filter: brightness(0.45);
 }
+
+/* V2 staging 013: three-second approval receipt, visual only. */
+[data-scs-approval-holding] > :not([data-scs-approved-hold]) {display:none!important;}
+[data-scs-approved-hold] {display:block;width:100%;min-width:0;}
+[data-scs-approved-hold] .scs-approved-hold-label {text-align:center;font-weight:700;color:var(--text,#e9f5ed);padding:8px 0;margin:0;}
+.scs-compact-court[data-scs-approval-holding] {opacity:1!important;}
+.scs-compact-court [data-scs-approved-hold] > .scs-compact-match-copy {padding:11px 13px;}

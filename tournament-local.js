@@ -236,6 +236,7 @@ async function reconcileMatchReceipts(s,matches){
   if(!match||match.deleted||match.club_id!==s.clubId)continue;let confirmed=false;
   if(publication){const pairs=equal(match.data?.pair1,publication.pair1)&&equal(match.data?.pair2,publication.pair2),generation=Number(match.data?.assignment_revision||0)===Number(publication.assignmentRevision||0);confirmed=pairs&&generation&&(['submitted','approved'].includes(match.status)||['assigned','playing'].includes(match.status)&&Number(match.court)===Number(publication.court)&&(!publication.started||match.status==='playing'));}
   else if(row.operation==='approve')confirmed=match.status==='approved';
+  else if(row.operation==='manual')confirmed=match.status==='approved'&&match.data?.manual_result===true&&match.data?.manual_request===record.revision;
   else if(record.table==='match_scores'){const score=window.SCSLiveMatches?.scorePayload?.(row.score);confirmed=!!score&&equal(match.data?.score,score)&&(match.data?.winner||null)===(row.winner||null)&&(!row.finish||['submitted','approved'].includes(match.status));}
   if(!confirmed)continue;const receipt={id:match.id,tournamentId:match.tournament_id,matchKey:match.match_key,revision:match.revision,status:match.status,confirmedBy:'server-match-feed'};
   await acknowledge({key:record.key,owner:s,scope:s.key,table:record.table,revision:record.revision,row:clone(row),remove:false},{...clone(row),serverReceipt:receipt});
@@ -283,7 +284,15 @@ async function manageLiveMatch(match,operation,fields){
  if(!['reassign','unassign','manual'].includes(operation))throw Error('Unknown match action.');if(operation!=='manual')await window.SCSEventEditor?.assignmentCheck?.({...match.event,_scsCloudTournamentId:match.tournament_id,_scsParentTournamentId:match.parent_key});const s=scope();if(!s)throw Error('Sign in before changing a match.');await ready(s);
  const previous=records.get(key(s,'match_actions',match.id));if(previous?.pending&&(!previous.blocked||previous.errorCode!=='MATCH_CHANGED'))throw Error('This match has a change waiting to sync. Retry Sync before changing it again.');
  const row={id:match.id,operation,fields:clone(fields||{}),expectedRevision:match.revision,title:(match.event.title||'Tournament')+' · Match '+match.match_key,matchRef:{id:match.id,tournamentId:match.tournament_id,matchKey:match.match_key}};if(previous?.pending)row.previousAttempt=clone(previous.row);
- await enqueue(s,'match_actions',row);await confirmRecord('match_actions',match.id);await SCSLiveMatches.refresh(true);return SCSLiveMatches.values().find(m=>m.id===match.id);
+ await enqueue(s,'match_actions',row);await confirmRecord('match_actions',match.id);
+ if(operation==='manual'){
+  const receipt=SCSLiveMatches.values().find(m=>m.id===match.id);
+  if(receipt?.status!=='approved')throw Error('Result saved; approval has not been confirmed. Retry Sync.');
+  await ingestLiveMatches([receipt]);
+  if(scope()?.key===s.key)window.dispatchEvent(new CustomEvent('scs-local-match-approved',{detail:{owner:s.key,tournamentId:match.tournament_id}}));
+  return receipt;
+ }
+ await SCSLiveMatches.refresh(true);return SCSLiveMatches.values().find(m=>m.id===match.id);
 }
 async function approveLiveMatch(match){
  const s=scope();if(!s)throw Error('Sign in before approving.');await ready(s);
@@ -294,7 +303,16 @@ async function approveLiveMatch(match){
 async function sendLiveScoreJob(job){
  if(!await SCSLiveMatches.enabled())throw Error('The match-sync Worker is unavailable. Keep the saved result and retry after updating it.');
  const cached=job.row.operation==='approve'?SCSLiveMatches.values().find(m=>m.id===job.row.id):null,all=cached?[cached]:await SCSLiveMatches.refresh(),match=all.find(m=>m.id===job.row.id);if(!match)throw Error('Assigned match not found.');
- if(['reassign','unassign','manual'].includes(job.row.operation)){if(job.row.operation==='manual'&&match.status==='approved'&&match.data.manual_request===job.revision)return clone(job.row);const result=await SCSLiveMatches.apply({...match,revision:job.row.expectedRevision},job.row.operation,job.row.fields,job.revision,job.editorGrant);return {...clone(job.row),serverReceipt:{id:result.id,revision:result.revision,status:result.status}};}
+ if(job.row.operation==='manual'){
+  const own=r=>r?.id===job.row.matchRef.id&&r.tournament_id===job.row.matchRef.tournamentId&&String(r.match_key)===String(job.row.matchRef.matchKey)&&r.data?.manual_result===true&&r.data?.manual_request===job.revision;
+  // Do not resubmit a manual result if its first request already reached the server.
+  let result=own(match)?match:await SCSLiveMatches.apply({...match,revision:job.row.expectedRevision},'manual',job.row.fields,job.revision,job.editorGrant);
+  if(!own(result)||!['submitted','approved'].includes(result.status))throw Object.assign(Error('The server did not confirm this manual result.'),{code:'MATCH_CHANGED'});
+  if(result.status==='submitted')result=await SCSLiveMatches.apply(result,'approve',{},job.revision+':approve',job.editorGrant,job.revision);
+  if(!own(result)||result.status!=='approved')throw Error('Manual result saved; approval is pending. Retry Sync.');
+  return {...clone(job.row),serverReceipt:{id:result.id,revision:result.revision,status:result.status}};
+ }
+ if(['reassign','unassign'].includes(job.row.operation)){const result=await SCSLiveMatches.apply({...match,revision:job.row.expectedRevision},job.row.operation,job.row.fields,job.revision,job.editorGrant);return {...clone(job.row),serverReceipt:{id:result.id,revision:result.revision,status:result.status}};}
  if(job.row.operation==='approve'){if(match.status!=='approved')await SCSLiveMatches.apply(match,'approve',{},job.revision,job.editorGrant);return clone(job.row);}
  const result=await SCSLiveMatches.apply(match,'score',{score:SCSLiveMatches.scorePayload(job.row.score),winner:job.row.winner,finish:job.row.finish},job.revision);
  if(job.row.winner&&(!['submitted','approved'].includes(result.status)||result.data.winner!==job.row.winner||!equal(result.data.score,SCSLiveMatches.scorePayload(job.row.score))))throw Error('The server has not confirmed this finished result. Keep the local result and retry submission.');
