@@ -1689,3 +1689,15 @@ html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-en
 
 /* Event court allocation is shown only in Assign & Approve, not Event or Draw & Results. */
 html body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay):not(:has(nav [aria-current="page"]:is([data-group-nav="match"],[data-team-nav="match"],[data-tm-nav="match"],[data-tm-tab="match"],[data-ko-nav="match"]))) [data-event-court-pool-status]{display:none!important}
+
+/* Live home card: independent viewer/share actions above the existing full-card open target. */
+html:root body #scsTournamentHomeLive .scs-tm-card-body{display:flex;align-items:center;gap:12px;min-width:0}
+html:root body #scsTournamentHomeLive .scs-tm-card-body>.scs-tmgr-tournament-open{flex:1;min-width:0;width:auto}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer{position:relative;z-index:3;flex:0 0 auto;width:94px;display:flex;flex-direction:column;gap:1px;padding:3px;border:1px solid #97b4d035;border-radius:14px;background:#809ab51c;color:var(--ink)}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer[hidden]{display:none!important}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer button{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:4px 2px;min-height:44px;width:100%;border:0;border-radius:10px;background:transparent!important;color:inherit!important;box-shadow:none!important;font:inherit;font-weight:650;font-size:13px;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer button:first-child{flex-direction:column;gap:2px;font-size:14px}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer button+button{border-top:1px solid #97b4d035;border-radius:0 0 10px 10px}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer svg{width:16px;height:16px;flex:none}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer button:first-child svg{width:22px;height:22px}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer button:focus-visible{outline:2px solid currentColor;outline-offset:1px}

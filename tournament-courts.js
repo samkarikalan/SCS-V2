@@ -727,6 +727,13 @@ function sharingSave(key,link){
  window.dispatchEvent(new CustomEvent('scs-player-link',{detail:key}));
 }
 const viewerURL=token=>'https://scs-app.com/Viewer/#'+token;
+// Reuse the publisher's existing link; never publish or fetch a new token from a live card.
+function playerViewerLink(id){
+ if(!id||!authGetUser()?.id||!getMyClub()?.id)return '';
+ const link=sharingGet(sharingKey(id));
+ return link&&String(link.id)===String(id)&&link.expires>Date.now()&&link.publisher&&/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(link.token||'')?viewerURL(link.token):'';
+}
+
 const scheduleDone=p=>p.status==='completed'||p.completed===true;
 async function sharingDigest(value){
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)));
@@ -916,5 +923,5 @@ function openSchedule(overlay,form,parent,trigger){
  back.focus({preventScroll:true});load();
 }
 
-window.SCSTournamentCourts={openSchedule,eventProgressMarkup,rememberEventProgress,courtReferenceModel,courtReferenceMarkup,compactEventControls,mountEventIassign,iAssignOwnsEvent,iAssignCanSend,eventCourtColor,mount,model,assignmentModel,matchList,progressModel,progressMarkup,workloadModel,modeMarkup,durationMinutes,ruleSignature,durationSetting};
+window.SCSTournamentCourts={playerViewerLink,openSchedule,eventProgressMarkup,rememberEventProgress,courtReferenceModel,courtReferenceMarkup,compactEventControls,mountEventIassign,iAssignOwnsEvent,iAssignCanSend,eventCourtColor,mount,model,assignmentModel,matchList,progressModel,progressMarkup,workloadModel,modeMarkup,durationMinutes,ruleSignature,durationSetting};
 })();

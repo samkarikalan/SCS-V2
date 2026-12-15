@@ -112,8 +112,8 @@
   <script src="single-login.js?v=002" defer></script>
   <script src="tournament-score-sync.js?v=Rev2-20261214-Staging-016" defer></script>
   <script src="tournament-assignment-order.js?v=Rev1-20261211-Full-151" defer></script>
-  <link rel="stylesheet" href="tournament-rev1.css?v=Rev2-20261215-Staging-034">
-  <script src="tournament-courts.js?v=Rev2-20261215-Staging-033" defer></script>
+  <link rel="stylesheet" href="tournament-rev1.css?v=Rev2-20261215-Staging-035">
+  <script src="tournament-courts.js?v=Rev2-20261215-Staging-035" defer></script>
   <script src="event-court-pool.js?v=Rev2-20261214-Staging-016" defer></script>
   <script src="workspace-bounds.js?v=Rev1-20261211-Full-153" defer></script>
   <script src="scoreboard-app.js?v=Rev1-20261211-Full-151" defer></script>
@@ -406,6 +406,32 @@ function scsRenderMyTournamentRows(options){
  try{return scsPaintTournamentRows(options);}
  finally{if(status)scsPlaceClubStatus(status);}
 }
+// Live tournament cards use the existing player-schedule publication, not a separate sharing flow.
+function scsLiveViewerMarkup(row,options,tone){
+ if(!options?.home||tone!=='live'||row._scsLocalOnly||!row.state?._scsMainTournament)return '';
+ const id=row.state._scsCloudTournamentId||row.id;
+ if(!id)return '';
+ return '<div class="scs-tm-card-viewer" data-viewer-tournament="'+scsTournamentEscape(String(id))+'" hidden><button type="button" data-viewer-action="open" aria-label="Open tournament viewer"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Viewer</span></button><button type="button" data-viewer-action="share" aria-label="Share viewer link"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.5 6.6-4M8.7 13.5l6.6 4"/></svg><span>Share link</span></button></div>';
+}
+function scsRefreshLiveViewerControls(){
+ document.querySelectorAll('#scsTournamentHomeLiveList [data-viewer-tournament]').forEach(el=>{
+  el.hidden=!window.SCSTournamentCourts?.playerViewerLink?.(el.dataset.viewerTournament);
+ });
+}
+window.addEventListener('scs-player-link',scsRefreshLiveViewerControls);
+window.addEventListener('pageshow',scsRefreshLiveViewerControls);
+window.addEventListener('storage',e=>{if(!e.key||e.key.startsWith('scs_schedule_publish_v30:'))scsRefreshLiveViewerControls();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)scsRefreshLiveViewerControls();});
+document.addEventListener('click',async e=>{
+ const button=e.target.closest?.('#scsTournamentHomeLiveList [data-viewer-action]');if(!button)return;
+ e.preventDefault();e.stopPropagation();
+ const host=button.closest('[data-viewer-tournament]');
+ const url=window.SCSTournamentCourts?.playerViewerLink?.(host.dataset.viewerTournament);
+ if(!url){host.hidden=true;alert('Viewer link unavailable. Publish the player schedule first.');return;}
+ if(button.dataset.viewerAction==='open'){window.open(url,'_blank','noopener,noreferrer');return;}
+ try{if(navigator.share){await navigator.share({title:'Tournament Schedule',url});return;}}catch(error){if(error.name==='AbortError')return;}
+ try{await navigator.clipboard.writeText(url);alert('Viewer link copied.');}catch(_){window.prompt('Copy viewer link:',url);}
+});
 function scsPaintTournamentRows(options){
  const box=options?.box||document.getElementById('scsTournamentContinueList');if(!box)return;
  if(!options)scsSyncMyTournamentTabs();
@@ -428,9 +454,11 @@ function scsPaintTournamentRows(options){
    :`scsOpenContinueTournament(decodeURIComponent('${id}'),'${format}')`;
   if(options?.home)onOpen=onOpen.replace(/\)$/,",'scsTournamentManager')");
   const menu=row._scsLocalOnly?'':`<details class="scs-tm-card-menu"><summary aria-label="Options for ${title}">⋯</summary><div class="scs-tm-card-menu-panel"><button type="button" class="scs-tmgr-tournament-delete" data-delete-tournament="${scsTournamentEscape(row.id||'')}" onclick="scsDeleteTournament(event,decodeURIComponent('${id}'),'${format}',decodeURIComponent('${encodeURIComponent(row.title||'Tournament').replace(/'/g,'%27')}'))">Delete tournament</button></div></details>`;
-  return '<article class="scs-tmgr-tournament-card '+format+'"><header class="scs-tm-card-top"><small class="scs-tm-card-format"><span aria-hidden="true">'+(completed?'♜':format==='knockout'?'▦':format==='group'?'◎':'♧')+'</span> '+label+'</small><span class="scs-tm-status scs-tm-status-'+tone+'">'+status+'</span>'+menu+'</header><button type="button" class="scs-tmgr-tournament-open" onclick="'+onOpen+'"><strong class="scs-tm-card-title'+(options?.home&&String(row.title||'Tournament').length>28?' scs-tm-long-title':'')+'">'+title+'</strong><time class="scs-tm-card-date"'+(date.datetime?' datetime="'+date.datetime+'"':'')+'>'+scsTournamentEscape(date.label)+'</time><span class="scs-tm-card-action">'+action+'<span aria-hidden="true">→</span></span></button></article>';
+  const viewer=scsLiveViewerMarkup(row,options,tone);
+  return '<article class="scs-tmgr-tournament-card '+format+'"><header class="scs-tm-card-top"><small class="scs-tm-card-format"><span aria-hidden="true">'+(completed?'♜':format==='knockout'?'▦':format==='group'?'◎':'♧')+'</span> '+label+'</small><span class="scs-tm-status scs-tm-status-'+tone+'">'+status+'</span>'+menu+'</header>'+(viewer?'<div class="scs-tm-card-body">':'')+'<button type="button" class="scs-tmgr-tournament-open" onclick="'+onOpen+'"><strong class="scs-tm-card-title'+(options?.home&&String(row.title||'Tournament').length>28?' scs-tm-long-title':'')+'">'+title+'</strong><time class="scs-tm-card-date"'+(date.datetime?' datetime="'+date.datetime+'"':'')+'>'+scsTournamentEscape(date.label)+'</time><span class="scs-tm-card-action">'+action+'<span aria-hidden="true">→</span></span></button>'+(viewer?viewer+'</div>':'')+'</article>';
 
  }).join('');
+ if(options?.home)scsRefreshLiveViewerControls();
 }
 async function scsOpenMyCompletedTournament(id,format){
  // Open the saved tournament's existing event home, not the legacy live viewer.
