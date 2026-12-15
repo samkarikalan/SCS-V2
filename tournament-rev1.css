@@ -1678,3 +1678,11 @@ html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-en
 .ts-publish>div button{flex:1}
 .ts-publish>button:last-of-type{border:0!important;background:transparent!important;color:var(--scs-ui-text,#ffc4b7)!important}
 .ts-publish [role=status]{font-size:.8rem;margin-bottom:0}
+
+/* Overview: inactive/completed summaries reuse the current theme. */
+.scs-overview-disclosure>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;min-height:36px;list-style:none;overflow-wrap:anywhere}
+.scs-overview-disclosure>summary::-webkit-details-marker{display:none}
+.scs-overview-disclosure>summary>span{font-size:13px;text-align:right;color:var(--scs-ui-muted,inherit)}
+.scs-overview-disclosure>summary>span:after{content:' ⌄'}
+.scs-overview-disclosure[open]>summary>span:after{content:' ⌃'}
+.scs-overview-disclosure[open]>div{padding-top:10px}
