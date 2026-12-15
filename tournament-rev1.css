@@ -1690,18 +1690,40 @@ html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-en
 /* Event court allocation is shown only in Assign & Approve, not Event or Draw & Results. */
 html body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay):not(:has(nav [aria-current="page"]:is([data-group-nav="match"],[data-team-nav="match"],[data-tm-nav="match"],[data-tm-tab="match"],[data-ko-nav="match"]))) [data-event-court-pool-status]{display:none!important}
 
-/* Live home card: independent viewer/share actions above the existing full-card open target. */
-html:root body #scsTournamentHomeLive .scs-tm-card-body{display:flex;align-items:center;gap:12px;min-width:0}
-html:root body #scsTournamentHomeLive .scs-tm-card-body>.scs-tmgr-tournament-open{flex:1;min-width:0;width:auto}
-html:root body #scsTournamentHomeLive .scs-tm-card-viewer{position:relative;z-index:3;flex:0 0 auto;width:94px;display:flex;flex-direction:column;gap:1px;padding:3px;border:1px solid #97b4d035;border-radius:14px;background:#809ab51c;color:var(--ink)}
+/* Live home card: equal-height, full-width tournament and viewer actions. */
+html:root body #scsTournamentHomeLive .scs-tm-card-body{
+ --scs-live-action-height:80px;--scs-live-action-radius:14px;
+ --scs-live-open-bg:#285b91;--scs-live-viewer-bg:#17634e;
+ --scs-live-action-text:#fff;--scs-live-open-secondary:#d7eaff;--scs-live-viewer-secondary:#d0f5e8;
+ display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:0;
+}
+html.app-light body #scsTournamentHomeLive .scs-tm-card-body,html body.app-light #scsTournamentHomeLive .scs-tm-card-body{
+ --scs-live-open-bg:#deedff;--scs-live-viewer-bg:#d3f6ed;--scs-live-action-text:#172c40;
+ --scs-live-open-secondary:#305d89;--scs-live-viewer-secondary:#245b4d;
+}
+html:root body #scsTournamentHomeLive .scs-tm-card-body>.scs-tmgr-tournament-open{flex:0 0 auto;min-width:0;width:100%;display:flex;flex-direction:column;align-items:stretch;gap:0!important}
+html:root body #scsTournamentHomeLive .scs-tm-card-body :is(.scs-tm-live-open-row,.scs-tm-card-viewer){
+ display:flex;align-items:center;box-sizing:border-box;width:100%;min-width:0;
+ height:var(--scs-live-action-height);min-height:var(--scs-live-action-height);border:0;border-radius:var(--scs-live-action-radius);
+ color:var(--scs-live-action-text)!important;box-shadow:none;
+}
+html:root body #scsTournamentHomeLive .scs-tm-live-open-row{margin-top:6px;padding:12px 14px;gap:12px;background:var(--scs-live-open-bg);text-align:left}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer{position:relative;z-index:3;padding:0;gap:0;background:var(--scs-live-viewer-bg)}
 html:root body #scsTournamentHomeLive .scs-tm-card-viewer[hidden]{display:none!important}
-html:root body #scsTournamentHomeLive .scs-tm-card-viewer button{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:4px 2px;min-height:44px;width:100%;border:0;border-radius:10px;background:transparent!important;color:inherit!important;box-shadow:none!important;font:inherit;font-weight:650;font-size:13px;white-space:nowrap;cursor:pointer;touch-action:manipulation}
-html:root body #scsTournamentHomeLive .scs-tm-card-viewer button:first-child{flex-direction:column;gap:2px;font-size:14px}
-html:root body #scsTournamentHomeLive .scs-tm-card-viewer button+button{border-top:1px solid #97b4d035;border-radius:0 0 10px 10px}
-html:root body #scsTournamentHomeLive .scs-tm-card-viewer svg{width:16px;height:16px;flex:none}
-html:root body #scsTournamentHomeLive .scs-tm-card-viewer button:first-child svg{width:22px;height:22px}
-html:root body #scsTournamentHomeLive .scs-tm-card-viewer button:focus-visible{outline:2px solid currentColor;outline-offset:1px}
-
-/* Viewer setup hint uses the existing live-card control. */
-html:root body #scsTournamentHomeLive .scs-tm-card-viewer [data-viewer-hint]{font-size:10px;font-weight:500;opacity:.8;white-space:nowrap}
+html:root body #scsTournamentHomeLive .scs-tm-card-body .scs-tm-live-action-copy{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left}
+html:root body #scsTournamentHomeLive .scs-tm-card-body .scs-tm-live-action-title{font:700 16px/1.2 system-ui,sans-serif;color:inherit!important;white-space:normal}
+html:root body #scsTournamentHomeLive .scs-tm-card-body .scs-tm-live-action-subtitle{font:400 12px/1.25 system-ui,sans-serif;white-space:normal;color:var(--scs-live-open-secondary)!important}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer .scs-tm-live-action-subtitle{color:var(--scs-live-viewer-secondary)!important}
+html:root body #scsTournamentHomeLive .scs-tm-card-body svg{width:24px;height:24px;flex:0 0 24px;color:inherit!important}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer button{display:flex;align-items:center;justify-content:center;gap:12px;margin:0!important;padding:12px 14px!important;height:100%!important;min-height:44px;width:auto;border:0!important;border-radius:var(--scs-live-action-radius)!important;background:transparent!important;color:inherit!important;box-shadow:none!important;font:inherit;white-space:normal;cursor:pointer;touch-action:manipulation;min-width:0}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer [data-viewer-action="open"]{flex:1;justify-content:flex-start!important}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer [data-viewer-action="share"]{position:relative;flex:0 0 52px;width:52px!important;padding:0!important}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer [data-viewer-action="share"]::before{content:'';position:absolute;left:0;top:25%;bottom:25%;border-left:1px solid currentColor;opacity:.35;pointer-events:none}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer button:focus-visible{outline:2px solid currentColor!important;outline-offset:-4px}
 html:root body #scsTournamentHomeLive .scs-tm-card-viewer button[hidden]{display:none!important}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer:not([data-viewer-ready="true"]) .scs-tm-live-external,
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer[data-viewer-ready="true"] .scs-tm-live-setup-arrow{display:none!important}
+@media(max-width:365px){
+ html:root body #scsTournamentHomeLive .scs-tm-card-body :is(.scs-tm-live-open-row,.scs-tm-card-viewer [data-viewer-action="open"]){gap:8px;padding-inline:10px!important}
+ html:root body #scsTournamentHomeLive .scs-tm-card-body .scs-tm-live-action-title{font-size:15px}
+}

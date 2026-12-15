@@ -112,7 +112,7 @@
   <script src="single-login.js?v=002" defer></script>
   <script src="tournament-score-sync.js?v=Rev2-20261214-Staging-016" defer></script>
   <script src="tournament-assignment-order.js?v=Rev1-20261211-Full-151" defer></script>
-  <link rel="stylesheet" href="tournament-rev1.css?v=Rev2-20261215-Staging-036">
+  <link rel="stylesheet" href="tournament-rev1.css?v=Rev2-20261215-Staging-037">
   <script src="tournament-courts.js?v=Rev2-20261215-Staging-036" defer></script>
   <script src="event-court-pool.js?v=Rev2-20261214-Staging-016" defer></script>
   <script src="workspace-bounds.js?v=Rev1-20261211-Full-153" defer></script>
@@ -411,7 +411,7 @@ function scsLiveViewerMarkup(row,options,tone){
  if(!options?.home||tone!=='live'||row._scsLocalOnly||!row.state?._scsMainTournament)return '';
  const id=row.state._scsCloudTournamentId||row.id;
  if(!id)return '';
- return '<div class="scs-tm-card-viewer" data-viewer-tournament="'+scsTournamentEscape(String(id))+'" data-viewer-format="'+scsTournamentEscape(row.format||'knockout')+'"><button type="button" data-viewer-action="open" aria-label="Open tournament viewer"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Viewer</span></button><button type="button" data-viewer-action="share" aria-label="Share viewer link"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.5 6.6-4M8.7 13.5l6.6 4"/></svg><span>Share link</span></button></div>';
+ return '<div class="scs-tm-card-viewer" data-viewer-tournament="'+scsTournamentEscape(String(id))+'" data-viewer-format="'+scsTournamentEscape(row.format||'knockout')+'"><button type="button" data-viewer-action="open" aria-label="Open tournament viewer"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="scs-tm-live-action-copy"><span class="scs-tm-live-action-title">Live Viewer</span><span class="scs-tm-live-action-subtitle" data-viewer-hint>Schedule &amp; results</span></span><svg class="scs-tm-live-external" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5h6v6m0-6-9 9m6-1v6H5V8h6"/></svg><svg class="scs-tm-live-setup-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button><button type="button" data-viewer-action="share" aria-label="Share viewer link"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.5 6.6-4M8.7 13.5l6.6 4"/></svg></button></div>';
 }
 function scsRefreshLiveViewerControls(){
  document.querySelectorAll('#scsTournamentHomeLiveList [data-viewer-tournament]').forEach(el=>{
@@ -421,10 +421,8 @@ function scsRefreshLiveViewerControls(){
   open.setAttribute('aria-label',url?'Open tournament viewer':'Enable viewer sharing');
   share.hidden=!url;share.disabled=!url;
   share.style.display=url?'':'none';
-  open.querySelector('span').textContent='Viewer';
-  let hint=el.querySelector('[data-viewer-hint]');
-  if(!url&&!hint){hint=document.createElement('small');hint.dataset.viewerHint='';hint.textContent='Enable sharing';open.append(hint);}
-  if(url&&hint)hint.remove();
+  el.dataset.viewerReady=url?'true':'false';
+  open.querySelector('[data-viewer-hint]').textContent=url?'Schedule & results':'Enable sharing';
  });
 }
 window.addEventListener('scs-player-link',scsRefreshLiveViewerControls);
@@ -464,7 +462,7 @@ function scsPaintTournamentRows(options){
   if(options?.home)onOpen=onOpen.replace(/\)$/,",'scsTournamentManager')");
   const menu=row._scsLocalOnly?'':`<details class="scs-tm-card-menu"><summary aria-label="Options for ${title}">⋯</summary><div class="scs-tm-card-menu-panel"><button type="button" class="scs-tmgr-tournament-delete" data-delete-tournament="${scsTournamentEscape(row.id||'')}" onclick="scsDeleteTournament(event,decodeURIComponent('${id}'),'${format}',decodeURIComponent('${encodeURIComponent(row.title||'Tournament').replace(/'/g,'%27')}'))">Delete tournament</button></div></details>`;
   const viewer=scsLiveViewerMarkup(row,options,tone);
-  return '<article class="scs-tmgr-tournament-card '+format+'"><header class="scs-tm-card-top"><small class="scs-tm-card-format"><span aria-hidden="true">'+(completed?'♜':format==='knockout'?'▦':format==='group'?'◎':'♧')+'</span> '+label+'</small><span class="scs-tm-status scs-tm-status-'+tone+'">'+status+'</span>'+menu+'</header>'+(viewer?'<div class="scs-tm-card-body">':'')+'<button type="button" class="scs-tmgr-tournament-open" onclick="'+onOpen+'"><strong class="scs-tm-card-title'+(options?.home&&String(row.title||'Tournament').length>28?' scs-tm-long-title':'')+'">'+title+'</strong><time class="scs-tm-card-date"'+(date.datetime?' datetime="'+date.datetime+'"':'')+'>'+scsTournamentEscape(date.label)+'</time><span class="scs-tm-card-action">'+action+'<span aria-hidden="true">→</span></span></button>'+(viewer?viewer+'</div>':'')+'</article>';
+  return '<article class="scs-tmgr-tournament-card '+format+'"><header class="scs-tm-card-top"><small class="scs-tm-card-format"><span aria-hidden="true">'+(completed?'♜':format==='knockout'?'▦':format==='group'?'◎':'♧')+'</span> '+label+'</small><span class="scs-tm-status scs-tm-status-'+tone+'">'+status+'</span>'+menu+'</header>'+(viewer?'<div class="scs-tm-card-body">':'')+'<button type="button" class="scs-tmgr-tournament-open" onclick="'+onOpen+'"><strong class="scs-tm-card-title'+(options?.home&&String(row.title||'Tournament').length>28?' scs-tm-long-title':'')+'">'+title+'</strong><time class="scs-tm-card-date"'+(date.datetime?' datetime="'+date.datetime+'"':'')+'>'+scsTournamentEscape(date.label)+'</time>'+(viewer?'<span class="scs-tm-live-open-row"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 2v5m-5 2h10m-8 0v-2h6v2"/></svg><span class="scs-tm-live-action-copy"><span class="scs-tm-live-action-title">Open Tournament</span><span class="scs-tm-live-action-subtitle">Overview &amp; management</span></span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span>':'<span class="scs-tm-card-action">'+action+'<span aria-hidden="true">→</span></span>')+'</button>'+(viewer?viewer+'</div>':'')+'</article>';
 
  }).join('');
  if(options?.home)scsRefreshLiveViewerControls();
