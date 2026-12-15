@@ -2,12 +2,12 @@
 /* Sports Club Scheduler service worker — complete installed-app updates. */
 const APP_BASE = new URL('./', self.location.href);
 const CACHE_PREFIX = 'scs-repo-cache-' + encodeURIComponent(APP_BASE.pathname) + '-';
-const CACHE_NAME = CACHE_PREFIX + 'Rev2-20261215-Staging-037';
+const CACHE_NAME = CACHE_PREFIX + 'Rev2-20261215-Staging-038';
 const APP_SHELL = './index.html?v=Rev1';
 
 const ASSETS = [
   './v2-session.js?v=Rev2-20261215-Staging-036','./qrcode-generator.js?v=V149',
-  './tournament-entry.js?v=Rev2-20261215-Staging-036',
+  './tournament-entry.js?v=Rev2-20261215-Staging-038',
   './scoreboard-guest.js?v=Rev1-20261211-Full-151',
   './app-update.js?v=Rev1-20261211-Full-151',
   './scoreboard-reference.css?v=Rev1-20261211-Full-157',
