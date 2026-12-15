@@ -1701,3 +1701,7 @@ html:root body #scsTournamentHomeLive .scs-tm-card-viewer button+button{border-t
 html:root body #scsTournamentHomeLive .scs-tm-card-viewer svg{width:16px;height:16px;flex:none}
 html:root body #scsTournamentHomeLive .scs-tm-card-viewer button:first-child svg{width:22px;height:22px}
 html:root body #scsTournamentHomeLive .scs-tm-card-viewer button:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+
+/* Viewer setup hint uses the existing live-card control. */
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer [data-viewer-hint]{font-size:10px;font-weight:500;opacity:.8;white-space:nowrap}
+html:root body #scsTournamentHomeLive .scs-tm-card-viewer button[hidden]{display:none!important}

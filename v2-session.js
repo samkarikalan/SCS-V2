@@ -22,7 +22,7 @@
     return originalFetch(WORKER_URL+'/v2'+dest,{...options,body:JSON.stringify(b)});
    }
   }
-  if(url.origin===WORKER_URL && !/^\/(health|v2\/password\/(login|signup|send|reset|provider)|v2\/roster|v2\/clubs\/(search|create|join|verify)|v2\/sub\/(verify|purchase-request|purchase-status|purchase-cancel)|auth\/(google|line)\/(start|device|handoff\/(create|status))|v2\/session\/(login|check|logout))$/.test(url.pathname)){
+  if(url.origin===WORKER_URL && !/^\/(health|v2\/password\/(login|signup|send|reset|provider)|v2\/schedule\/manage|v2\/roster|v2\/clubs\/(search|create|join|verify)|v2\/sub\/(verify|purchase-request|purchase-status|purchase-cancel)|auth\/(google|line)\/(start|device|handoff\/(create|status))|v2\/session\/(login|check|logout))$/.test(url.pathname)){
    return Promise.resolve(Response.json({error:'This feature is unavailable in V2 staging.'},{status:503}));
   }
   return originalFetch(input,options);
