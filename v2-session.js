@@ -38,10 +38,19 @@
    const userAccountId=authGetUser()?.id,currentClub=getMyClub()?.id,sessionToken=_getLocalToken(),tournamentId=parent?._scsCloudTournamentId;
    if(!userAccountId||!currentClub||!sessionToken||!tournamentId||window.SCSTournamentEntry?.forParent?.(parent)?.role!=='admin')throw Error('Tournament admin access required.');
    const editorProof=window.SCSEventEditor?.proofFor?.(parent);if(!editorProof)throw Error('Confirm Tournament Manager access first.');
-   const response=await originalFetch(WORKER_URL+'/v2/tournament/backup',{method:'POST',headers:{'Content-Type':'application/json','X-SCS-App':'tournaments'},body:JSON.stringify({userAccountId,currentClub,sessionToken,tournamentId,editorProof,op,args}),signal:AbortSignal.timeout(20000)});
+   let response;
+   try{response=await originalFetch(WORKER_URL+'/v2/tournament/backup',{method:'POST',headers:{'Content-Type':'application/json','X-SCS-App':'tournaments'},body:JSON.stringify({userAccountId,currentClub,sessionToken,tournamentId,editorProof,op,args}),signal:AbortSignal.timeout(20000)});}catch(e){throw Error(e?.name==='TimeoutError'||e?.name==='AbortError'?'Backup server timed out (DRIVE_TIMEOUT).':'Unable to reach backup server (DRIVE_NETWORK).');}
    if(authGetUser()?.id!==userAccountId||getMyClub()?.id!==currentClub||_getLocalToken()!==sessionToken||window.SCSTournamentEntry?.forParent?.(parent)?.role!=='admin')throw Error('Tournament or account changed.');
-   if([404,503].includes(response.status))throw Error('Google Drive backup service is not active yet. Existing backups are unaffected.');
-   const result=await response.json().catch(()=>null);if(!response.ok||!result||result.error)throw Error(response.status===401||response.status===403?'Tournament admin access required.':'Backup request unavailable. Please retry.');return result;
+   const result=await response.json().catch(()=>null);
+   if(!response.ok||!result||result.error){
+    const messages={DRIVE_WORKER_LINK:'Backup Worker connection failed',DRIVE_OAUTH_DISABLED:'Google authorization is disabled',DRIVE_CONFIG_INVALID:'Google OAuth configuration or backup settings are invalid',DRIVE_STATE_ENCRYPTION_FAILED:'Unable to encrypt OAuth state',DRIVE_PREPARE_FAILED:'Unable to prepare Google authorization',DRIVE_STATE_STORE:'Unable to save OAuth state',DRIVE_STATE_REJECTED:'Google connection request rejected; check connection first',DRIVE_AUTH_CHECK:'Unable to verify tournament administrator',DRIVE_STATUS_STORE:'Unable to read backup status',DRIVE_ADMIN_ACCESS:'Tournament administrator access required',DRIVE_BACKUP_DISABLED:'Backup execution is not enabled'};
+    const code=typeof result?.code==='string'&&Object.hasOwn(messages,result.code)?result.code:null;
+    const known={ 'Drive connection not enabled':'Google Drive connection is disabled', 'Invalid backup settings':'Invalid backup settings', 'Backup service unavailable':'Backup server could not complete the request', 'Unsupported tournament operation':'Backup endpoint is not deployed', 'V2 configuration required':'Main Worker configuration is incomplete', 'Backup execution and recovery not enabled':'Backup execution is not enabled', 'Separate tournament database required':'Tournament database is not configured' };
+    const fallback=response.status===401?'Sign in again':response.status===403?'Tournament administrator access required':response.status===404?'Backup endpoint not found':response.status===503?'Backup server could not complete the request':'Backup request failed';
+    const message=code?messages[code]:typeof result?.error==='string'&&Object.hasOwn(known,result.error)?known[result.error]:fallback;
+    throw Error(message+' ('+(code||'HTTP '+response.status)+'). Existing backups are unaffected.');
+   }
+   return result;
   };
   const roster=window.scsTournamentRosterV2=async(op,args={})=>{
    const userAccountId=authGetUser()?.id,currentClub=getMyClub()?.id,sessionToken=_getLocalToken();
