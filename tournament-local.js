@@ -1173,50 +1173,60 @@ function recoveredRecords(ctx,copy){
   return {key:key(s,'tournaments',id),scope:s.key,table:'tournaments',row,revision:uuid(),draft:true,durable:true,canonical:false,pending:false,publishRequested:false,editProtocol:1,viewTickets:[]};
  });
 }
-async function openBackups(parent){
+async function openBackups(parent,initialSource='local'){
  const ctx=backupContext();
  if(!ctx||ctx.main.row.id!==parent?._scsCloudTournamentId)return alert('Open this tournament in Tournament Manager first.');
- const allowed=()=>backupContext()?.group===ctx.group&&window.scsTournamentCanManage?.()&&window.SCSTournamentEntry?.allowsState?.(parent)!==false;
- if(!allowed())return alert('Tournament manager access required.');
+ const driveAllowed=()=>backupContext()?.group===ctx.group&&window.SCSDriveBackup?.admin?.(parent)===true;
+ const localAllowed=()=>backupContext()?.group===ctx.group&&window.scsTournamentCanManage?.()&&window.SCSTournamentEntry?.allowsState?.(parent)!==false;
+ if(!localAllowed()&&!driveAllowed())return alert('Tournament manager access required.');
  const box=document.createElement('dialog');
- box.setAttribute('aria-label','Local backups');
+ box.setAttribute('aria-label','Tournament backups');
  box.style.cssText='width:min(92vw,420px);max-height:82dvh;overflow:auto;background:var(--scs-ui-surface,#10263b);color:var(--scs-ui-text,white);border:1px solid #8888;border-radius:22px;padding:18px;box-sizing:border-box';
- box.innerHTML='<h3>Local backups</h3><strong></strong><p>Every 5 minutes while open on this device. Recovery creates a separate draft in My Tournaments.</p><p role="status"></p><div></div><button type="button">Close</button>';
+ box.innerHTML='<h3>Tournament backups</h3><strong></strong><div class="scs-backup-source-tabs"><button type="button" data-backup-local>Local</button><button type="button" data-backup-drive>Google Drive</button></div><p data-backup-info></p><p role="status"></p><div data-backup-list></div><button type="button" data-backup-close>Close</button>';
  box.querySelector('strong').textContent=ctx.main.row.title;
- const status=box.querySelector('[role=status]'),list=box.querySelector('div');
- box.querySelector('button').onclick=()=>box.close();
- box.onclose=()=>box.remove();document.body.append(box);box.showModal();
- try{
-  const times=await historyIO(ctx.group);
-  status.textContent=backupErrors.has(ctx.group)?'Last backup failed. Check device storage.':times.length?'Newest first · '+times.length+' of 10':'No backups yet.';
-  for(const time of times){
-   const btn=document.createElement('button');btn.type='button';btn.textContent=new Date(time).toLocaleString()+' · Recover';
-   btn.style.cssText='width:100%;min-height:48px;margin:4px 0;border-radius:12px;background:#ffffff14;color:inherit;border:1px solid #8888';
-   list.append(btn);
-   btn.onclick=async()=>{
-    if(!allowed()||!confirm('Recover '+new Date(time).toLocaleString()+' as a separate local draft? The original stays unchanged.'))return;
-    for(const b of list.children)b.disabled=true;
-    try{
-     const copy=await historyIO(ctx.group,null,time);
-     if(!allowed()||!box.open)throw Error();
-     const fresh=recoveredRecords(ctx,copy);
-     const mirrors=[];
-     for(const r of fresh)if(!r.row.state._scsMainTournament)hydrateLegacy(ctx.s,r.row,(s,name,value)=>{
-      mirrors.push({key:s.key+'|'+name,scope:s.key,name,value});
-     });
-     await transaction(['records','legacy'],tx=>{
-      if(!allowed()||!box.open)throw Error();
-      for(const r of fresh)tx.objectStore('records').add(r);
-      for(const item of mirrors)tx.objectStore('legacy').add(item);
-     });
-     for(const r of fresh)records.set(r.key,r);
-     for(const item of mirrors)mirror(ctx.s,item.name,item.value);
-     list.replaceChildren();status.textContent='Recovered locally. Open My Tournaments to find the recovered draft.';
-    }catch(_){status.textContent='Recovery failed. Reopen backups and check storage and access.';}
-    finally{for(const b of list.children)b.disabled=false;}
-   };
-  }
- }catch(_){status.textContent='Local backups unavailable. Check browser storage.';}
+ const status=box.querySelector('[role=status]'),list=box.querySelector('[data-backup-list]'),info=box.querySelector('[data-backup-info]'),localTab=box.querySelector('[data-backup-local]'),driveTab=box.querySelector('[data-backup-drive]');
+ localTab.hidden=!localAllowed();driveTab.hidden=!driveAllowed();let generation=0,busy=false;
+ box.querySelector('[data-backup-close]').onclick=()=>box.close();box.onclose=()=>{generation++;box.remove();};document.body.append(box);box.showModal();
+ const allowed=source=>source==='drive'?driveAllowed():localAllowed();
+ function cleanRemote(copy){
+  if(!copy||!Array.isArray(copy.rows)||!copy.rows.length||copy.rows.length>5000||String(copy.tournamentId)!==String(ctx.main.row.id)||!Number.isFinite(copy.time)||copy.time<=0)throw Error('Invalid or mismatched tournament backup.');
+  const rows=JSON.parse(JSON.stringify(copy.rows),(k,v)=>{if(['__proto__','constructor','prototype'].includes(k))throw Error('Unsafe backup data.');return /password|token|secret|credential|^(?:_scs)?(?:admin|event|manager|access|match)?pin$|^_scs(?:LocalSync|SyncError|EditorGrant)/i.test(k)?undefined:v;});
+  const ids=new Set();for(const r of rows){if(!r||typeof r.id!=='string'||!r.id||ids.has(r.id)||!['group','team','knockout'].includes(r.format)||!r.state||typeof r.state!=='object'||Array.isArray(r.state))throw Error('Invalid backup rows.');ids.add(r.id);}
+  if(rows.filter(r=>r.state._scsMainTournament).length!==1)throw Error('Invalid tournament family.');
+  const main=rows.find(r=>r.state._scsMainTournament);if(main.id!==ctx.main.row.id||main.state._scsClientTournamentId!==ctx.main.row.state._scsClientTournamentId)throw Error('Tournament mismatch.');
+  return {group:ctx.group,time:copy.time,rows};
+ }
+ async function recover(source,time,load){
+  if(busy||!allowed(source)||!box.open||!confirm('Recover '+new Date(time).toLocaleString()+' as a separate local draft? The original stays unchanged.'))return;
+  busy=true;for(const b of box.querySelectorAll('button:not([data-backup-close])'))b.disabled=true;
+  try{
+   const copy=await load();if(!allowed(source)||!box.open)throw Error('Access changed.');
+   const fresh=recoveredRecords(ctx,copy),mirrors=[];
+   for(const r of fresh)if(!r.row.state._scsMainTournament)hydrateLegacy(ctx.s,r.row,(s,name,value)=>{mirrors.push({key:s.key+'|'+name,scope:s.key,name,value});});
+   await transaction(['records','legacy'],tx=>{if(!allowed(source)||!box.open)throw Error('Access changed.');for(const r of fresh)tx.objectStore('records').add(r);for(const item of mirrors)tx.objectStore('legacy').add(item);});
+   for(const r of fresh)records.set(r.key,r);for(const item of mirrors)mirror(ctx.s,item.name,item.value);
+   list.replaceChildren();status.textContent='Recovered locally. Open My Tournaments to find the recovered draft.';
+  }catch(_){status.textContent='Recovery failed. Reopen backups and check storage and access.';}
+  finally{busy=false;for(const b of box.querySelectorAll('button'))b.disabled=false;}
+ }
+ function historyCard(time,details,load,source){const item=document.createElement('section');item.className='scs-backup-history-card';const date=document.createElement('strong');date.textContent=new Date(time).toLocaleString();const note=document.createElement('small');note.textContent=details;const btn=document.createElement('button');btn.type='button';btn.textContent='Recover as draft';btn.onclick=()=>recover(source,time,load);item.append(date,note,btn);list.append(item);}
+ async function show(source){
+  if(busy||!allowed(source))return;const g=++generation;const live=()=>g===generation&&box.open&&allowed(source);
+  localTab.setAttribute('aria-pressed',String(source==='local'));driveTab.setAttribute('aria-pressed',String(source==='drive'));list.replaceChildren();status.textContent='Loading backups…';
+  info.textContent=source==='local'?'Every 5 minutes while open on this device · Latest 10. Recovery creates a separate draft.':'Server backups in the admin’s Google Drive. Recovery creates a separate draft; live tournament data is unchanged.';
+  try{
+   if(source==='local'){
+    const times=await historyIO(ctx.group);if(!live())return;status.textContent=backupErrors.has(ctx.group)?'Last backup failed. Check device storage.':times.length?'Newest first · '+times.length+' of 10':'No backups yet.';
+    for(const time of times)historyCard(time,'Local device backup',()=>historyIO(ctx.group,null,time),source);
+   }else{
+    const result=await window.SCSDriveBackup.request(parent,'list');if(!live())return;
+    const entries=Array.isArray(result.backups)?result.backups.filter(b=>typeof b.id==='string'&&b.id&&Number.isFinite(b.time)&&b.time>0).sort((a,b)=>b.time-a.time):[];
+    status.textContent=entries.length?'Newest first · '+entries.length+' backups':'No Google Drive backups yet.';
+    for(const b of entries)historyCard(b.time,[b.final?'Final backup':'Google Drive backup',b.lastUpdatedAt?'Last updated: '+new Date(b.lastUpdatedAt).toLocaleString():'',Number.isFinite(b.rowCount)?b.rowCount+' records':''].filter(Boolean).join(' · '),async()=>{const r=await window.SCSDriveBackup.request(parent,'download',{fileId:b.id});if(r.verified!==true)throw Error('Backup integrity check failed.');return cleanRemote(r.snapshot);},source);
+   }
+  }catch(e){if(live())status.textContent=source==='local'?'Local backups unavailable. Check browser storage.':e.message||'Google Drive backup service unavailable.';}
+ }
+ localTab.onclick=()=>show('local');driveTab.onclick=()=>show('drive');await show(initialSource==='drive'&&driveAllowed()||!localAllowed()?'drive':'local');
 }
 
 // Query the active club through the normal incremental reader, including local drafts.

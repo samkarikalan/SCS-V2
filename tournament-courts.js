@@ -587,6 +587,7 @@ function mount(root,options){const config=options.courtDashboard;if(!config)retu
  if(preparation){autoControl.style.setProperty('display','none','important');courtCard.append(control);}const durationCard=settingsCard('Match duration','','blue',[durations]);durationCard.classList.add('scs-settings-duration');const durationHeading=document.createElement('div');durationHeading.className='scs-settings-card-heading';durationCard.prepend(durationHeading);durationHeading.append(durationCard.querySelector('h3'));const unit=document.createElement('small');unit.textContent='Minutes';durationHeading.append(unit);
  if(window.ScsApi?.tournamentTheme){const colours=settingsCard('Colours','','blue',[ScsApi.tournamentTheme.controls({parent:config.parentState?.(),events})]);colours.classList.add('scs-settings-colours');}
  root._backupParent=()=>config.parentState?.();
+ if(!options.viewOnly){const drive=window.SCSDriveBackup?.create?.(()=>config.parentState?.());if(drive){const card=settingsCard('Google Drive Backup','Independent backup of the published tournament','blue',[drive]);card.classList.add('scs-settings-drive-backup');}}
  if(!options.viewOnly&&window.SCSTournamentLocal?.openBackups){
   const history=document.createElement('button');history.type='button';history.textContent='View backups';
   history.style.cssText='width:100%;min-height:46px;border-radius:12px';

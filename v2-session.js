@@ -33,6 +33,16 @@
   return response.json();
  }
  if(moduleName==='tournaments'){
+  // Separate backup API; remains unavailable until the server adapter is configured.
+  window.scsTournamentBackupV2=async(op,parent,args={})=>{
+   const userAccountId=authGetUser()?.id,currentClub=getMyClub()?.id,sessionToken=_getLocalToken(),tournamentId=parent?._scsCloudTournamentId;
+   if(!userAccountId||!currentClub||!sessionToken||!tournamentId||window.SCSTournamentEntry?.forParent?.(parent)?.role!=='admin')throw Error('Tournament admin access required.');
+   const editorProof=window.SCSEventEditor?.proofFor?.(parent);if(!editorProof)throw Error('Confirm Tournament Manager access first.');
+   const response=await originalFetch(WORKER_URL+'/v2/tournament/backup',{method:'POST',headers:{'Content-Type':'application/json','X-SCS-App':'tournaments'},body:JSON.stringify({userAccountId,currentClub,sessionToken,tournamentId,editorProof,op,args}),signal:AbortSignal.timeout(20000)});
+   if(authGetUser()?.id!==userAccountId||getMyClub()?.id!==currentClub||_getLocalToken()!==sessionToken||window.SCSTournamentEntry?.forParent?.(parent)?.role!=='admin')throw Error('Tournament or account changed.');
+   if([404,503].includes(response.status))throw Error('Google Drive backup service is not active yet. Existing backups are unaffected.');
+   const result=await response.json().catch(()=>null);if(!response.ok||!result||result.error)throw Error(response.status===401||response.status===403?'Tournament admin access required.':'Backup request unavailable. Please retry.');return result;
+  };
   const roster=window.scsTournamentRosterV2=async(op,args={})=>{
    const userAccountId=authGetUser()?.id,currentClub=getMyClub()?.id,sessionToken=_getLocalToken();
    if(!userAccountId||!sessionToken||!currentClub)throw Error('Sign in and select a club first.');

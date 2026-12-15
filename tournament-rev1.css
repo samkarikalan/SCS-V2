@@ -1727,3 +1727,17 @@ html:root body #scsTournamentHomeLive .scs-tm-card-viewer[data-viewer-ready="tru
  html:root body #scsTournamentHomeLive .scs-tm-card-body :is(.scs-tm-live-open-row,.scs-tm-card-viewer [data-viewer-action="open"]){gap:8px;padding-inline:10px!important}
  html:root body #scsTournamentHomeLive .scs-tm-card-body .scs-tm-live-action-title{font-size:15px}
 }
+
+/* Google Drive backup: reuse Tournament Settings theme and mobile row layout. */
+.scs-settings-drive-backup .scs-drive-backup-controls{display:grid;gap:10px;min-width:0;color:var(--scs-ui-text,inherit)}
+.scs-settings-drive-backup .scs-drive-backup-controls [hidden]{display:none!important}
+.scs-settings-drive-backup .scs-drive-backup-controls p{margin:0;font-size:13px;line-height:1.45;overflow-wrap:anywhere;color:var(--scs-ui-muted,inherit)}
+.scs-settings-drive-backup .scs-drive-backup-controls form{display:grid;gap:10px;margin:0}
+.scs-settings-drive-backup .scs-drive-backup-controls label{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;min-width:0}
+.scs-settings-drive-backup .scs-drive-backup-controls input[type=number],.scs-settings-drive-backup .scs-drive-backup-controls select{box-sizing:border-box;min-width:0;width:112px;max-width:48%;min-height:38px;padding:6px 8px;border-radius:9px;border:1px solid var(--scs-ui-border,#8888);background:var(--scs-ui-input,#14263b);color:var(--scs-ui-text,inherit);font:inherit}
+.scs-settings-drive-backup .scs-drive-backup-controls input[type=checkbox]{width:22px;height:22px;accent-color:var(--scs-ui-accent);margin:0}
+.scs-settings-drive-backup .scs-drive-backup-controls button{width:100%;min-height:44px}
+.scs-settings-drive-backup .scs-drive-backup-controls small{font-size:12px;line-height:1.45;color:var(--scs-ui-muted,inherit)}
+.scs-settings-drive-backup .scs-drive-backup-controls [data-drive-message]:empty{display:none}
+.scs-backup-source-tabs{display:flex;gap:8px;margin:12px 0}.scs-backup-source-tabs button{flex:1;min-height:44px}.scs-backup-source-tabs button[aria-pressed=true]{font-weight:800;outline:2px solid currentColor;outline-offset:-2px}
+.scs-backup-history-card{display:grid;gap:6px;margin:8px 0;padding:10px;border-radius:12px;background:var(--scs-ui-raised,#ffffff14);overflow-wrap:anywhere}.scs-backup-history-card button{width:100%;min-height:44px}
