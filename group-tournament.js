@@ -470,8 +470,8 @@ function bindGroupActions(root){
 function groupEventStartControls(){
  if(viewOnly||window.SCSTournamentEntry?.forParent?.(groupMain)?.destination==='overview')return '';
  const operations=window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event';const ready=created&&assistComplete(2)&&assistComplete(3);
- if(started)return operations?card('Event courts','<div class="scs-tm-court-picker"><button type="button" data-event-courts="-1" aria-label="Fewer courts">−</button><b data-event-court-count>'+courtCount+'</b><button type="button" data-event-courts="1" aria-label="More courts">+</button></div>'):'';
- return (operations?card('Event courts','<div class="scs-tm-court-picker"><button type="button" data-event-courts="-1" aria-label="Fewer courts">−</button><b data-event-court-count>'+courtCount+'</b><button type="button" data-event-courts="1" aria-label="More courts">+</button></div>'):'')+'<section class="scs-prestart-actions" aria-label="Event actions">'+
+ if(started)return '';
+ return '<section class="scs-prestart-actions" aria-label="Event actions">'+
  '<button type="button" class="scs-gt-primary" data-start '+(ready?'':'disabled')+'>▶ Start Event</button>'+
  (operations?'':'<button type="button" data-open-group-assist>'+(created?'Edit event setup':'Complete event setup')+'</button>')+
  (!ready?'<div class="scs-event-start-guidance" role="status"><strong>Before you can start</strong><p>'+escapeHTML(groupEventSetupIssues(false).join(' ')||'Review and confirm the teams and group setup.')+'</p></div>':'')+'</section>';
@@ -738,7 +738,7 @@ function allEventAssignments(){
 }
 function matchCenter(){
  if(eventAssignmentStage==='all')return eventStageTabs('all',true)+allEventAssignments();
- if(!started)return card('Event not started','<p>Start the event from Event setup to assign courts.</p><button type="button" data-event-setup>Event setup →</button>');
+ if(!started){const operations=window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event';return operations&&!viewOnly?allEventAssignments()+card('Event not started','<p>Start the event from the Event page before assigning matches.</p><button type="button" data-event-setup>Event →</button>'):card('Event not started','<p>Start the event from Event setup to assign courts.</p><button type="button" data-event-setup>Event setup →</button>');}
  const ordered=rankMatches().ranked,priority=new Map(ordered.map((x,i)=>[x.m.id,i])),waitingReasons=new Map(ordered.map(x=>[x.m.id,x.reason]));
  const courts=Array.from({length:courtCount},(_,i)=>{
   const n=groupCourtIds()[i],m=matches.find(x=>x.court===n&&x.status!=='approved');

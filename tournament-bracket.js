@@ -1342,7 +1342,15 @@ return empty}()]);
  // Spectators reuse the live Match Center markup but cannot operate any court or match.
  if(readonly&&live){var viewPanel=root.querySelector('[data-tm-panel="match"]');if(viewPanel){viewPanel.querySelectorAll('button').forEach(function(btn){if(!btn.closest('.scs-tm-live-tabs'))btn.remove()});viewPanel.querySelectorAll('[onclick]').forEach(function(node){var call=node.getAttribute('onclick')||'';if(!/^SCSTournament\.liveTab\(/.test(call))node.removeAttribute('onclick')});}}
  if(!tabs.some(function(t){return t[0]===tournamentActiveTab}))tournamentActiveTab=groupChildMode?'flowchart':'main';
- if(window.SCSTournamentEntry?.active?.()?.role==='event'){root.querySelectorAll('.scs-event-settings,.scs-event-manage-roster,.scs-tm-edit-pattern,.scs-tm-swap-toolbar,.scs-event-setup-prompt').forEach(n=>n.remove());}
+ if(window.SCSTournamentEntry?.active?.()?.role==='event'){
+  root.querySelectorAll('.scs-event-settings,.scs-event-manage-roster,.scs-tm-edit-pattern,.scs-tm-swap-toolbar,.scs-event-setup-prompt').forEach(n=>n.remove());
+  // Reuse the pre-start court card in Assign & Approve; live Match Center already has a picker.
+  const schedule=root.querySelector('[data-tm-panel="main"] [data-event-schedule]'),assignment=root.querySelector('[data-tm-panel="match"]');
+  if(schedule){if(!readonly&&!draw.live&&assignment&&schedule.querySelector('.scs-tm-court-picker')&&!assignment.querySelector('.scs-tm-court-picker')){
+   const heading=schedule.querySelector('h3'),message=schedule.querySelector('p');if(heading)heading.textContent='Event courts';if(message)message.textContent='Allocate courts here before starting the event.';
+   assignment.prepend(schedule);
+  }else schedule.remove();}
+ }
  refreshKnockoutEventGate();
  if(!root._scsEventGateBound){root._scsEventGateBound=true;var refresh=function(event){if(event.target.closest?.('.scs-event-scoring-settings'))ScsApi.events.keepEditorPosition(root,'#scsEventMatchSets',refreshKnockoutEventGate);else queueMicrotask(refreshKnockoutEventGate)};root.addEventListener('input',refresh);root.addEventListener('change',refresh);}
  switchTournamentTab(tournamentActiveTab,true);

@@ -1686,3 +1686,6 @@ html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-en
 .scs-overview-disclosure>summary>span:after{content:' ⌄'}
 .scs-overview-disclosure[open]>summary>span:after{content:' ⌃'}
 .scs-overview-disclosure[open]>div{padding-top:10px}
+
+/* Event court allocation is shown only in Assign & Approve, not Event or Draw & Results. */
+html body :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay):not(:has(nav [aria-current="page"]:is([data-group-nav="match"],[data-team-nav="match"],[data-tm-nav="match"],[data-tm-tab="match"],[data-ko-nav="match"]))) [data-event-court-pool-status]{display:none!important}
