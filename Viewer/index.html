@@ -5,6 +5,27 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#09121e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SCS Viewer">
+<link rel="apple-touch-icon" sizes="180x180" href="/Viewer/icon-180.png">
+<link rel="icon" sizes="192x192" type="image/png" href="/Viewer/icon-192.png">
+<script>
+{
+ const link=document.createElement('link');
+ link.rel='manifest';
+ link.href='/Viewer/manifest.webmanifest';
+ // Keep the schedule fragment on the device, out of manifest requests.
+ if(/^#[a-f0-9]{64}\.[a-f0-9]{64}$/.test(location.hash)){
+  const app={"name": "SCS Tournament Viewer", "short_name": "SCS Viewer", "display": "standalone", "background_color": "#080f19", "theme_color": "#09121e", "scope": "/Viewer/", "id": "/Viewer/", "start_url": "/Viewer/", "icons": [{"src": "/Viewer/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}, {"src": "/Viewer/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}, {"src": "/Viewer/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]};
+  for(const key of ['scope','id','start_url'])app[key]=location.origin+app[key];
+  app.start_url+=location.hash;
+  for(const icon of app.icons)icon.src=location.origin+icon.src;
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(app)],{type:'application/manifest+json'}));
+ }
+ document.head.append(link);
+}
+</script>
 <title>Tournament Schedule · SCS</title>
 <style>
 *{box-sizing:border-box;min-width:0}
