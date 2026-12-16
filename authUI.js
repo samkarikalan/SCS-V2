@@ -1273,6 +1273,7 @@ async function authShowModeLauncher() {
   // this two-role interface for compatibility with live rounds and slots.
   if (typeof scsRouteAfterLoginByRole === 'function') {
     var roleHandled = await scsRouteAfterLoginByRole();
+    window.SCSAppResume?.finish?.();
     if (roleHandled) return;
   }
 

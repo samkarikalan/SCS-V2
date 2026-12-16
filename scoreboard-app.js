@@ -24,12 +24,12 @@
    else if(current?.id&&typeof clearMyClub==='function')clearMyClub();
   }catch(error){if(serial===loadId)status.textContent='Could not load clubs. You can still enter player names.';}
  }
- async function openScores(){
+ async function openScores(resume=null){
   if(!account()){hide();authShowScreen('login');return;}
   if(!account()?.guest&&typeof canAccessMode==='function'&&!canAccessMode('viewer')){if(typeof showUpgradeScreen==='function')showUpgradeScreen();return;}
   const select=document.getElementById('scsScoreboardClub');
   if(select?.value)setMyClub(select.value,select.selectedOptions[0].textContent);else clearMyClub();
-  hide();await SCSScoring.open({workspace:'member',onClose:showHome});
+  hide();await SCSScoring.open({workspace:'member',onClose:showHome,resume});
  }
  async function showHome(){
   if(!account()){hide();if(typeof authShowScreen==='function')authShowScreen('welcome');return;}

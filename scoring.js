@@ -5,6 +5,7 @@ var completedReturn=null;
 var setupSport='badminton',configuredSport=null;
 var scoringWorkspace='member',pickerReturn=null;
 var pickerLoadId=0,pickerTab='home',standalonePickerReturn=null;
+var resumeMatch=null;
 function el(id){return document.getElementById(id)}
 function preferredSport(){try{return localStorage.getItem('scsPreferredSport')==='pickleball'?'pickleball':'badminton';}catch(_){return 'badminton';}}
 function pickleball(){return !!state&&state.sport==='pickleball';}
@@ -63,7 +64,7 @@ async function open(options){
   options=options||{};
   scoringWorkspace=options.workspace||(document.body&&document.body.dataset.scsRoleWorkspace)||'member';
   pickerReturn=typeof options.onClose==='function'?options.onClose:null;
-  pickerTab='home';standalonePickerReturn=null;
+  pickerTab=options.resume?.tab==='history'?'history':'home';standalonePickerReturn=null;resumeMatch=options.resume?.match||null;
   memberPickerEntry=true;
   if(window.SCSStandalone)SCSStandalone.resetSetup();
   standaloneMode=false;conductMode=false,teamEditMatchId=null;
@@ -122,7 +123,7 @@ function selectPickerTab(tab){
  return openPicker();
 }
 async function openPicker(){el('scsScoringOverlay')?.classList.remove('scs-score-reference');
-  var loadId=++pickerLoadId;
+  var loadId=++pickerLoadId,requested=resumeMatch;resumeMatch=null;
   el('scsScoringOverlay').hidden=false; el('scsScoreSetup').hidden=true; el('scsScoreSetup').classList.remove('scs-live-match-setup');showScoreConfig(false,false); el('scsScoreLive').hidden=true; el('scsScoreMatchPicker').hidden=false;
   state=null; liveMatch=null; setupServer=0; setupReceiver=2;
   // Every entry and return uses the same picker and its hamburger header.
@@ -172,7 +173,9 @@ async function openPicker(){el('scsScoringOverlay')?.classList.remove('scs-score
     }
     var tournamentLoadError=null;try{if(window.SCSTournamentScores){var remote=await SCSTournamentScores.list();matches=matches.filter(function(x){return String(x.sessionId).indexOf('local-team-')!==0||!remote.some(function(r){return r.remoteTournament.format==='team'&&String(x.groupId)===String(r.remoteTournament.matchId)&&JSON.stringify([x.pair1,x.pair2])===JSON.stringify([r.pair1,r.pair2]);});});remote.forEach(function(m){if((conductMode?m.scoreReady:!m.scoreReady)&&!matches.some(function(x){return x.remoteTournament&&x.remoteTournament.id===m.remoteTournament.id&&x.remoteTournament.matchId===m.remoteTournament.matchId}))matches.push(m);});}}catch(error){tournamentLoadError=error;}
     if(loadId!==pickerLoadId||box.hidden||el('scsScoringOverlay').hidden)return;
-    renderLiveMatches(matches);if(tournamentLoadError){var notice=document.createElement('p');notice.setAttribute('role','status');notice.textContent='Could not refresh tournament matches. Please try Refresh.';box.appendChild(notice);}
+    renderLiveMatches(matches);
+    if(requested){const found=matches.find(m=>matchResumeKey(m)===requested.key);if(found){try{await selectLiveMatch(found);if(loadId===pickerLoadId&&requested.live&&liveMatch&&matchResumeKey(liveMatch)===requested.key&&liveMatch.game?.score&&Array.isArray(liveMatch.game.score.currentScore)&&JSON.stringify(liveMatch.game.score.names)===JSON.stringify([...(liveMatch.pair1||[]),...(liveMatch.pair2||[])]))start();}catch(error){console.warn('Match resume unavailable:',error.message);}}}
+    if(tournamentLoadError){var notice=document.createElement('p');notice.setAttribute('role','status');notice.textContent='Could not refresh tournament matches. Please try Refresh.';box.appendChild(notice);}
   }catch(e){if(loadId!==pickerLoadId)return;renderLiveMatches([]);box.querySelector('.scs-score-picker-empty').textContent='Could not refresh matches. Check your connection and try Refresh.';}
   finally{if(loadId===pickerLoadId){box.setAttribute('aria-busy','false');var refresh=box.querySelector('[data-score-refresh]');if(refresh)refresh.disabled=false;}}
 }
@@ -545,5 +548,7 @@ window.addEventListener('scs-live-match-state',function(){
  const saved=match.data.score;if(saved){state={...state,...JSON.parse(JSON.stringify(saved)),score:(saved.currentScore||state.score).slice(),history:[],finished:true};delete state.currentScore;}
  readOnly=true;render(false);const panel=el('scsScoreLive');if(panel&&!panel.querySelector('[data-approved-lock]')){const message=document.createElement('p');message.dataset.approvedLock='';message.setAttribute('role','status');message.textContent='Approved by tournament · Score locked';panel.prepend(message);}
 });
-window.SCSScoring={openRuleEditor:openRuleEditor,applyRuleOverride:applyRuleOverride,workspace:function(){return scoringWorkspace;},open:open,openHistory:openHistory,selectTab:selectPickerTab,newStandalone:newStandalone,refresh:function(){if(!el('scsScoreMatchPicker').hidden)return openPicker();},openStandalone:openStandalone,openStandaloneHistory:openStandaloneHistory,openConduct:openConduct,openGroupMatch:openGroupMatch,openCompleted:openCompleted,openTeamCompleted:openTeamCompleted,openEditableCompleted:openEditableCompleted,editSavedSet:editSavedSet,selectCompletedSet:selectCompletedSet,close:close,start:start,refreshSetupNames:refreshSetupNames,playerChanged:playerChanged,setInitialRole:setInitialRole,chooseServingTeam:chooseServingTeam,addPoint:addPoint,undo:undo,swapButtons:swapButtons,matchFormatChanged:matchFormatChanged,sendResult:sendResult,retryTournamentHistory:retryTournamentHistory};
+function matchResumeKey(m){const r=m?.remoteMatch||m?.remoteTournament||m?.passwordRef;if(!r)return '';const tournament=r.tournamentId||r.id,match=r.matchKey||r.matchId;return tournament&&match?JSON.stringify([String(tournament),String(match)]):'';}
+function resumeRoute(){if(el('scsScoringOverlay')?.hidden||readOnly||completedReturn||savedScoreEditor)return null;if(!el('scsScoreMatchPicker')?.hidden)return {tab:pickerTab};const key=matchResumeKey(liveMatch);return key?{tab:'home',match:{key,live:!el('scsScoreLive')?.hidden}}:null;}
+window.SCSScoring={resumeRoute,openRuleEditor:openRuleEditor,applyRuleOverride:applyRuleOverride,workspace:function(){return scoringWorkspace;},open:open,openHistory:openHistory,selectTab:selectPickerTab,newStandalone:newStandalone,refresh:function(){if(!el('scsScoreMatchPicker').hidden)return openPicker();},openStandalone:openStandalone,openStandaloneHistory:openStandaloneHistory,openConduct:openConduct,openGroupMatch:openGroupMatch,openCompleted:openCompleted,openTeamCompleted:openTeamCompleted,openEditableCompleted:openEditableCompleted,editSavedSet:editSavedSet,selectCompletedSet:selectCompletedSet,close:close,start:start,refreshSetupNames:refreshSetupNames,playerChanged:playerChanged,setInitialRole:setInitialRole,chooseServingTeam:chooseServingTeam,addPoint:addPoint,undo:undo,swapButtons:swapButtons,matchFormatChanged:matchFormatChanged,sendResult:sendResult,retryTournamentHistory:retryTournamentHistory};
 })();

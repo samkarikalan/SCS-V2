@@ -87,7 +87,7 @@
       var previousHome = document.getElementById('homePageOverlay');
       if (previousHome) previousHome.style.display = 'none';
       document.querySelectorAll('.page').forEach(function (page) { page.style.display = 'none'; });
-      if (typeof scsOpenTournamentManager === 'function') scsOpenTournamentManager();
+      if (typeof scsOpenTournamentManager === 'function') await scsOpenTournamentManager();
     } else if (role === 'manager') {
       if (typeof saveVisibleWorkspaces === 'function') saveVisibleWorkspaces(['vault']);
       // Home is not a Vault login operation. Never invoke requestVaultMode
@@ -232,8 +232,27 @@
 
   }
 
-  async function routeAfterLogin() {
+  async function routeAfterLogin(resume=null) {
     var moduleName=window.SCSSportContext?.appModule||'shared';
+    if(resume&&window.SCSAppResume?.valid?.(resume)){
+      window.SCSAppResume.begin();
+      try{
+        if(moduleName==='scoreboard'&&['scoreboard','scoreboard-home'].includes(resume.kind)&&window.SCSScoreboardApp){
+          closeChooser();await SCSScoreboardApp.showHome();
+          if(resume.kind==='scoreboard'&&window.SCSAppResume.valid(resume)&&String(document.getElementById('scsScoreboardClub')?.value||'')===resume.club)await SCSScoreboardApp.open(resume.score);
+          return true;
+        }
+        if(resume.club&&['tournament','tournament-home','tournament-list'].includes(resume.kind)&&typeof scsOpenTournamentManager==='function'){
+          tournamentWelcomeAccount=resume.account;
+          await selectRole('tournament');
+          if(!window.SCSAppResume.valid(resume))return true;
+          if(resume.kind==='tournament-list')await scsTournamentManagerContinue();
+          else if(resume.kind==='tournament'&&['group','team','knockout'].includes(resume.format))await scsOpenContinueTournament(resume.id,resume.format,'scsTournamentManager',false,null,resume);
+          return true;
+        }
+      }catch(error){console.warn('SCS previous screen unavailable:',error.message);}
+      finally{window.SCSAppResume.finish();}
+    }
     if(moduleName==='tournaments'){
       sessionStorage.removeItem('scs_pending_workspace');
       const account=typeof authGetUser==='function'?authGetUser()?.id||null:null;
@@ -411,7 +430,7 @@
     // member HomeScreen startup handlers can expose the old workspace.
     if (typeof authIsLoggedIn === 'function' && authIsLoggedIn()) {
       sessionStorage.removeItem(SESSION_KEY);
-      showChooser();
+      if(!window.SCSAppResume?.peek?.())showChooser();
     }
     loadAccess(false).then(function () { syncMenu(); });
     var drawer = document.querySelector('#scsPracticeSharedHeader details');

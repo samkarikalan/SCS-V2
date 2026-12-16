@@ -2057,9 +2057,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     Promise.resolve().then(async function() {
       if (typeof authVerifySession === 'function') {
         var startupSessionValid = await authVerifySession();
-        if (!startupSessionValid) return;
+        if (!startupSessionValid) {window.SCSAppResume?.finish?.();return;}
       }
-      if(authGetUser()?.guest){await window.SCSGuest.restoreUI();return;}
+      if(authGetUser()?.guest){await window.SCSGuest.restoreUI();window.SCSAppResume?.finish?.();return;}
       window.SCSSingleLogin?.remember(authGetUser());
       if (typeof _startSessionWatch === 'function') _startSessionWatch();
       if (typeof restoreUserClubRoles === 'function') {
@@ -2067,9 +2067,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       // V562: keep the restored login and ask which authorised workspace to open.
       if (!reusedSCSLogin && typeof scsRouteAfterLoginByRole === 'function') {
-        await scsRouteAfterLoginByRole();
+        await scsRouteAfterLoginByRole(window.SCSAppResume?.take?.());
       }
+      window.SCSAppResume?.finish?.();
     }).catch(function(e) {
+      window.SCSAppResume?.finish?.();
       console.warn('Background session validation skipped:', e && (e.message || e));
     });
   }
@@ -2086,6 +2088,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if (typeof window.scsSetStartupProgress === 'function') window.scsSetStartupProgress(90, 'Preparing SCS…');
   if (typeof window.scsFinishStartup === 'function') window.scsFinishStartup();
+  if(!window.SCSAppResume?.peek?.())window.SCSAppResume?.finish?.();
 
   // schedulerState starts empty -- user imports players fresh each session
   consolidateMasterDB();
@@ -3853,11 +3856,13 @@ function loadHomeStyle() {
 
 // Verify again whenever the installed PWA returns from the background.
 // This catches a login takeover even when the two-minute poll was paused by iOS/Android.
+let scsResumeValidation=null;
 document.addEventListener('visibilitychange', async function() {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible'||scsResumeValidation) return;
   if (typeof authIsLoggedIn !== 'function' || !authIsLoggedIn()) return;
   if (typeof authVerifySession === 'function') {
-    var validSession = await authVerifySession();
+    scsResumeValidation=Promise.resolve().then(()=>authVerifySession());
+    var validSession;try{validSession=await scsResumeValidation;}finally{scsResumeValidation=null;}
     if (!validSession) return;
   }
   if(!authGetUser()?.guest&&typeof _startSessionWatch==='function')_startSessionWatch();
