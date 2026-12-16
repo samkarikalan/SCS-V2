@@ -1209,7 +1209,7 @@ async function openBackups(parent,initialSource='local'){
   }catch(_){status.textContent='Recovery failed. Reopen backups and check storage and access.';}
   finally{busy=false;for(const b of box.querySelectorAll('button'))b.disabled=false;}
  }
- function historyCard(time,details,load,source){const item=document.createElement('section');item.className='scs-backup-history-card';const date=document.createElement('strong');date.textContent=new Date(time).toLocaleString();const note=document.createElement('small');note.textContent=details;const btn=document.createElement('button');btn.type='button';btn.textContent='Recover as draft';btn.onclick=()=>recover(source,time,load);item.append(date,note,btn);list.append(item);}
+ function historyCard(time,details,load,source,recoveryReady=true){const item=document.createElement('section');item.className='scs-backup-history-card';const date=document.createElement('strong');date.textContent=new Date(time).toLocaleString();const note=document.createElement('small');note.textContent=details;const btn=document.createElement('button');btn.type='button';btn.textContent='Recover as draft';btn.onclick=()=>recover(source,time,load);if(recoveryReady)item.append(date,note,btn);else{const pending=document.createElement('small');pending.textContent='Recovery not enabled yet';item.append(date,note,pending);}list.append(item);}
  async function show(source){
   if(busy||!allowed(source))return;const g=++generation;const live=()=>g===generation&&box.open&&allowed(source);
   localTab.setAttribute('aria-pressed',String(source==='local'));driveTab.setAttribute('aria-pressed',String(source==='drive'));list.replaceChildren();status.textContent='Loading backups…';
@@ -1219,10 +1219,10 @@ async function openBackups(parent,initialSource='local'){
     const times=await historyIO(ctx.group);if(!live())return;status.textContent=backupErrors.has(ctx.group)?'Last backup failed. Check device storage.':times.length?'Newest first · '+times.length+' of 10':'No backups yet.';
     for(const time of times)historyCard(time,'Local device backup',()=>historyIO(ctx.group,null,time),source);
    }else{
-    const result=await window.SCSDriveBackup.request(parent,'list');if(!live())return;
+    const result=await window.SCSDriveBackup.request(parent,'list');if(!live())return;if(result.recoveryReady!==true)info.textContent='Verified server backups in the admin’s Google Drive. Recovery is not enabled yet.';
     const entries=Array.isArray(result.backups)?result.backups.filter(b=>typeof b.id==='string'&&b.id&&Number.isFinite(b.time)&&b.time>0).sort((a,b)=>b.time-a.time):[];
     status.textContent=entries.length?'Newest first · '+entries.length+' backups':'No Google Drive backups yet.';
-    for(const b of entries)historyCard(b.time,[b.final?'Final backup':'Google Drive backup',b.lastUpdatedAt?'Last updated: '+new Date(b.lastUpdatedAt).toLocaleString():'',Number.isFinite(b.rowCount)?b.rowCount+' records':''].filter(Boolean).join(' · '),async()=>{const r=await window.SCSDriveBackup.request(parent,'download',{fileId:b.id});if(r.verified!==true)throw Error('Backup integrity check failed.');return cleanRemote(r.snapshot);},source);
+    for(const b of entries)historyCard(b.time,[b.final?'Final backup':'Google Drive backup',b.lastUpdatedAt?'Last updated: '+new Date(b.lastUpdatedAt).toLocaleString():'',Number.isFinite(b.rowCount)?b.rowCount+' records':''].filter(Boolean).join(' · '),async()=>{const r=await window.SCSDriveBackup.request(parent,'download',{fileId:b.id});if(r.verified!==true)throw Error('Backup integrity check failed.');return cleanRemote(r.snapshot);},source,result.recoveryReady===true);
    }
   }catch(e){if(live())status.textContent=source==='local'?'Local backups unavailable. Check browser storage.':e.message||'Google Drive backup service unavailable.';}
  }

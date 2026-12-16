@@ -2,19 +2,19 @@
 /* Sports Club Scheduler service worker — complete installed-app updates. */
 const APP_BASE = new URL('./', self.location.href);
 const CACHE_PREFIX = 'scs-repo-cache-' + encodeURIComponent(APP_BASE.pathname) + '-';
-const CACHE_NAME = CACHE_PREFIX + 'Rev2-20261216-Drive-Connection-040';
+const CACHE_NAME = CACHE_PREFIX + 'Rev2-20261216-Drive-Manual-041';
 const APP_SHELL = './index.html?v=Rev1';
 
 const ASSETS = [
-  './v2-session.js?v=Rev2-20261216-Drive-Connection-040','./qrcode-generator.js?v=V149',
+  './v2-session.js?v=Rev2-20261216-Drive-Manual-041','./qrcode-generator.js?v=V149',
   './tournament-entry.js?v=Rev2-20261215-Staging-038',
   './scoreboard-guest.js?v=Rev1-20261211-Full-151',
   './app-update.js?v=Rev1-20261211-Full-151',
   './scoreboard-reference.css?v=Rev1-20261211-Full-157',
   './scoreboard-app.js?v=Rev1-20261211-Full-158',
   './tournament-assignment-order.js?v=Rev1-20261211-Full-151', './tournament-rev1.css?v=Rev2-20261215-Staging-039',
-  './tournament-local.js?v=Rev2-20261215-Staging-039',
-  './workspace-bounds.js?v=Rev1-20261211-Full-153', './tournament-score-sync.js?v=Rev2-20261214-Staging-016', './tournament-drive-backup.js?v=Rev2-20261216-Drive-Connection-040', './tournament-courts.js?v=Rev2-20261215-Staging-039', './event-court-pool.js?v=Rev2-20261214-Staging-016',
+  './tournament-local.js?v=Rev2-20261216-Drive-Manual-041',
+  './workspace-bounds.js?v=Rev1-20261211-Full-153', './tournament-score-sync.js?v=Rev2-20261214-Staging-016', './tournament-drive-backup.js?v=Rev2-20261216-Drive-Manual-041', './tournament-courts.js?v=Rev2-20261215-Staging-039', './event-court-pool.js?v=Rev2-20261214-Staging-016',
   './sport-context.js?v=V939', './single-login.js?v=002', './scoreboard-app.js?v=Rev1-20261211-Full-151', './sport-pwa.js?v=Rev1-20261211-Full-151', './slot-options.js?v=V939',
   './badminton/index.html?v=Rev1', './pickleball/index.html?v=Rev1', './scoreboard/index.html?v=Rev1', './tournaments/index.html?v=Rev1',
   './badminton/manifest.json?v=V939', './pickleball/manifest.json?v=V939', './scoreboard/manifest.json?v=V965-R3', './tournaments/manifest.json?v=V965-R3',
