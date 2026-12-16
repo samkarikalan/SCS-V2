@@ -853,6 +853,55 @@ function mountPlayerLink(host,config,prepare){
   finally{publish.disabled=revoke.disabled=false;}
  }
  publish.onclick=()=>send('publish');revoke.onclick=()=>send('revoke');
+ return {box,dispose:()=>window.removeEventListener('scs-player-link',repaint)};
+}
+// Open the same publishing card from the live tournament tile without adopting
+// another tournament into the editing workspace or navigating to Settings.
+let playerLinkOpening=false;
+async function openPlayerLinkPopup(id,trigger){
+ if(playerLinkOpening||document.getElementById('scsPlayerLinkPopup'))return;
+ const account=authGetUser()?.id,club=getMyClub()?.id,token=_getLocalToken();
+ const current=()=>!!account&&!!club&&!!token&&authGetUser()?.id===account&&getMyClub()?.id===club&&_getLocalToken()===token;
+ if(!current()||!id)return;
+ playerLinkOpening=true;
+ const end=window.ScsApi?.loading?.indicator?.('Checking player schedule…')||(()=>{});
+ let parent;
+ async function confirmed(){
+  if(!current()||navigator.onLine===false)throw Error('Connect and sign in to publish the player schedule.');
+  await SCSTournamentLocal.ready();
+  if(!await SCSTournamentLocal.pullShared({id}))throw Error('Could not refresh the tournament. Please retry.');
+  await SCSLiveMatches.refresh(true);
+  if(!current())throw Error('Account or club changed. Reopen Live Viewer.');
+  const context=SCSTournamentLocal.automaticEventContext({_scsParentTournamentId:id,_scsClientTournamentId:'schedule'},true);
+  if(!context?.parent?._scsMainTournament||String(context.parent._scsCloudTournamentId)!==String(id))throw Error('The published tournament is not available. Refresh and retry.');
+  return context;
+ }
+ try{
+  const context=await confirmed();parent=context.parent;
+  end();
+  // Reuse the existing tournament admin authorization, including the PIN only
+  // when no valid access grant is already available. The Worker also checks it.
+  if(!await window.SCSEventEditor?.enterOverview?.(parent)||!current())return;
+  const home=document.getElementById('scsTournamentManager');
+  if(!home||home.hidden||!home.getClientRects().length)return;
+  const overlay=document.createElement('div');overlay.id='scsPlayerLinkPopup';overlay.className='scs-court-popup-overlay';
+  const dialog=document.createElement('section');dialog.className='scs-court-popup';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Player schedule sharing');
+  dialog.style.background='var(--scs-ui-surface,#192e42)';dialog.style.color='var(--scs-ui-text,#f5f7ff)';
+  const mounted=mountPlayerLink(dialog,{parentState:()=>parent},async()=>{
+   const fresh=await confirmed();
+   if(!overlay.isConnected||!current())throw Error('Reopen Live Viewer to publish.');
+   parent=fresh.parent;
+   if(!parent.events?.length||parent.events.some(e=>!fresh.rows.some(r=>String(r.event.id)===String(e.id)&&r.state._scsGroupKnockoutStage==null)))throw Error('Waiting for all events to sync. Please retry.');
+   return playerScheduleSnapshot(parent,fresh.rows,fresh.sessions);
+  });
+  mounted.box.style.margin='0 0 12px';
+  const done=document.createElement('button');done.type='button';done.className='scs-court-popup-cancel';done.textContent='Done';
+  const close=()=>{if(mounted.box.querySelector('button')?.disabled)return;mounted.dispose();overlay.remove();if(trigger?.isConnected)trigger.focus();};
+  done.onclick=close;dialog.append(done);overlay.append(dialog);containPopupFocus(overlay);
+  overlay.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}});
+  document.body.append(overlay);mounted.box.querySelector('button')?.focus();
+ }catch(error){if(current())alert(error.message||'Could not open player schedule sharing.');}
+ finally{playerLinkOpening=false;end();}
 }
 function openSchedule(overlay,form,parent,trigger){
  const account=()=>JSON.stringify([authGetUser()?.id,getMyClub()?.id]),owner=account(),top=overlay.scrollTop;
@@ -933,5 +982,5 @@ function openSchedule(overlay,form,parent,trigger){
  back.focus({preventScroll:true});load();
 }
 
-window.SCSTournamentCourts={playerViewerLink,openSchedule,eventProgressMarkup,rememberEventProgress,courtReferenceModel,courtReferenceMarkup,compactEventControls,mountEventIassign,iAssignOwnsEvent,iAssignCanSend,pauseForRecovery,eventCourtColor,mount,model,assignmentModel,matchList,progressModel,progressMarkup,workloadModel,modeMarkup,durationMinutes,ruleSignature,durationSetting};
+window.SCSTournamentCourts={playerViewerLink,openPlayerLinkPopup,openSchedule,eventProgressMarkup,rememberEventProgress,courtReferenceModel,courtReferenceMarkup,compactEventControls,mountEventIassign,iAssignOwnsEvent,iAssignCanSend,pauseForRecovery,eventCourtColor,mount,model,assignmentModel,matchList,progressModel,progressMarkup,workloadModel,modeMarkup,durationMinutes,ruleSignature,durationSetting};
 })();
