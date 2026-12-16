@@ -1,57 +1,113 @@
-/* SCS installed-app updates: activate only when the user chooses to reload. */
+/* SCS 052: check on foreground and activate only on the user's request. */
 (function () {
   'use strict';
   if (!('serviceWorker' in navigator)) return;
-  var reloadRequested = false;
-  var reloading = false;
-  var banner;
-  navigator.serviceWorker.addEventListener('controllerchange', function () {
-    if (!reloadRequested || reloading) return;
+  var registration, banner, message, button, pendingCheck, lastCheck = 0;
+  var reloadRequested = false, reloading = false, retryTimer, readyTimer;
+  var observed = new WeakSet();
+  var retryUsed = false;
+  var hadController = !!navigator.serviceWorker.controller;
+  var visible = function () { return document.visibilityState !== 'hidden'; };
+  function reload() {
+    if (reloading) return;
     reloading = true;
     window.location.reload();
+  }
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (reloadRequested) { reload(); return; }
+    // A different open app module may have accepted the new worker.
+    // Never reload this page automatically.
+    if (hadController) show('App update active. Finish your current step, then reload to update.', 'Reload to update', reload);
+    hadController = !!navigator.serviceWorker.controller;
   });
-  function ready(registration) {
-    if (!navigator.serviceWorker.controller || !registration.waiting || banner) return;
-    banner = document.createElement('aside');
-    banner.id = 'scsAppUpdate';
-    banner.setAttribute('role', 'status');
-    banner.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:2147483647;padding:14px;border:1px solid #8fcaef;border-radius:14px;background:#102e4b;color:#fff;box-shadow:0 4px 24px #0008;font:14px system-ui;display:flex;align-items:center;gap:12px;flex-wrap:wrap';
-    var text = document.createElement('span');
-    text.style.flex = '1 1 180px';
-    text.textContent = 'App update ready. Finish your current step, then reload to update.';
-    var button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = 'Update & reload';
-    button.style.cssText = 'border:1px solid #8fcaef;border-radius:9px;background:#185f9b;color:#fff;padding:10px 14px;font:600 14px system-ui';
-    button.onclick = function () {
-      if (!registration.waiting) { window.location.reload(); return; }
+  function show(text, caption, action) {
+    if (!document.body) return;
+    if (!banner) {
+      banner = document.createElement('aside');
+      banner.id = 'scsAppUpdate';
+      banner.setAttribute('role', 'status');
+      banner.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:2147483647;padding:14px;border:1px solid #8fcaef;border-radius:14px;background:#102e4b;color:#fff;box-shadow:0 4px 24px #0008;font:14px system-ui;display:flex;align-items:center;gap:12px;flex-wrap:wrap';
+      message = document.createElement('span');
+      message.style.flex = '1 1 180px';
+      button = document.createElement('button');
+      button.type = 'button';
+      button.style.cssText = 'border:1px solid #8fcaef;border-radius:9px;background:#185f9b;color:#fff;padding:10px 14px;font:600 14px system-ui';
+      banner.append(message, button);
+      document.body.append(banner);
+    }
+    message.textContent = text;
+    button.textContent = caption;
+    button.disabled = false;
+    button.onclick = action;
+  }
+  function ready() {
+    if (!registration || !navigator.serviceWorker.controller || !registration.waiting || reloadRequested) return false;
+    clearTimeout(retryTimer); retryTimer = null;
+    show('App update ready. Finish your current step, then reload to update.', 'Update & reload', function () {
+      if (!registration.waiting) { reload(); return; }
       reloadRequested = true;
       button.disabled = true;
       button.textContent = 'Updating…';
-      registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-    };
-    banner.append(text, button);
-    document.body.append(banner);
+      try { registration.waiting.postMessage({ type: 'SKIP_WAITING' }); }
+      catch (_) { reloadRequested = false; ready(); }
+      // Recover the button if activation is delayed; do not force a reload.
+      setTimeout(function () {
+        if (!reloading && reloadRequested) {
+          reloadRequested = false;
+          if (!ready()) show('Update activation is taking longer. Reload after finishing your current step.', 'Reload to update', reload);
+        }
+      }, 15000);
+    });
+    return true;
+  }
+  function watch(worker) {
+    if (!worker || observed.has(worker)) return;
+    observed.add(worker);
+    function changed() {
+      if (worker.state === 'installed') {
+        // Some browsers expose waiting after delivering the state change.
+        if (!ready()) { clearTimeout(readyTimer); readyTimer = setTimeout(ready, 250); }
+      } else if (worker.state === 'redundant' && navigator.serviceWorker.controller && !reloadRequested && !ready()) {
+        show('App update download incomplete. Your current app is unchanged.', 'Retry update', function () { check(true); });
+        if (!retryUsed && !retryTimer) {
+          retryUsed = true;
+          retryTimer = setTimeout(function () { retryTimer = null; if (visible()) check(true); }, 30000);
+        }
+      }
+    }
+    worker.addEventListener('statechange', changed);
+    changed();
+  }
+  function check(force) {
+    if (!registration || !visible() || reloadRequested || ready() || pendingCheck) return;
+    if (!force && lastCheck && Date.now() - lastCheck < 10000) return;
+    lastCheck = Date.now();
+    watch(registration.installing);
+    pendingCheck = Promise.resolve().then(function () { return registration.update(); }).then(function () {
+      watch(registration.installing); ready();
+    }).catch(function (error) {
+      console.log('App update check unavailable:', error);
+    }).finally(function () { pendingCheck = null; });
   }
   function start() {
+    // Keep the original registration URL/scope so existing installations upgrade normally.
     navigator.serviceWorker.register(new URL('sw.js?v=repo-paths-1', document.baseURI).href, {
-      scope: new URL('./', document.baseURI).pathname,
-      updateViaCache: 'none'
-    }).then(function (registration) {
-      ready(registration);
-      registration.addEventListener('updatefound', function () {
-        var worker = registration.installing;
-        if (!worker) return;
-        worker.addEventListener('statechange', function () {
-          if (worker.state === 'installed') ready(registration);
-        });
+      scope: new URL('./', document.baseURI).pathname, updateViaCache: 'none'
+    }).then(function (r) {
+      registration = r;
+      r.addEventListener('updatefound', function () { watch(r.installing); ready(); });
+      watch(r.installing); ready(); check(true);
+      document.addEventListener('visibilitychange', function () {
+        if (visible()) { retryUsed = false; check(false); }
+        else { clearTimeout(retryTimer); retryTimer = null; }
       });
-      // One check on opening. Never reload a live session or clear local data.
-      registration.update().catch(function () {});
-    }).catch(function (error) { console.log('App update check unavailable:', error); });
+      window.addEventListener('pageshow', function () { check(false); });
+      window.addEventListener('focus', function () { check(false); });
+      window.addEventListener('online', function () { check(true); });
+    }).catch(function (error) { console.log('App update registration unavailable:', error); });
   }
-  if (document.readyState === 'complete') start();
-  else window.addEventListener('load', start, { once: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
 })();
 
 
