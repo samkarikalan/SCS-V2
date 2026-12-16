@@ -72,6 +72,7 @@
   }
 
   async function selectRole(role) {
+    if(typeof scsRequireAccountLicense==='function'&&!await scsRequireAccountLicense())return;
     setTimeout(function(){window.SCSUnfinishedRounds?.refresh?.();},0);
     role = role === 'tournament' ? 'tournament' : (role === 'manager' ? 'manager' : 'member');
     localStorage.setItem(ACTIVE_KEY, role);
@@ -233,6 +234,7 @@
   }
 
   async function routeAfterLogin(resume=null) {
+    if(typeof scsRequireAccountLicense==='function'&&!await scsRequireAccountLicense())return false;
     var moduleName=window.SCSSportContext?.appModule||'shared';
     if(resume&&window.SCSAppResume?.valid?.(resume)){
       window.SCSAppResume.begin();

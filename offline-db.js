@@ -233,6 +233,32 @@
     return remove('practiceSyncOutbox', String(operationId));
   }
 
+  const privateStores=()=>MIRRORED_TABLES.concat(['practiceSyncOutbox','clubSnapshots','vaultSlotsCache','snapshots','roundContexts','tempPreparedRounds']);
+  const localWorkKeys=['kbrr_snapshot','kbrr_session_id_persist','scsOfflineRoundSessionInProgress','scsOfflineSessionDataset','scsIModeLiveSessionContext'];
+  async function archivePrivateData(accountId) {
+    if(!accountId||String(authGetUser()?.id||'')!==accountId)throw Error('Account changed');
+    const db=await openDb(),names=privateStores().filter(n=>db.objectStoreNames.contains(n));
+    const local=Object.fromEntries(localWorkKeys.map(k=>[k,localStorage.getItem(k)]));
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction([...names,'meta'],'readwrite'),data={};let left=names.length;
+      const finish=()=>{tx.objectStore('meta').put({key:'account-archive:'+accountId,stores:data,local,savedAt:Date.now()});names.forEach(n=>tx.objectStore(n).clear());};
+      if(!left)finish();
+      names.forEach(n=>{const req=tx.objectStore(n).getAll();req.onsuccess=()=>{data[n]=req.result;if(!--left)finish();};});
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error('Archive failed'));tx.onabort=()=>reject(tx.error||Error('Archive aborted'));
+    });
+    localWorkKeys.forEach(k=>localStorage.removeItem(k));sessionStorage.removeItem('kbrr_session_db_id');
+  }
+  async function restorePrivateArchive(accountId) {
+    if(!accountId||String(authGetUser()?.id||'')!==accountId)return;
+    const db=await openDb(),names=privateStores().filter(n=>db.objectStoreNames.contains(n));let local=null;
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction([...names,'meta'],'readwrite'),meta=tx.objectStore('meta'),req=meta.get('account-archive:'+accountId);
+      req.onsuccess=()=>{const saved=req.result;if(!saved)return;local=saved.local;names.forEach(n=>(saved.stores?.[n]||[]).forEach(row=>tx.objectStore(n).put(row)));meta.delete(saved.key);};
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error('Restore failed'));tx.onabort=()=>reject(tx.error||Error('Restore aborted'));
+    });
+    if(local&&String(authGetUser()?.id||'')===accountId)Object.entries(local).forEach(([k,v])=>{if(v!=null&&!localStorage.getItem(k))localStorage.setItem(k,v);});
+  }
+
   async function clearPrivateData() {
     const db = await openDb();
     const stores = MIRRORED_TABLES.concat(['practiceSyncOutbox','clubSnapshots','vaultSlotsCache','snapshots','roundContexts','tempPreparedRounds']);
@@ -535,6 +561,8 @@
     updatePracticeOperation,
     completePracticeOperation,
     clearPrivateData,
+    archivePrivateData,
+    restorePrivateArchive,
     saveMeta,
     getMeta
   };

@@ -1,7 +1,16 @@
 // The V2 pilot supports module-scoped sign-in.
 (() => {
  const moduleName=window.SCSSportContext?.appModule || 'shared';
- const originalFetch=window.fetch.bind(window);
+ const nativeFetch=window.fetch.bind(window);
+ // Protected Worker routes return HTTP 402; retain authentication for renewal/logout.
+ const originalFetch=async(input,options)=>{
+  const response=await nativeFetch(input,options);
+  if(response.status===402&&new URL(input.url||input,document.baseURI).origin===WORKER_URL){
+   const data=await response.clone().json().catch(()=>null);
+   if(data?.code==='LICENSE_REQUIRED'&&typeof scsBlockExpiredLicense==='function')scsBlockExpiredLicense(data.reason);
+  }
+  return response;
+ };
  window.fetch=(input,options)=>{
   const url=new URL(input.url || input,document.baseURI);
   if(url.origin===WORKER_URL&&/^\/(scoreboard\/guest|offline-library\/(get|manifest|all|put))$/.test(url.pathname))return originalFetch(WORKER_URL+'/v2'+url.pathname,options);

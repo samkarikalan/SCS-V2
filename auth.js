@@ -616,7 +616,7 @@ async function authClaimAccount(clubId, nickname, defaultPassword, email, newPas
 }
 
 /* ── Logout ── */
-function authLogout() {
+function authLogout(options={}) {
   if(authGetUser()?.guest){window.SCSGuest.leave();return;}
   localStorage.setItem('scs_sso_signed_out','1');
   var user = _authUser || authGetUser();
@@ -639,7 +639,7 @@ function authLogout() {
   sessionStorage.removeItem('scs_organiser_verified');
   sessionStorage.removeItem('scs_vault_verified');
   if (typeof clearSubscription === 'function') clearSubscription();
-  if (window.SCSOfflineDB && typeof SCSOfflineDB.clearPrivateData === 'function') {
+  if (!options.privateDataArchived && window.SCSOfflineDB && typeof SCSOfflineDB.clearPrivateData === 'function') {
     SCSOfflineDB.clearPrivateData().catch(function(){});
   }
 }

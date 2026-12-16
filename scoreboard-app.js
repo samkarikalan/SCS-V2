@@ -32,6 +32,7 @@
   hide();await SCSScoring.open({workspace:'member',onClose:showHome,resume});
  }
  async function showHome(){
+  if(typeof scsRequireAccountLicense==='function'&&!await scsRequireAccountLicense())return;
   if(!account()){hide();if(typeof authShowScreen==='function')authShowScreen('welcome');return;}
   ['scsRoleWorkspaceChooser','modeSelectOverlay','homePageOverlay'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
   let home=document.getElementById('scsScoreboardAppHome');

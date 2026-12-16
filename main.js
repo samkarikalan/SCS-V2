@@ -1660,6 +1660,7 @@ function switchMode(mode) {
     return;
   }
   // Check subscription access
+  if(authGetUser()?.id&&!authGetUser()?.guest&&!hasAnyAccess()){showUpgradeScreen();return;}
   if (typeof canAccessMode === 'function' && !canAccessMode(mode)) {
     if (typeof showModeUpgradePrompt === 'function') showModeUpgradePrompt(mode);
     return;
@@ -1969,7 +1970,7 @@ async function initAppFlow() {
       }
       var subscriptionUser = typeof authGetUser === 'function' ? authGetUser() : null;
       if (subscriptionUser && typeof verifyAccessWithServer === 'function') {
-        await verifyAccessWithServer(subscriptionUser).catch(function(e) {
+        await scsRequireAccountLicense(false).catch(function(e) {
           console.warn('Subscription refresh skipped:', e && (e.message || e));
         });
       }
@@ -2006,18 +2007,6 @@ function isPageVisible(pageId) {
 
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // License check — must have valid key to use app
-  // Check license on every app open
-  (async function() {
-    const subscriptionUser = typeof authGetUser === 'function' ? authGetUser() : null;
-    const legacyEmail = localStorage.getItem('scs_sub_email');
-    if ((subscriptionUser || legacyEmail) && typeof checkLicense === 'function') {
-      await checkLicense(subscriptionUser || legacyEmail);
-    } else {
-      if (typeof _initTrial === 'function') _initTrial();
-      if (typeof subShowTrialBanner === 'function') subShowTrialBanner();
-    }
-  })();
   // Restore theme and font size from saved prefs FIRST
   if (typeof initTheme    === 'function') initTheme();
   if (typeof initFontSize === 'function') initFontSize();
@@ -2044,6 +2033,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   // actively running the round. Never complete a shared live session merely
   // because this tab has no session ID. The server heartbeat and stale-session
   // cleanup handle abandoned sessions using their actual update timestamp.
+
+  // Check the single account license before opening any restored workspace.
+  if(authGetUser()?.id&&!authGetUser()?.guest){
+    try{await window.SCSOfflineDB?.restorePrivateArchive?.(String(authGetUser().id));}catch(e){console.warn("Saved private archive retained",e);}
+    if(!await scsRequireAccountLicense(true)){startPlanWatch();window.scsFinishStartup?.();window.SCSAppResume?.finish?.();return;}
+    startPlanWatch();
+  }
 
   // Paint the local app state first. My Hub is the Home screen and must never
   // wait behind session validation or workspace prefetch network requests.

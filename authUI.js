@@ -1171,7 +1171,11 @@ async function authAfterLogin(user) {
   // Does NOT do session check (that is auth.js's job above).
   if (user && user.id) {
     if (typeof onUserLogin === 'function') {
-      await onUserLogin(user);
+      if(!user.guest){
+        try{await window.SCSOfflineDB?.restorePrivateArchive?.(String(user.id));}catch(e){console.warn('Saved private archive retained',e);}
+        const allowed=await onUserLogin(user);
+        if(!allowed){await showUpgradeScreen();return;}
+      }
     } else if (user.email) {
       var _email = user.email.trim().toLowerCase();
       localStorage.setItem('scs_sub_email', _email);

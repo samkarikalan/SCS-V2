@@ -17,6 +17,8 @@ const SK_KEY    = 'scs_license_key';
 const SK_SID    = 'scs_session_id';
 const SK_DENY_REASON = 'scs_access_deny_reason';
 const SK_DENY_UNTIL  = 'scs_access_deny_until';
+const SK_VERIFIED_ACCOUNT = 'scs_license_verified_account';
+var _licenseCheckInFlight = null, _licenseLastCheck = 0, _upgradeBuilding = null;
 const TRIAL_DAYS = 1;
 
 function _subT(key, fallback, values) {
@@ -29,6 +31,7 @@ function _subT(key, fallback, values) {
 
 /* ── Worker helpers (subscription routes) ── */
 async function _wPost(path, body) {
+  if(navigator.onLine===false || window.SCSRoundStorage?.networkPaused())return null;
   await window.SCSRoundStorage?.waitForNetwork();
   try {
     if (!['/sub/verify','/sub/purchase-request','/sub/purchase-status','/sub/purchase-cancel'].includes(path))return null;
@@ -50,7 +53,10 @@ async function _wPost(path, body) {
 
 /* ── Clear all subscription data ── */
 function clearSubscription() {
-  clearServerDeny();_accessToken=null;_accessAllowed=false;_accessExpiry=0;_accessPlan=null;
+  clearServerDeny();_accessToken=null;_accessAllowed=false;_accessExpiry=0;_accessPlan=null;_licenseLastCheck=0;
+  localStorage.removeItem(SK_VERIFIED_ACCOUNT);
+  if (_planTimer) {clearInterval(_planTimer);_planTimer=null;}
+  if (_sessionTimer) {clearInterval(_sessionTimer);_sessionTimer=null;}
   localStorage.removeItem('scs_sub_email');
   localStorage.removeItem('scs_sub_account_id');
   localStorage.removeItem('scs_license_plan');
@@ -76,7 +82,7 @@ function _subscriptionIdentity(userOrEmail) {
   var authProvider = String((user && user.authProvider) || (email ? 'email' : 'line')).trim();
   var sessionToken = (typeof _getLocalToken === 'function') ? (_getLocalToken() || '') : '';
 
-  if (accountId) localStorage.setItem(SK_ACCOUNT, accountId);
+  if (accountId && localStorage.getItem(SK_ACCOUNT)!==accountId) {clearSubscription();localStorage.setItem(SK_ACCOUNT, accountId);}
   if (email) localStorage.setItem(SK_EMAIL, email);
   return { accountId: accountId, userAccountId: accountId, email: email || null,
     displayName: displayName, authProvider: authProvider, sessionToken: sessionToken };
@@ -90,8 +96,9 @@ async function checkLicense(userOrEmail) {
   var identity = _subscriptionIdentity(userOrEmail);
   if (!_hasSubscriptionIdentity(identity)) return;
   _initTrial();
-  await restorePlanByIdentity(identity);
+  const allowed=await restorePlanByIdentity(identity);
   subShowTrialBanner();
+  return allowed;
 }
 
 /* ── Trial ── */
@@ -123,7 +130,7 @@ function _scsCacheSubscriptionDates(data) {
 }
 function getLicenseActivated() { return localStorage.getItem(SK_ACTIVATED) || null; }
 function isTrialActive() {
-  if (isServerAccessDenied() || getLicensePlan() !== 'trial') return false;
+  if (!scsVerifiedLocalOwner() || isServerAccessDenied() || getLicensePlan() !== 'trial') return false;
   const expiry = _scsSubscriptionDate(getLicenseExpiry());
   return Number.isFinite(expiry) && expiry > Date.now();
 }
@@ -138,6 +145,7 @@ function getLicensePlan()   { return localStorage.getItem(SK_PLAN)   || null; }
 function getLicenseExpiry() { return localStorage.getItem(SK_EXPIRY) || null; }
 
 function isLicenseValid() {
+  if(!scsVerifiedLocalOwner()||isServerAccessDenied())return false;
   const plan   = getLicensePlan();
   const expiry = getLicenseExpiry();
   if (!plan || plan === 'trial') return false;
@@ -147,8 +155,9 @@ function isLicenseValid() {
 
 function isPro()   { return isLicenseValid() && getLicensePlan() === 'pro'; }
 function isBasic() { return isLicenseValid() && getLicensePlan() === 'basic'; }
-function hasLocalFullAccess() { return isTrialActive() || isPro(); }
-function hasLocalAnyAccess()  { return isTrialActive() || isLicenseValid(); }
+function scsVerifiedLocalOwner() {const user=typeof authGetUser==='function'?authGetUser():null;return !!user?.id&&localStorage.getItem(SK_VERIFIED_ACCOUNT)===String(user.id);}
+function hasLocalFullAccess() { return scsVerifiedLocalOwner() && (isTrialActive() || isPro()); }
+function hasLocalAnyAccess()  { return scsVerifiedLocalOwner() && (isTrialActive() || isLicenseValid()); }
 function hasFullAccess() {
   if (isServerAccessDenied()) return false;
   if (_accessToken && Date.now() < _accessExpiry) {
@@ -171,7 +180,7 @@ var _accessDenyReason = localStorage.getItem(SK_DENY_REASON) || null;
 var _accessDenyUntil  = parseInt(localStorage.getItem(SK_DENY_UNTIL) || '0', 10) || 0;
 
 function isServerAccessDenied() {
-  if (!_accessDenyUntil || Date.now() >= _accessDenyUntil) {
+  if (!_accessDenyReason) {
     _accessDenyReason = null;
     _accessDenyUntil = 0;
     localStorage.removeItem(SK_DENY_REASON);
@@ -211,8 +220,12 @@ async function verifyAccessWithServer(userOrIdentity) {
       ? userOrIdentity : _subscriptionIdentity(userOrIdentity);
     if (!_hasSubscriptionIdentity(identity)) return false;
     const deviceId = getDeviceId();
+    if (navigator.onLine===false || window.SCSRoundStorage?.networkPaused()) return !isServerAccessDenied()&&hasLocalAnyAccess();
     const data = await _wPost('/sub/verify', Object.assign({}, identity, { deviceId: deviceId }));
-    if (!data) return false;
+    if (String(authGetUser()?.id||'')!==identity.accountId || _getLocalToken()!==identity.sessionToken) return false;
+    if (!data) return !isServerAccessDenied()&&hasLocalAnyAccess();
+    _licenseLastCheck=Date.now();
+    if (data.plan) localStorage.setItem(SK_VERIFIED_ACCOUNT,identity.accountId);
 
     if (data.plan) {
       localStorage.removeItem(SK_EXPIRY);
@@ -338,9 +351,10 @@ async function onUserLogin(userOrEmail) {
   const identity = _subscriptionIdentity(userOrEmail);
   if (!_hasSubscriptionIdentity(identity)) return;
   _initTrial();
-  await verifyAccessWithServer(identity);
+  const allowed=await scsCheckAccountLicense(true);
   startPlanWatch();
   subShowTrialBanner();
+  return allowed;
 }
 
 /* ── Validate key ── */
@@ -373,10 +387,8 @@ var _planTimer = null;
 function startPlanWatch() {
   if (_planTimer) clearInterval(_planTimer);
   _planTimer = setInterval(async function() {
-    if (window.SCSRoundStorage?.networkPaused()) return;
-    const identity = _subscriptionIdentity();
-    if (!_hasSubscriptionIdentity(identity)) return;
-    await verifyAccessWithServer(identity);
+    if (document.hidden || window.SCSRoundStorage?.networkPaused() || !authGetUser()?.id || authGetUser()?.guest) return;
+    await scsRequireAccountLicense(true);
     subShowTrialBanner();
   }, 5 * 60 * 1000);
 }
@@ -556,10 +568,65 @@ function subShowTrialBanner() {
   scsUpdateSubscriptionDetails();
 }
 
+/* One account license for all workspaces. Keep login/renewal reachable. */
+async function scsCheckAccountLicense(force=false) {
+  const user=authGetUser();if(!user?.id||user.guest)return true;
+  const token=_getLocalToken(), key=String(user.id)+'|'+token;
+  if(!token)return false;
+  if(!force&&_licenseLastCheck&&Date.now()-_licenseLastCheck<60000)return hasAnyAccess();
+  if(_licenseCheckInFlight?.key===key)return _licenseCheckInFlight.promise;
+  const promise=verifyAccessWithServer(user).catch(()=>false);
+  _licenseCheckInFlight={key,promise};
+  try{return await promise;}finally{if(_licenseCheckInFlight?.promise===promise)_licenseCheckInFlight=null;}
+}
+async function scsRequireAccountLicense(force=false) {
+  const user=authGetUser();if(!user?.id||user.guest)return true;
+  const allowed=await scsCheckAccountLicense(force);
+  if(String(authGetUser()?.id||'')!==String(user.id))return false;
+  if(!allowed){await showUpgradeScreen();return false;}
+  const screen=document.getElementById('upgradeScreen');if(screen?.dataset.required==='1'){screen.remove();location.reload();return false;}
+  return true;
+}
+function scsBlockExpiredLicense(reason) {
+  if(!authGetUser()?.id||authGetUser()?.guest)return;
+  rememberServerDeny(reason||'expired');_accessAllowed=false;_accessToken=null;_accessExpiry=0;
+  showUpgradeScreen().catch(()=>{});
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&authGetUser()?.id&&!authGetUser()?.guest&&(!hasAnyAccess()||Date.now()-_licenseLastCheck>60000))scsRequireAccountLicense(true).catch(()=>{});});
+async function scsUpgradeCheckStatus(){
+ const msg=document.getElementById('upgradeRequestMsg'),button=document.getElementById('scsUpgradeCheck');
+ if(button)button.disabled=true;if(msg)msg.textContent='Checking license status…';
+ try{if(await scsCheckAccountLicense(true)){document.getElementById('upgradeScreen')?.remove();location.reload();return;}
+ const req=await getPurchaseRequestStatus();if(req)await _showUpgradeRequestStatus(req);
+ if(msg)msg.textContent=navigator.onLine===false?'Connect to the internet to check your license.':'License not active yet. Please retry after administrator activation.';
+ }finally{if(button)button.disabled=false;}
+}
+async function scsUpgradeLogout(){
+ const user=authGetUser(),button=document.getElementById('scsUpgradeLogout'),msg=document.getElementById('upgradeRequestMsg');
+ if(!user?.id){document.getElementById('upgradeScreen')?.remove();authShowScreen('welcome');return;}
+ if(button)button.disabled=true;
+ try{
+  // Atomically archive private practice stores before the existing logout clears credentials.
+  if(window.SCSOfflineDB?.archivePrivateData)await SCSOfflineDB.archivePrivateData(String(user.id));
+  else throw Error('Local data protection is unavailable');
+  if(String(authGetUser()?.id||'')!==String(user.id))return;
+  authLogout({privateDataArchived:true});
+  document.getElementById('upgradeScreen')?.remove();
+  location.reload();
+ }catch(e){if(msg)msg.textContent='Could not safely save local work. Logout cancelled. Please retry.';if(button)button.disabled=false;}
+}
 /* ── Upgrade screen ── */
 async function showUpgradeScreen(reason) {
-  const existing = document.getElementById('upgradeScreen');
-  if (existing) { existing.style.display = 'flex'; return; }
+  const required=!!authGetUser()?.id&&!authGetUser()?.guest&&!hasAnyAccess();
+  const existing=document.getElementById('upgradeScreen');
+  if(existing&&existing.dataset.required===String(Number(required))){existing.style.display='flex';return;}
+  if(existing)existing.remove();
+  if(_upgradeBuilding){await _upgradeBuilding;const built=document.getElementById("upgradeScreen");if(built?.dataset.required===String(Number(required)))return;return showUpgradeScreen(reason);}
+  const promise=_buildUpgradeScreen(reason,required);_upgradeBuilding=promise;
+  try{return await promise;}finally{if(_upgradeBuilding===promise)_upgradeBuilding=null;}
+}
+async function _buildUpgradeScreen(reason,required) {
+  const owner=String(authGetUser()?.id||'');
 
   const daysLeft  = getTrialDaysLeft();
   const isExpired = _accessDenyReason==='expired'||(getLicenseExpiry() && Date.parse(getLicenseExpiry())<=Date.now());
@@ -575,20 +642,15 @@ async function showUpgradeScreen(reason) {
     if (cfg.price_pro)   pricePro   = cfg.price_pro;
   } catch(e) {}
 
-  var existingReq = null, hasActivePending = false;
-  try {
-    existingReq      = await getPurchaseRequestStatus();
-    hasActivePending = existingReq && existingReq.status === 'pending' && existingReq.hrsLeft > 0;
-  } catch(e) {}
-
-  const screen = document.createElement('div');
-  screen.id = 'upgradeScreen';
-  screen.style.cssText = 'position:fixed;inset:0;background:var(--bg,#0f0f1a);z-index:99998;display:flex;flex-direction:column;align-items:center;overflow-y:auto;padding:32px 20px;';
+  if(owner!==String(authGetUser()?.id||''))return;
+  const screen = document.createElement('dialog');
+  screen.id = 'upgradeScreen';screen.dataset.required=String(Number(required));screen.setAttribute('role','dialog');screen.setAttribute('aria-modal','true');
+  screen.style.cssText = 'position:fixed;inset:0;background:var(--bg,#0f0f1a);z-index:2147483646;display:flex;flex-direction:column;align-items:center;overflow-y:auto;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));box-sizing:border-box;margin:0;border:0;width:100%;height:100%;max-width:none;max-height:none;color:var(--text,#fff);';
 
   screen.innerHTML =
     '<div style="width:100%;max-width:400px;">' +
     '<div style="text-align:right;margin-bottom:8px;">' +
-      '<button class="subscription-close-x" type="button" aria-label="Close" onclick="hideUpgradeScreen()">✕</button>' +
+      (required?'':'<button class="subscription-close-x" type="button" aria-label="Close" onclick="hideUpgradeScreen()">✕</button>') +
     '</div>' +
     '<div style="text-align:center;margin-bottom:28px;">' +
       '<div style="font-size:2.5rem;margin-bottom:10px;">' + (isExpired ? '⏰' : isBasic_ ? '⬆️' : '🏸') + '</div>' +
@@ -610,17 +672,25 @@ async function showUpgradeScreen(reason) {
     '</div>' +
     '<div id="upgradeRequestStatus" style="margin-bottom:12px;"></div>' +
     '<div id="upgradeRequestMsg" style="color:#e63757;font-size:0.78rem;text-align:center;min-height:16px;margin-bottom:12px;"></div>' +
-    (!isExpired ? '<button onclick="hideUpgradeScreen()" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--border,#2a2a4a);background:transparent;color:var(--muted,#888);font-size:0.82rem;cursor:pointer;font-family:inherit;">' + (daysLeft === null ? 'Continue with Trial' : _subT('continueTrialDays', 'Continue with Trial ({days} days left)', { days: daysLeft })) + '</button>' : '') +
+    (!required && !isExpired ? '<button onclick="hideUpgradeScreen()" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--border,#2a2a4a);background:transparent;color:var(--muted,#888);font-size:0.82rem;cursor:pointer;font-family:inherit;">' + (daysLeft === null ? 'Continue with Trial' : _subT('continueTrialDays', 'Continue with Trial ({days} days left)', { days: daysLeft })) + '</button>' : '') +
+    '<button type="button" id="scsUpgradeCheck" style="width:100%;padding:13px;margin-top:10px;border-radius:10px;border:1px solid var(--border,#2a2a4a);background:transparent;color:var(--text,#fff);font:inherit;">Check License Status</button>' +
+    '<button type="button" id="scsUpgradeLogout" style="width:100%;padding:13px;margin-top:10px;border-radius:10px;border:1px solid var(--border,#2a2a4a);background:transparent;color:#f39797;font:inherit;">Logout / Switch Account</button>' +
     '</div>';
 
   document.body.appendChild(screen);
+  screen.addEventListener('cancel',event=>{event.preventDefault();if(!required)hideUpgradeScreen();});
+  if(typeof screen.showModal==='function')screen.showModal();else screen.setAttribute('open','');
+  screen.querySelector('#scsUpgradeCheck').onclick=scsUpgradeCheckStatus;
+  screen.querySelector('#scsUpgradeLogout').onclick=scsUpgradeLogout;
 
   var basicBtn = document.getElementById('reqBasicBtn');
   var proBtn   = document.getElementById('reqProBtn');
   if (basicBtn) basicBtn.addEventListener('click', function() { submitRequest('basic'); });
   if (proBtn)   proBtn.addEventListener('click',   function() { submitRequest('pro'); });
 
-  if (hasActivePending) _showUpgradeRequestStatus(existingReq);
+  // Render the locked page before checking pending status, even on slow connections.
+  if(proBtn)proBtn.disabled=true;
+  getPurchaseRequestStatus().then(async req=>{if(!screen.isConnected||owner!==String(authGetUser()?.id||''))return;if(req?.status==='pending'&&req.hrsLeft>0)await _showUpgradeRequestStatus(req);else if(proBtn)proBtn.disabled=false;}).catch(()=>{if(proBtn&&screen.isConnected)proBtn.disabled=false;});
 }
 
 async function _showUpgradeRequestStatus(req) {
@@ -631,6 +701,7 @@ async function _showUpgradeRequestStatus(req) {
   var contact = '';
   if (paypal) contact += 'PayPal: ' + paypal + '\n';
   if (paypay) contact += 'PayPay: ' + paypay;
+  const requestButton=document.getElementById('reqProBtn');if(requestButton){requestButton.disabled=true;requestButton.textContent='Pro Request Pending';}
   el.innerHTML =
     '<div style="background:rgba(0,230,118,0.08);border:1px solid rgba(0,230,118,0.2);border-radius:12px;padding:14px;">' +
       '<div style="color:#2dce89;font-weight:700;margin-bottom:6px;">⏳ ' + _subT('requestPendingHours', 'Request Pending — {hours}hrs left', { hours: req.hrsLeft }) + '</div>' +
@@ -651,6 +722,7 @@ async function submitRequest(plan) {
   if (msgEl) msgEl.textContent = '';
   var req = await getPurchaseRequestStatus();
   if (req) await _showUpgradeRequestStatus(req);
+  else if(msgEl)msgEl.textContent='Pro request saved. Use Check License Status to refresh.';
   _subToast(result.pending?'A Pro request is already pending.':'Pro request saved for review.');
 }
 
@@ -658,12 +730,13 @@ async function cancelAndRequest() {
   if(!await cancelPurchaseRequest())return _subToast('Unable to cancel. Please retry.');
   var el = document.getElementById('upgradeRequestStatus');
   if (el) el.innerHTML = '';
+  const requestButton=document.getElementById('reqProBtn');if(requestButton){requestButton.disabled=false;requestButton.textContent=_subT('requestProPlan','Request Pro Plan');}
   _subToast('✅ ' + _subT('requestCancelledNew', 'Cancelled. You can now submit a new request.'));
 }
 
 function hideUpgradeScreen() {
   var s = document.getElementById('upgradeScreen');
-  if (s) s.remove();
+  if (s && (!authGetUser()?.id || authGetUser()?.guest || hasAnyAccess())) s.remove();
 }
 
 function subPayWith(method, id, price, plan) {
@@ -689,5 +762,5 @@ function _subToast(msg) {
   setTimeout(function() { el.style.display = 'none'; }, 4000);
 }
 
-function licenseCheck()      { return true; }
-function showLicenseScreen() { return; }
+function licenseCheck() { return !authGetUser()?.id||authGetUser()?.guest||hasAnyAccess(); }
+function showLicenseScreen() { return showUpgradeScreen(); }
