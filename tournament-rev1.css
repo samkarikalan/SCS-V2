@@ -1796,3 +1796,23 @@ html:root body #scsTournamentHomeLive .scs-tm-card-viewer[data-viewer-ready="tru
 
 :is(html:root[data-scs-sport],html) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-tournament-settings-page.scs-settings-compact>.scs-settings-drive-backup:not([open])>summary{align-items:flex-start!important;}
 :is(html:root[data-scs-sport],html) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-tournament-settings-page.scs-settings-compact>.scs-settings-drive-backup:not([open])>summary>:is(.scs-setting-icon,.scs-compact-setting-chevron){margin-top:1px;}
+
+/* Rev2-049: compact shared Knockout Assist options; existing controls and theme tokens. */
+html body #scsGroupTournament .scs-ko-compact{gap:12px;margin-bottom:16px}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-playing,
+html body #scsGroupTournament .scs-ko-compact .scs-ko-settings,
+html body #scsGroupTournament .scs-ko-compact .scs-ko-summary{display:grid;gap:8px;padding:12px;border:0;border-radius:12px;background:var(--scs-ui-raised,var(--scs-ui-surface));min-width:0;box-sizing:border-box}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-settings{gap:12px}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-playing b{font-weight:700}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-count-field{display:grid;gap:6px}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-counts button{min-height:44px}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-counts button:disabled{opacity:.45;cursor:not-allowed}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-qualifiers{gap:8px;padding:10px 0 0;border:0;border-top:1px solid var(--scs-ui-border,currentColor);border-radius:0;background:none}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-qualifiers label{grid-template-columns:minmax(0,1fr) minmax(70px,90px);gap:8px}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-qualifiers input{min-width:0}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-guidance{padding:0;border:0;background:none;color:var(--scs-ui-text,inherit)}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-guidance.is-invalid{padding:8px;background:rgba(245,158,11,.13);border:1px solid #a66c24;border-radius:8px}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-progress{height:7px;border-radius:999px;overflow:hidden;background:var(--scs-ui-input,var(--scs-ui-surface));}
+html body #scsGroupTournament .scs-ko-compact .scs-ko-progress span{height:100%;display:block;background:var(--scs-ui-accent,#308556);border-radius:inherit}
+html body #scsGroupTournament .scs-ko-compact [data-knockout-total]{font-size:.9rem;color:var(--scs-ui-muted,inherit);line-height:1.4}
+html body #scsGroupTournament .scs-ko-compact [hidden]{display:none!important}
