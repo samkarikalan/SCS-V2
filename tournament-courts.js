@@ -21,6 +21,7 @@ function watchAutomaticDialogs(){if(!document.body)return;new MutationObserver(c
 window.addEventListener('scs-assignment-control',()=>{for(const a of automaticAssignments.values()){if(a.owner!==autoOwner())a.enabled=false;else if(a.enabled&&window.SCSEventEditor?.assignmentInfo(a.eventId?a.state:a.provider().parent).mode!==(a.eventId?'events':'master')){a.enabled=false;autoMessage(a,'Stopped · Assignment control changed.');}}});
 const eventAutoHosts=new Map();
 function eventLogicalId(state){return String(state?._scsCourtPoolEventId||state?._scsGroupEventId||state?._scsKoEventId||state?._scsClientTournamentId||'');}
+function pauseForRecovery(parentId){for(const a of automaticAssignments.values())if(a.parentId===parentId&&a.owner===autoOwner()){a.enabled=false;a.starting=false;a.startSequence=(a.startSequence||0)+1;autoMessage(a,'iAssign OFF · tournament recovery.');}window.dispatchEvent(new CustomEvent('scs-iassign-status'));}
 function iAssignOwnsEvent(owner,state){const id=eventLogicalId(state),parent=state?._scsParentTournamentId||state?._scsKoMainId||state?._scsTeamMainId;return !!parent&&[...automaticAssignments.values()].some(a=>a.enabled&&a.owner===owner&&String(a.eventId)===id&&[a.parentId,a.state?._scsParentTournamentId,a.state?._scsKoMainId,a.state?._scsTeamMainId].includes(parent));}
 function updateEventAutoHosts(){for(const [root,entry] of eventAutoHosts){if(!entry.host.isConnected){if(!root._scsPageCached)eventAutoHosts.delete(root);continue;}entry.update();}}
 window.addEventListener('scs-iassign-status',updateEventAutoHosts);window.addEventListener('scs-assignment-control',updateEventAutoHosts);
@@ -924,5 +925,5 @@ function openSchedule(overlay,form,parent,trigger){
  back.focus({preventScroll:true});load();
 }
 
-window.SCSTournamentCourts={playerViewerLink,openSchedule,eventProgressMarkup,rememberEventProgress,courtReferenceModel,courtReferenceMarkup,compactEventControls,mountEventIassign,iAssignOwnsEvent,iAssignCanSend,eventCourtColor,mount,model,assignmentModel,matchList,progressModel,progressMarkup,workloadModel,modeMarkup,durationMinutes,ruleSignature,durationSetting};
+window.SCSTournamentCourts={playerViewerLink,openSchedule,eventProgressMarkup,rememberEventProgress,courtReferenceModel,courtReferenceMarkup,compactEventControls,mountEventIassign,iAssignOwnsEvent,iAssignCanSend,pauseForRecovery,eventCourtColor,mount,model,assignmentModel,matchList,progressModel,progressMarkup,workloadModel,modeMarkup,durationMinutes,ruleSignature,durationSetting};
 })();

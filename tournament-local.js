@@ -162,6 +162,7 @@ const storage={get:Storage.prototype.getItem,set:Storage.prototype.setItem,remov
 const recordCommits=new Map();
 const records=new Map(),actions=new Map(),legacy=new Map(),loaded=new Map(),hydrated=new Set(),commits=new Set();
 let activeTournamentId=null,applyingMaster=0;
+let recoveryLock=false;
 let database,flight=null,timer=null,lastError='',dbError='',seq=0;
 const clone=v=>v==null?v:JSON.parse(JSON.stringify(v)),uuid=()=>crypto.randomUUID(),stamp=()=>new Date().toISOString();
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),validTables=new Set(['tournaments','sessions']);
@@ -251,11 +252,11 @@ async function sendIndependentMatch(job){
  return sendLiveScoreJob(job);
 }
 async function syncMatches(options={}){
- await ready();const s=scope();if(!s||navigator.onLine===false)return false;
+ if(recoveryLock)return false;await ready();const s=scope();if(!s||navigator.onLine===false)return false;
  if(matchFlight){await matchFlight.catch(()=>false);if(!options.afterFlight)return syncMatches({...options,afterFlight:true});return ![...records.values()].some(r=>r.scope===s.key&&matchTables.has(r.table)&&r.pending);}
  matchFlight=(async()=>{if(window.SCSSportContext?.appModule!=='scoreboard'){await recoverMatchPublications(s);await repairPublicationAllocations(s);}const jobs=(await all('jobs')).filter(j=>j.scope===s.key&&matchTables.has(j.table)&&(!options.targetKey||j.key===options.targetKey)&&(!options.allowedKeys||options.allowedKeys.includes(j.key))).sort((a,b)=>Number(b.table==='match_passwords')-Number(a.table==='match_passwords')||Number(b.table==='match_publications')-Number(a.table==='match_publications')||a.created-b.created);
  for(const job of jobs){assertScope(s);const current=records.get(job.key);if(current?.retired||current?.supersededBy||!current?.pending||current?.revision!==job.revision)continue;if(current.blocked&&!options.interactive)continue;job.row=clone(current.row);job.base=clone(current.base);
- try{job.interactive=!!options.interactive;await acknowledge(job,await sendIndependentMatch(job));}catch(error){const record=records.get(job.key);if(record?.revision===job.revision){record.error=error.message;record.errorCode=error.code;record.blocked=['EDIT_LOCKED','EDIT_LOCK_LOST','EDIT_LOCK_REQUIRED','EDIT_REVIEW_REQUIRED','EDITOR_UPDATE_REQUIRED','AUTH','SCORING_PASSWORD_REQUIRED','MATCH_APPROVED','MATCH_CHANGED','COURT_OCCUPIED','INVALID_COURT_ALLOCATION','23514','22P02'].includes(error.code);await transaction(['records','jobs'],tx=>{tx.objectStore('records').put(record);const req=tx.objectStore('jobs').get(job.key);req.onsuccess=()=>{if(req.result?.revision===job.revision)tx.objectStore('jobs').put({...req.result,error:record.error,blocked:record.blocked});};});}iFix.report("match-sync",error);notify();if(iFix.stopQueue(error))break;}
+ try{job.interactive=!!options.interactive;await acknowledge(job,await sendIndependentMatch(job));}catch(error){const record=records.get(job.key);if(record?.revision===job.revision){record.error=error.message;record.errorCode=error.code;record.blocked=['EDIT_LOCKED','EDIT_LOCK_LOST','EDIT_LOCK_REQUIRED','EDIT_REVIEW_REQUIRED','EDITOR_UPDATE_REQUIRED','AUTH','SCORING_PASSWORD_REQUIRED','MATCH_APPROVED','MATCH_CHANGED','MATCH_LINK_MISSING','COURT_OCCUPIED','INVALID_COURT_ALLOCATION','23514','22P02'].includes(error.code);await transaction(['records','jobs'],tx=>{tx.objectStore('records').put(record);const req=tx.objectStore('jobs').get(job.key);req.onsuccess=()=>{if(req.result?.revision===job.revision)tx.objectStore('jobs').put({...req.result,error:record.error,blocked:record.blocked});};});}iFix.report("match-sync",error);notify();if(iFix.stopQueue(error))break;}
  }
  return ![...records.values()].some(r=>r.scope===s.key&&matchTables.has(r.table)&&r.pending&&(!options.targetKey||r.key===options.targetKey));
  })().finally(()=>{matchFlight=null;notify();retryPendingChanges();});notify();return matchFlight;
@@ -281,7 +282,7 @@ async function reconcileMatchReceipts(s,matches){
  }
 }
 async function ingestLiveMatches(matches){
- const s=scope();if(!s)return;await ready(s);await reconcileMatchReceipts(s,matches);const deleted=matches.filter(m=>m.deleted===true);if(deleted.length)await purgeDeletedLocal(deleted.filter(m=>m.event_deleted!==false).map(m=>m.tournament_id),deleted.map(m=>m.id));const updates=[];
+ if(recoveryLock)return;const s=scope();if(!s)return;await ready(s);await reconcileMatchReceipts(s,matches);const deleted=matches.filter(m=>m.deleted===true);if(deleted.length)await purgeDeletedLocal(deleted.filter(m=>m.event_deleted!==false).map(m=>m.tournament_id),deleted.map(m=>m.id));const updates=[];
  for(const record of records.values()){if(record.scope!==s.key||record.supersededBy||!['sessions','tournaments'].includes(record.table)||record.deleted)continue;
   const base=window.SCSLiveMatches.overlay(record.table,record.base||record.row,matches),row=record.pending&&record.table!=='tournaments'?record.row:window.SCSLiveMatches.overlay(record.table,record.row,record.pending?matches.filter(m=>m.status==='approved'&&!m.deleted):matches);
   if(sameSyncPayload(record.row,row)&&sameSyncPayload(record.base||{},base||{}))continue;
@@ -341,6 +342,7 @@ async function approveLiveMatch(match){
 async function sendLiveScoreJob(job){
  if(!await SCSLiveMatches.enabled())throw Error('The match-sync Worker is unavailable. Keep the saved result and retry after updating it.');
  const cached=job.row.operation==='approve'?SCSLiveMatches.values().find(m=>m.id===job.row.id):null,all=cached?[cached]:await SCSLiveMatches.refresh(),match=all.find(m=>m.id===job.row.id);if(!match)throw Error('Assigned match not found.');
+ if(match.status==='removed'||(job.row.matchRef&&(String(match.match_key)!==String(job.row.matchRef.matchKey)||match.tournament_id!==job.row.matchRef.tournamentId)))throw Object.assign(Error('No tournament match link. Result retained on this device.'),{code:'MATCH_LINK_MISSING'});
  if(job.row.operation==='manual'){
   const own=r=>r?.id===job.row.matchRef.id&&r.tournament_id===job.row.matchRef.tournamentId&&String(r.match_key)===String(job.row.matchRef.matchKey)&&r.data?.manual_result===true&&r.data?.manual_request===job.revision;
   // Do not resubmit a manual result if its first request already reached the server.
@@ -456,6 +458,7 @@ async function editorLoadMaster(id){const o=scope();if(!o)throw Error('Sign in b
 function editorApplyMaster(id){const o=scope();if(!o)return;for(const r of tournamentFamily(o,id))if(r.table==='tournaments'){delete r.viewSignature;queueMasterView(r.key);}flushMasterViews();}
 function editorViewById(id,root){const o=scope(),record=o&&redirectedRecord(o,'tournaments',id);if(record)editorView(record.row.state,root);}
 function enqueue(s,table,data,options={}){
+ if(recoveryLock&&table!=='match_scores')return Promise.reject(Object.assign(Error('Tournament recovery is in progress.'),{code:'RECOVERY_PAUSED'}));
  const cached=findRecord(s,table,data);if(!options.publish&&!options.remove&&cached&&!cached.localError&&(cached.pending||cached.base||cached.draft)&&sameSyncPayload(cached.row,data))return Promise.resolve(recordCommits.get(cached.key+'|'+cached.revision)).then(()=>clone(cached.row));
  if(window.SCSEventEditor&&!options.editorChecked&&table!=='match_scores'&&!(table==='tournaments'&&!options.publish&&!options.remove&&!cached?.publishRequested&&(!cached?.base||cached?.draft&&!cached?.canonical))){
   const state=editorState(table,data);
@@ -512,7 +515,7 @@ async function changeDraftEventFormat(parent,eventId,state,format){
  await saveTournament(format,next);await settled();
  Object.assign(parent,changedParent);return next;
 }
-async function saveTournament(format,state){if(applyingMaster)return state._scsCloudTournamentId||null;const s=scope();if(!s)throw Error('Sign in and select a club before saving.');const frozen=clone(state),origin=findRecord(s,'tournaments',{format,state:frozen,id:frozen._scsCloudTournamentId}),ticket=origin?.viewTickets?.find(v=>v.token===frozen._scsViewToken),editorBase=clone(ticket?.row||origin?.editorRow||origin?.row),validOrigin=!frozen._scsViewToken||!origin?.activeViewToken||origin.activeViewToken===frozen._scsViewToken||origin.lastIssuedViewToken===frozen._scsViewToken;if(ticket)ticket.row={...clone(ticket.row),state:clone(frozen),title:String(frozen.title||ticket.row.title)};await ready(s,true);const x=snapshot(format,frozen,s);Object.assign(state,{_scsCloudTournamentId:x.row.id,_scsClientTournamentId:x.row.state._scsClientTournamentId});const row=await enqueue(x.s,'tournaments',x.row,{editorBase,validOrigin});activeTournamentId=redirectedRecord(s,'tournaments',row.id)?.row.id||row.id;return activeTournamentId;}
+async function saveTournament(format,state){if(applyingMaster||recoveryLock)return state._scsCloudTournamentId||null;const s=scope();if(!s)throw Error('Sign in and select a club before saving.');const frozen=clone(state),origin=findRecord(s,'tournaments',{format,state:frozen,id:frozen._scsCloudTournamentId}),ticket=origin?.viewTickets?.find(v=>v.token===frozen._scsViewToken),editorBase=clone(ticket?.row||origin?.editorRow||origin?.row),validOrigin=!frozen._scsViewToken||!origin?.activeViewToken||origin.activeViewToken===frozen._scsViewToken||origin.lastIssuedViewToken===frozen._scsViewToken;if(ticket)ticket.row={...clone(ticket.row),state:clone(frozen),title:String(frozen.title||ticket.row.title)};await ready(s,true);const x=snapshot(format,frozen,s);Object.assign(state,{_scsCloudTournamentId:x.row.id,_scsClientTournamentId:x.row.state._scsClientTournamentId});const row=await enqueue(x.s,'tournaments',x.row,{editorBase,validOrigin});activeTournamentId=redirectedRecord(s,'tournaments',row.id)?.row.id||row.id;return activeTournamentId;}
 
 function legacySnapshot(name,value){let state;try{state=JSON.parse(value);}catch(_){return null;}if(!state||typeof state!=='object'||Array.isArray(state))return null;let envelope=null;if(state.draw&&name.startsWith('scs_knockout_assist_draft')){envelope=state;state=clone(state.draw);if(state.assistStep==null)state.assistStep=envelope.assistStep;}
  if(name==='scs_tournament_court_session_v115')return isSession(state)?{session:state}:null;
@@ -526,12 +529,12 @@ function legacySnapshot(name,value){let state;try{state=JSON.parse(value);}catch
  return {format,state,envelope};
 }
 Storage.prototype.getItem=function(name){if(this!==localStorage||!managed(String(name)))return storage.get.call(this,name);const s=scope();if(!s)return null;const k=s.key+'|'+name;if(legacy.has(k)){const value=legacy.get(k),parsed=legacySnapshot(String(name),value);if(parsed?.state){activeTournamentId=parsed.state._scsCloudTournamentId||activeTournamentId;const r=findRecord(s,'tournaments',{format:parsed.format,state:parsed.state,id:parsed.state._scsCloudTournamentId});if(r?.deleted)return null;}else if(parsed?.session&&findRecord(s,'sessions',parsed.session)?.deleted)return null;return value;}if(!nativeGet(OWNER))return storage.get.call(this,name);return null;};
-Storage.prototype.setItem=function(name,value){if(this!==localStorage||!managed(String(name)))return storage.set.call(this,name,value);const s=scope();if(!s)return storage.set.call(this,name,value);name=String(name);value=String(value);const parsed=legacySnapshot(name,value);let task;
+Storage.prototype.setItem=function(name,value){if(this!==localStorage||!managed(String(name)))return storage.set.call(this,name,value);if(recoveryLock)return;const s=scope();if(!s)return storage.set.call(this,name,value);name=String(name);value=String(value);const parsed=legacySnapshot(name,value);let task;
  if(parsed?.state){if(applyingMaster){cacheServerState(name,parsed.state);return;}const x=snapshot(parsed.format,parsed.state);activeTournamentId=x.row.id;const previous=findRecord(s,'tournaments',x.row);if(previous?.pending&&previous.base&&equal(x.row.state,previous.base.state))x.row.state=clone(previous.row.state);if(parsed.envelope){parsed.envelope.draw=x.row.state;value=JSON.stringify(parsed.envelope);}else value=JSON.stringify(x.row.state);mirror(s,name,value);if(previous&&!previous.pending&&equal(previous.row.state,x.row.state))task=transaction(['legacy'],tx=>tx.objectStore('legacy').put({key:s.key+'|'+name,scope:s.key,name,value}));else task=enqueue(s,'tournaments',x.row);}
  else if(parsed?.session){const row=parsed.session;if(!row.id)row.id=uuid();value=JSON.stringify(row);mirror(s,name,value);task=enqueue(s,'sessions',row);}
  else{mirror(s,name,value);task=transaction(['legacy'],tx=>tx.objectStore('legacy').put({key:s.key+'|'+name,scope:s.key,name,value}));}
  track(Promise.resolve(task)).catch(()=>{});};
-Storage.prototype.removeItem=function(name){if(this!==localStorage||!managed(String(name)))return storage.remove.call(this,name);const s=scope();if(s){legacy.delete(s.key+'|'+name);track(transaction(['legacy'],tx=>tx.objectStore('legacy').delete(s.key+'|'+name))).catch(()=>{});}try{storage.remove.call(this,name);}catch(_){} };
+Storage.prototype.removeItem=function(name){if(this!==localStorage||!managed(String(name)))return storage.remove.call(this,name);if(recoveryLock)return;const s=scope();if(s){legacy.delete(s.key+'|'+name);track(transaction(['legacy'],tx=>tx.objectStore('legacy').delete(s.key+'|'+name))).catch(()=>{});}try{storage.remove.call(this,name);}catch(_){} };
 async function tournamentRemoteRead(s,table,query){if(!s)return raw.get(table,query);const params=new URLSearchParams(query||''),id=params.get('id'),known=id?.startsWith('eq.')?records.get(key(s,table,id.slice(3))):null;if(table==='tournaments'||table==='sessions'&&(params.get('started_by')==='eq.__SCS_TOURNAMENT_COURT_CENTER__'||known&&isSession(known.row)))return request(s,'get',table,query);return raw.get(table,query);}
 async function read(table,query){const s=scope();if(!s)return tournamentRemoteRead(s,table,query);await ready(s);const queryClub=new URLSearchParams(query||'').get('club_id');
 if(queryClub&&queryClub!=='eq.'+s.clubId)return tournamentRemoteRead(s,table,query);let server=[],error;
@@ -698,7 +701,7 @@ async function finishCourtAction(action,data){activeCourtActions.delete(action.r
 async function failCourtAction(action,error){activeCourtActions.delete(action.revision);const current=actions.get(action.key);if(current?.revision!==action.revision)return;current.error=error.message||'Could not confirm court reservation.';current.blocked=error.status>=400&&error.status<500||['EDIT_LOCKED','EDIT_LOCK_LOST','EDIT_LOCK_REQUIRED','EDIT_REVIEW_REQUIRED'].includes(error.code);await transaction(['actions'],tx=>tx.objectStore('actions').put(current));notify();}
 async function sendCourtAction(action,options={}){assertScope(action.owner);if(window.SCSEventEditor&&await SCSEventEditor.enabled()&&!action.editorProtocol){if(!options.interactive)throw Object.assign(Error('Open the tournament and tap Sync to review the saved court change.'),{code:'EDIT_REVIEW_REQUIRED'});action.editorGrant=await courtEditorGrant(action.payload);action.editorProtocol=1;await transaction(['actions'],tx=>tx.objectStore('actions').put(action));}if(action.editorProtocol&&SCSEventEditor.validateGrant){let grant;try{grant=await SCSEventEditor.validateGrant(action.editorGrant);}catch(error){if(!options.interactive)throw error;grant=await courtEditorGrant(action.payload);}if(!grant)throw Error('Enter the event password before retrying this court change.');action.editorGrant=clone(grant);await transaction(['actions'],tx=>tx.objectStore('actions').put(action));}const user=authGetUser(),token=typeof _getLocalToken==='function'?_getLocalToken():null;if(user?.id!==action.owner.accountId||!token)throw Error('Sign in to confirm the court reservation.');const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);try{const response=await fetch(WORKER_URL+'/tournament/courts',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({...action.payload,editorGrant:action.editorGrant,userAccountId:user.id,sessionToken:token})});const data=await response.json();if(data.code==='55P03')data.code='EDIT_LOCK_LOST';if(!response.ok){const e=Error(data.error||'Court reservation was not confirmed.');e.status=response.status;e.code=data.code;if(String(e.code||'').startsWith('EDIT_LOCK'))window.SCSEventEditor?.lost(action.editorGrant,e.message);throw e;}if(!Array.isArray(data.courtNumbers)||!Number.isInteger(data.total))throw Error('Court service returned an invalid allocation.');await finishCourtAction(action,data);}finally{clearTimeout(timeout);}}
 
-async function syncSnapshots(options={}){await ready();if(flight){const result=await flight.catch(()=>false);if(!options.background&&!options.afterFlight&&status().pending&&navigator.onLine!==false)return sync({...options,afterFlight:true});return result;}const s=scope();if(!s||navigator.onLine===false)return false;let followUp=false;flight=(async()=>{lastError='';const jobs=(await all('jobs')).filter(j=>j.scope===s.key&&!matchTables.has(j.table)&&(!options.targetKey||j.key===options.targetKey)&&(!options.allowedKeys||options.allowedKeys.includes(j.key))).sort((a,b)=>Number(b.table==='match_scores')-Number(a.table==='match_scores')||Number(!a.row.state?._scsMainTournament)-Number(!b.row.state?._scsMainTournament)||a.created-b.created);
+async function syncSnapshots(options={}){if(recoveryLock)return false;await ready();if(flight){const result=await flight.catch(()=>false);if(!options.background&&!options.afterFlight&&status().pending&&navigator.onLine!==false)return sync({...options,afterFlight:true});return result;}const s=scope();if(!s||navigator.onLine===false)return false;let followUp=false;flight=(async()=>{lastError='';const jobs=(await all('jobs')).filter(j=>j.scope===s.key&&!matchTables.has(j.table)&&(!options.targetKey||j.key===options.targetKey)&&(!options.allowedKeys||options.allowedKeys.includes(j.key))).sort((a,b)=>Number(b.table==='match_scores')-Number(a.table==='match_scores')||Number(!a.row.state?._scsMainTournament)-Number(!b.row.state?._scsMainTournament)||a.created-b.created);
  let courtsDone=false;for(const job of [...jobs,null]){if(!courtsDone&&(!job||!job.row.state?._scsMainTournament)){courtsDone=true;if(!options.parentsOnly&&!options.targetKey){for(const action of [...actions.values()].filter(a=>a.scope===s.key&&(!options.courtKeys||options.courtKeys.includes(a.key)))){if(activeCourtActions.has(action.revision)||action.blocked&&!options.interactive)continue;try{await sendCourtAction(action,options);}catch(error){await failCourtAction(action,error);lastError=error.message;}}}}if(!job)break;if(options.parentsOnly&&!job.row.state?._scsMainTournament)continue;assertScope(s);const current=records.get(job.key);if(current?.revision===job.revision){job.row=clone(current.row);job.base=clone(current.base);}if(current?.revision!==job.revision){followUp=true;continue;}
  if(current?.draft||current?.supersededBy||current?.retired||!current?.pending)continue;if(job.blocked&&!options.interactive)continue;
  try{job.interactive=!!options.interactive;if(options.interactive&&job.scoreRef&&job.error&&window.SCSMatchPasswords&&!await SCSMatchPasswords.authorize(job.scoreRef.tournamentId,job.scoreRef.matchKey))continue;const row=await send(job);await acknowledge(job,row);if(records.get(job.key)?.pending)followUp=true;}
@@ -919,7 +922,7 @@ function activateView(id,token){const s=scope();if(!s)return;const record=redire
 const masterViews=new Set(),sharedFlights=new Map(),sharedErrors=new Map();let masterViewTimer=null;
 function masterRoot(s,id=activeTournamentId){const family=tournamentFamily(s,id),parent=family.find(r=>r.row.state?._scsMainTournament);if(parent)return parent.row.state._scsClientTournamentId||parent.row.state.id||parent.row.id;const row=family[0]?.row,st=row?.state;return st?(st._scsParentTournamentId||st._scsKoMainId||st._scsTeamMainId||row.id):null;}
 function queueMasterView(recordKey){masterViews.add(recordKey);if(!masterViewTimer)masterViewTimer=setTimeout(flushMasterViews,0);}
-function flushMasterViews(){masterViewTimer=null;const s=scope();if(!s||document.hidden||window.SCSSportContext?.appModule==='scoreboard')return;if(document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))return;
+function flushMasterViews(){masterViewTimer=null;if(recoveryLock)return;const s=scope();if(!s||document.hidden||window.SCSSportContext?.appModule==='scoreboard')return;if(document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))return;
  for(const k of [...masterViews]){const record=records.get(k);if(!record||record.scope!==s.key||record.deleted||record.supersededBy){masterViews.delete(k);continue;}if(record.table!=='tournaments')continue;const snapshot=clone(record.errorCode==='CONFLICT'?record.server||record.base:record.row),row=window.SCSLiveMatches?.overlay?SCSLiveMatches.overlay('tournaments',snapshot,SCSLiveMatches.values()):snapshot,signature=JSON.stringify(row.state);if(record.viewSignature===signature){masterViews.delete(k);continue;}const viewportRoots=['scsTournamentOverlay','scsGroupTournament','scsTeamTournament'].map(id=>document.getElementById(id)).filter(Boolean);for(const root of viewportRoots)window.ScsApi?.events?.captureViewport?.(root);const navigation=window.ScsApi?.events?.navigationVersion?.(),oldView=record.editorRow;record.editorRow=clone(row);let applied=false;
   const shown={...row,state:viewState(record,row)},oldActiveView=record.activeViewToken;record.activeViewToken=shown.state._scsViewToken;applyingMaster++;try{for(const api of [window.SCSGroupTournament,window.SCSTournament,window.SCSTeamTournament])try{if(api?.receiveMaster?.(clone(shown)))applied=true;}catch(e){console.warn('Tournament master view:',e.message);}}finally{applyingMaster--;}
   if(applied){record.activeViewToken=shown.state._scsViewToken;record.viewSignature=signature;const restore=()=>{if(navigation!==window.ScsApi?.events?.navigationVersion?.())return;for(const root of viewportRoots)window.ScsApi?.events?.restoreViewport?.(root);};window.SCSWorkspaceBounds?.commit?.();restore();requestAnimationFrame(restore);masterViews.delete(k);track(transaction(['records'],tx=>{if(records.get(k)===record)tx.objectStore('records').put(record);})).catch(()=>{});}else{record.editorRow=oldView;record.activeViewToken=oldActiveView;}
@@ -929,7 +932,7 @@ function flushMasterViews(){masterViewTimer=null;const s=scope();if(!s||document
 async function adoptView(id,token){const s=scope();if(!s)return;const record=redirectedRecord(s,'tournaments',id);if(!record)return;if(token)activateView(id,token);else{const shown=viewState(record,record.errorCode==='CONFLICT'?record.server||record.base:record.row);record.activeViewToken=shown._scsViewToken;}record.editorRow=clone(record.errorCode==='CONFLICT'?record.server||record.base:record.row);await transaction(['records'],tx=>tx.objectStore('records').put(record));}
 const automaticReadTimes=new Map();
 async function pullShared(options={}){
- const s=scope();if(!s||window.SCSSportContext?.appModule==='scoreboard')return false;await ready(s);if(navigator.onLine===false)throw Error('Offline. Server updates will resume when connected.');const id=options.id===undefined?activeTournamentId:options.id,root=masterRoot(s,id),cursorKey=s.key+'|__shared_master_cursor_v1__:'+(root||'*');
+ if(recoveryLock&&!options.recovery)return false;const s=scope();if(!s||window.SCSSportContext?.appModule==='scoreboard')return false;await ready(s);if(navigator.onLine===false)throw Error('Offline. Server updates will resume when connected.');const id=options.id===undefined?activeTournamentId:options.id,root=masterRoot(s,id),cursorKey=s.key+'|__shared_master_cursor_v1__:'+(root||'*');
  automaticReadTimes.set(s.key,Date.now());if(sharedFlights.has(cursorKey))return sharedFlights.get(cursorKey);
  const task=(async()=>{let cursor=String(legacy.get(cursorKey)||'0'),pages=0;let more=true;while(more&&pages++<50){const page=await request(s,'changes','tournaments','',{since:cursor,root});assertScope(s);if(!page||!Array.isArray(page.changes)||!/^\d+$/.test(String(page.cursor))||BigInt(page.cursor)<BigInt(cursor))throw Error('Deploy the shared-master Worker and database update. Your local edits are safe.');
    for(const change of page.changes){if(!validTables.has(change.table)||!/^\d+$/.test(String(change.revision)))throw Error('Invalid server change receipt.');const k=key(s,change.table,change.id),previous=records.get(k);if(previous?.serverRevision&&BigInt(previous.serverRevision)>BigInt(change.revision))continue;
@@ -1111,15 +1114,16 @@ async function historyIO(group,copy,time){
   tx.onabort=()=>reject(tx.error||Error('Storage unavailable'));
  });
 }
+function recoverySanitize(value){return JSON.parse(JSON.stringify(value,(k,v)=>/password|token|secret|credential|grant|^(?:_scs)?(?:admin|event|manager|access|match|handover)?pin$|^_scs(?:LocalSync|SyncError|EditorGrant)/i.test(k)||['__proto__','constructor','prototype'].includes(k)?undefined:v));}
 function backupRows(ctx){
- return ctx.family.map(({row})=>{
-  const {id,format,title,state}=row;
-  return {id,format,title,state:JSON.parse(JSON.stringify(state,(k,v)=>
-    /password|token|secret|credential|^(?:_scs)?(?:admin|event|manager|access|match)?pin$|^_scs(?:LocalSync|SyncError|EditorGrant)/i.test(k)?undefined:v))};
- });
+ return ctx.family.map(({row})=>{const {id,club_id,format,title,status,updated_at,state}=row;return {id,club_id:club_id||ctx.s.clubId,format,title,status,updated_at,state:recoverySanitize(state)};});
 }
+function localRecoverySnapshot(ctx,copy){
+ const ids=new Set(copy.rows.map(r=>r.id));return {schemaVersion:2,tournamentId:ctx.main.row.id,clubId:ctx.s.clubId,time:copy.time,rows:recoverySanitize(copy.rows),liveMatches:recoverySanitize((copy.liveMatches||[]).filter(m=>ids.has(m.tournament_id)&&m.club_id===ctx.s.clubId&&!m.deleted&&m.status!=='removed'&&!m.recovery_detached))};
+}
+function currentLocalRecoverySnapshot(ctx){const rows=backupRows(ctx),ids=new Set(rows.map(r=>r.id));return localRecoverySnapshot(ctx,{time:Date.now(),rows,liveMatches:(window.SCSLiveMatches?.values?.()||[]).filter(m=>ids.has(m.tournament_id))});}
 async function backupTick(){
- if(backupBusy)return;
+ if(recoveryLock||backupBusy)return;
  const ctx=backupContext(true);
  if(ctx===backupClock&&ctx)return;
  if(!ctx){backupClock=null;return;}
@@ -1130,48 +1134,57 @@ async function backupTick(){
  try{
   await settled();
   const current=backupContext();if(current?.group!==group)return;
-  await historyIO(group,{group,time:now,rows:backupRows(current)});
+  await historyIO(group,{group,time:now,...currentLocalRecoverySnapshot(current),time:now});
   backupErrors.delete(group);
  }catch(e){
   if(!backupErrors.has(group))window.showToast?.('Local backup failed. Check available device storage.');
   backupErrors.add(group);
  }finally{if(backupClock?.group===group)backupClock.next=now+backupInterval;backupBusy=false;}
 }
-function recoveredRecords(ctx,copy){
- const {s,group}=ctx;
- if(copy?.group!==group||!Array.isArray(copy.rows))throw Error('Backup unavailable.');
- const main=copy.rows.find(r=>r.state?._scsMainTournament);
- if(!main||main.state._scsClientTournamentId!==ctx.main.row.state._scsClientTournamentId)throw Error('Tournament mismatch.');
- const ids=new Map(),allocate=id=>{if(id!=null&&id!==''&&!ids.has(String(id)))ids.set(String(id),uuid());};
- for(const r of copy.rows){
-  allocate(r.id);
-  for(const k of ['_scsClientTournamentId','_scsGroupEventId','_scsKoEventId','_scsCourtPoolEventId'])allocate(r.state[k]);
- }
- allocate(main.state.id);
- for(const e of main.state.events||[])allocate(e.id);
- const remap=x=>ids.get(String(x))||x;
- const ref=/^(?:_scs(?:CloudTournament|ClientTournament|ParentTournament|GroupEvent|KoEvent|KoMain|TeamMain|CourtPoolEvent)Id|eventId|activeEventId|selectedEventId|tournamentId|tournament_id)$/;
- function rewrite(obj){
-  if(!obj||typeof obj!=='object')return;
-  for(const k of Object.keys(obj)){
-   if(ref.test(k))obj[k]=remap(obj[k]);
-   else if(typeof obj[k]==='object')rewrite(obj[k]);
-   if(!Array.isArray(obj)&&ids.has(k)&&!/^\d+$/.test(k)){obj[remap(k)]=obj[k];delete obj[k];}
+function recoverySafetyGroup(ctx){return ctx.group+'|recovery-safety-v1';}
+async function saveRecoveryCheckpoint(ctx,snapshot,selectedTime){
+ const db=await openHistory(),group=recoverySafetyGroup(ctx),time=Date.now();
+ const copy={group,time,kind:'recovery-safety',selectedBackupTime:selectedTime,snapshot:clone(snapshot)};
+ await new Promise((resolve,reject)=>{const tx=db.transaction('copies','readwrite');tx.objectStore('copies').add(copy);tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error||Error('Safety checkpoint could not be saved.'));});
+ const saved=await historyIO(group,null,time);
+ if(!saved||!equal(saved.snapshot,snapshot))throw Error('Safety checkpoint verification failed.');
+ return saved;
+}
+function downloadRecoveryJson(value,name){const blob=new Blob([JSON.stringify(value,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+function prepareLocalDraftRecovery(ctx,copy){
+ const old=new Map(ctx.family.map(r=>[r.row.id,r]));if(copy.rows.length!==old.size||copy.rows.some(r=>!old.has(r.id)||old.get(r.id).canonical||old.get(r.id).base||old.get(r.id).publishRequested||r.format!==old.get(r.id).row.format))throw Error('Local-only recovery requires the same unpublished tournament and event identities.');
+ let released=0;const rows=copy.rows.map(source=>{const row={...clone(source),club_id:ctx.s.clubId,status:'draft',updated_at:stamp()},st=row.state;
+  for(const g of (row.format==='team'?(st.encounters||[]).flatMap(e=>e.matches||[]):st.matches||[])){if(g.status==='approved'||g.status==='completed'||g.winner&&g.score?.finished)continue;if(g.court||['assigned','playing','scoring'].includes(g.status)){if(g.status==='assigned'&&!g.started_at&&!g.startedAt&&!g.score)released++;Object.assign(g,{court:null,status:'pending',winner:null,score:null});delete g.startedAt;delete g.started_at;delete g.assignedOrder;}}
+  if(st._scsMainTournament){st.masterAssignmentOn=false;st.masterAssignmentVersion=uuid();}return row;});
+ return {restored:true,localOnly:true,released,retained:0,detached:0,restoredResults:0,snapshot:{schemaVersion:2,clubId:ctx.s.clubId,tournamentId:ctx.main.row.id,time:Date.now(),rows,liveMatches:[]}};
+}
+async function installRecoverySnapshot(ctx,snapshot,localOnly=false){
+ const s=ctx.s;assertScope(s);if(snapshot?.clubId!==s.clubId||snapshot?.tournamentId!==ctx.main.row.id||!Array.isArray(snapshot.rows)||!snapshot.rows.some(r=>r.id===ctx.main.row.id&&r.state?._scsMainTournament)||new Set(snapshot.rows.map(r=>r.id)).size!==snapshot.rows.length)throw Error('Restored server snapshot did not match the selected tournament.');
+ const selected=new Set(snapshot.rows.map(r=>r.id)),oldFamily=new Set(ctx.family.map(r=>r.row.id)),ids=new Set([...selected,...oldFamily]);
+ const validLive=(snapshot.liveMatches||[]).filter(m=>!m.recovery_detached&&!m.deleted&&m.status!=='removed'&&m.club_id===s.clubId&&selected.has(m.tournament_id));
+ const liveById=new Map(validLive.map(m=>[m.id,m]));const writes=[],deletedJobs=new Set(),blockedJobs=new Map(),oldRecords=new Map(),legacyWrites=new Map(),legacyDeletes=new Set(),retiredActions=[];
+ const archive=(record,reason)=>[...(record?.reviewArchive||[]),...(record?.pending||record?.draft?[{row:clone(record.row),base:clone(record.base),revision:record.revision,reason}]:[])];
+ const put=r=>{oldRecords.set(r.key,records.get(r.key));records.set(r.key,r);writes.push(r);};
+ try{
+  for(const row0 of snapshot.rows){if(!row0?.state||row0.club_id&&row0.club_id!==s.clubId||!['group','team','knockout'].includes(row0.format))throw Error('Invalid restored tournament record.');const k=key(s,'tournaments',row0.id),old=records.get(k),row={...(old?.server||old?.base||old?.row||{}),...clone(row0),club_id:s.clubId};row.state._scsCloudTournamentId=row.id;
+   const over=localOnly?row:window.SCSLiveMatches?.overlay?.('tournaments',row,validLive)||row;
+   put({key:k,scope:s.key,table:'tournaments',row:clone(over),base:localOnly?null:clone(over),server:localOnly?null:clone(over),editorRow:clone(over),canonical:!localOnly,draft:localOnly,publishRequested:false,editProtocol:1,revision:uuid(),pending:false,blocked:false,error:'',errorCode:null,durable:true,deleted:false,reviewArchive:archive(old,'Unsent setup preserved before tournament recovery.'),viewTickets:[]});deletedJobs.add(k);
   }
- }
- return copy.rows.map(source=>{
-  const state=clone(source.state),id=remap(source.id);
-  rewrite(state);
-  state._scsCloudTournamentId=id;
-  if(state.id!=null)state.id=remap(state.id);
-  if(state._scsMainTournament){
-   for(const e of state.events||[])e.id=remap(e.id);
-   state.title=(state.title||source.title||'Tournament')+' · Recovered '+new Date(copy.time).toLocaleString();
-   state.status='draft';state.completed=false;delete state.completedAt;
+  for(const old of [...records.values()]){if(old.scope!==s.key||old.table==='tournaments'&&selected.has(old.row.id))continue;if(old.table==='tournaments'&&oldFamily.has(old.row.id)&&!selected.has(old.row.id)){if(old.canonical||old.base)throw Error('A published event is missing from the confirmed restore.');put({...old,retired:true,deleted:true,pending:false,draft:false,reviewArchive:archive(old,'Draft excluded by selected recovery version.')});deletedJobs.add(old.key);continue;}
+   const ref=old.row.matchRef,eventId=old.row.publication?.tournamentId||old.row.tournamentId||ref?.tournamentId;if(!ids.has(eventId)||!matchTables.has(old.table)||!old.pending)continue;
+   if(old.table==='match_scores'){const live=liveById.get(ref?.id);if(live&&live.tournament_id===ref.tournamentId&&String(live.match_key)===String(ref.matchKey)&&['playing','submitted'].includes(live.status))continue;const msg='No active linked match after tournament recovery. Result retained locally.';put({...old,blocked:true,error:msg,errorCode:'MATCH_LINK_MISSING'});blockedJobs.set(old.key,msg);continue;}
+   put({...old,pending:false,retired:true,blocked:true,error:'Old assignment / action retained for review; not replayed after recovery.',reviewArchive:archive(old,'Old assignment or match action not replayed after recovery.')});deletedJobs.add(old.key);
   }
-  const row={id,club_id:s.clubId,format:source.format,title:state.title||source.title,status:'draft',state_version:1,state,created_by:s.accountId,updated_at:stamp()};
-  return {key:key(s,'tournaments',id),scope:s.key,table:'tournaments',row,revision:uuid(),draft:true,durable:true,canonical:false,pending:false,publishRequested:false,editProtocol:1,viewTickets:[]};
- });
+  const parent=records.get(key(s,'tournaments',ctx.main.row.id)),aliases=new Set([ctx.main.row.id,ctx.main.row.state.id,ctx.main.row.state._scsClientTournamentId]);
+  for(const action of actions.values())if(action.scope===s.key&&aliases.has(action.payload.parentId)){retiredActions.push(action);parent.reviewArchive.push({courtAction:clone(action),reason:'Court request not replayed after recovery.'});}
+  for(const r of writes)if(r.table==='tournaments'&&!r.deleted)hydrateLegacy(s,r.row,(_s,name,value)=>legacyWrites.set(s.key+'|'+name,value));
+  for(const [k,value] of legacy){if(!k.startsWith(s.key+'|'))continue;const parsed=legacySnapshot(k.slice(s.key.length+1),value);if(ids.has(parsed?.state?._scsCloudTournamentId)&&!legacyWrites.has(k))legacyDeletes.add(k);}
+  await transaction(['records','jobs','legacy','actions'],tx=>{for(const r of writes)tx.objectStore('records').put(r);for(const k of deletedJobs)tx.objectStore('jobs').delete(k);for(const [k,msg] of blockedJobs){const req=tx.objectStore('jobs').get(k);req.onsuccess=()=>{if(req.result)tx.objectStore('jobs').put({...req.result,blocked:true,error:msg});};}for(const k of legacyDeletes)tx.objectStore('legacy').delete(k);for(const [k,value] of legacyWrites)tx.objectStore('legacy').put({key:k,scope:s.key,name:k.slice(s.key.length+1),value});for(const a of retiredActions)tx.objectStore('actions').delete(a.key);});
+ }catch(e){for(const [k,old] of oldRecords)if(old)records.set(k,old);else records.delete(k);throw e;}
+ for(const k of legacyDeletes){legacy.delete(k);try{storage.remove.call(localStorage,k.slice(s.key.length+1));}catch(_){}}
+ for(const [k,value] of legacyWrites)mirror(s,k.slice(s.key.length+1),value);
+ for(const a of retiredActions){actions.delete(a.key);activeCourtActions.delete(a.revision);}
+ activeTournamentId=ctx.main.row.id;for(const id of selected)masterViews.delete(key(s,'tournaments',id));assertScope(s);notify();
 }
 async function openBackups(parent,initialSource='local'){
  const ctx=backupContext();
@@ -1180,49 +1193,96 @@ async function openBackups(parent,initialSource='local'){
  const localAllowed=()=>backupContext()?.group===ctx.group&&window.scsTournamentCanManage?.()&&window.SCSTournamentEntry?.allowsState?.(parent)!==false;
  if(!localAllowed()&&!driveAllowed())return alert('Tournament manager access required.');
  const box=document.createElement('dialog');
- box.setAttribute('aria-label','Tournament backups');
- box.style.cssText='width:min(92vw,420px);max-height:82dvh;overflow:auto;background:var(--scs-ui-surface,#10263b);color:var(--scs-ui-text,white);border:1px solid #8888;border-radius:22px;padding:18px;box-sizing:border-box';
- box.innerHTML='<h3>Tournament backups</h3><strong></strong><div class="scs-backup-source-tabs"><button type="button" data-backup-local>Local</button><button type="button" data-backup-drive>Google Drive</button></div><p data-backup-info></p><p role="status"></p><div data-backup-list></div><button type="button" data-backup-close>Close</button>';
- box.querySelector('strong').textContent=ctx.main.row.title;
- const status=box.querySelector('[role=status]'),list=box.querySelector('[data-backup-list]'),info=box.querySelector('[data-backup-info]'),localTab=box.querySelector('[data-backup-local]'),driveTab=box.querySelector('[data-backup-drive]');
- localTab.hidden=!localAllowed();driveTab.hidden=!driveAllowed();let generation=0,busy=false;
- box.querySelector('[data-backup-close]').onclick=()=>box.close();box.onclose=()=>{generation++;box.remove();};document.body.append(box);box.showModal();
+ box.className='scs-recovery-page';box.setAttribute('aria-label','Tournament recovery');
+ box.style.cssText='position:fixed;inset:0;margin:0;width:100%;max-width:none;height:100%;height:100dvh;max-height:none;overflow:auto;background:var(--scs-ui-surface,#10263b);color:var(--scs-ui-text,white);border:0;padding:0;box-sizing:border-box;';
+ box.innerHTML=`<style>
+ .scs-recovery-page *{box-sizing:border-box}.scs-recovery-page button{font:inherit;color:inherit;cursor:pointer;min-height:46px}.scs-recovery-page button:disabled{opacity:.5;cursor:default}.scs-recovery-page [hidden]{display:none!important}.scs-recovery-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;background:var(--scs-ui-surface,#10263b);border-bottom:1px solid currentColor}.scs-recovery-head button{width:46px;flex:none;background:transparent;border:0;font-size:28px}.scs-recovery-head h2{margin:0;font-size:1.2rem}.scs-recovery-body{max-width:560px;margin:auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:grid;gap:14px}.scs-recovery-body [data-recovery-history],.scs-recovery-body [data-recovery-progress]{display:grid;gap:14px}.scs-recovery-body p{margin:0;line-height:1.5}.scs-recovery-body h3{margin:0;font-size:1.1rem}.scs-recovery-body .scs-backup-source-tabs{margin:0;gap:8px}.scs-recovery-body .scs-backup-source-tabs button{border:1px solid currentColor;border-radius:10px;background:transparent;padding:8px}.scs-recovery-body .scs-backup-source-tabs button[aria-pressed=true]{background:var(--scs-ui-accent,#83b5e8);color:var(--scs-ui-on-accent,#10263b);outline:none}.scs-recovery-card{padding:16px;border-radius:14px;background:var(--scs-ui-raised,#ffffff12);display:grid;gap:12px;overflow-wrap:anywhere}.scs-recovery-card small,.scs-recovery-note{font-size:.88rem;line-height:1.45;opacity:.82}.scs-recovery-page .scs-recovery-primary{width:100%;padding:12px;border:0;border-radius:10px;background:var(--scs-ui-accent,#83b5e8);color:var(--scs-ui-on-accent,#10263b);font-weight:700}.scs-recovery-secondary{width:100%;padding:12px;background:transparent;border:1px solid currentColor;border-radius:10px}.scs-recovery-steps{display:grid;gap:0;margin:0;padding:0;list-style:none}.scs-recovery-steps li{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid #8885;line-height:1.35}.scs-recovery-steps li:last-child{border-bottom:0}.scs-recovery-mark{flex:none;width:26px;height:26px;border:1px solid currentColor;border-radius:50%;display:grid;place-items:center;font-weight:700}.scs-recovery-steps li[data-state=active] .scs-recovery-mark{border:3px solid #8885;border-top-color:currentColor;animation:scsRecoverySpin 1s linear infinite}.scs-recovery-steps li[data-state=done] .scs-recovery-mark{background:var(--scs-ui-accent,#83b5e8);color:var(--scs-ui-on-accent,#10263b);border-color:transparent}.scs-recovery-steps li[data-state=pending]{opacity:.6}.scs-recovery-steps li[data-state=blocked] .scs-recovery-mark{border-style:dashed}.scs-recovery-facts{display:grid;gap:10px;margin:0}.scs-recovery-facts div{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}.scs-recovery-facts dt{opacity:.8}.scs-recovery-facts dd{margin:0;font-weight:600;text-align:right;overflow-wrap:anywhere}@keyframes scsRecoverySpin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.scs-recovery-steps li[data-state=active] .scs-recovery-mark{animation:none}}
+ </style><header class="scs-recovery-head"><button type="button" data-recovery-back aria-label="Back">‹</button><h2 data-recovery-heading>Tournament Recovery</h2></header><main class="scs-recovery-body"><h3 data-recovery-name></h3><section data-recovery-history><div class="scs-backup-source-tabs"><button type="button" data-backup-local>Local</button><button type="button" data-backup-drive>Google Drive</button></div><p class="scs-recovery-note" data-backup-info></p><p role="status" data-history-status></p><div data-backup-list></div></section><section data-recovery-progress hidden><div class="scs-recovery-card"><h3 data-progress-title>Preparing recovery</h3><p class="scs-recovery-note" data-progress-version></p><p role="status" aria-live="polite" data-progress-message></p><ol class="scs-recovery-steps" data-progress-steps></ol></div><div class="scs-recovery-card" data-recovery-details hidden></div><div class="scs-recovery-card" data-recovery-next hidden></div><button type="button" class="scs-recovery-primary" data-progress-retry hidden>Retry download</button><button type="button" class="scs-recovery-secondary" data-progress-return hidden>Back to backups</button></section></main>`;
+ const find=s=>box.querySelector(s),heading=find('[data-recovery-heading]'),name=find('[data-recovery-name]'),history=find('[data-recovery-history]'),progress=find('[data-recovery-progress]'),status=find('[data-history-status]'),list=find('[data-backup-list]'),info=find('[data-backup-info]'),localTab=find('[data-backup-local]'),driveTab=find('[data-backup-drive]'),back=find('[data-recovery-back]'),title=find('[data-progress-title]'),version=find('[data-progress-version]'),message=find('[data-progress-message]'),steps=find('[data-progress-steps]'),details=find('[data-recovery-details]'),next=find('[data-recovery-next]'),retry=find('[data-progress-retry]'),returnButton=find('[data-progress-return]');
+ name.textContent=ctx.main.row.title;localTab.hidden=!localAllowed();driveTab.hidden=!driveAllowed();let generation=0,busy=false;
  const allowed=source=>source==='drive'?driveAllowed():localAllowed();
- function cleanRemote(copy){
-  if(!copy||!Array.isArray(copy.rows)||!copy.rows.length||copy.rows.length>5000||String(copy.tournamentId)!==String(ctx.main.row.id)||!Number.isFinite(copy.time)||copy.time<=0)throw Error('Invalid or mismatched tournament backup.');
-  const rows=JSON.parse(JSON.stringify(copy.rows),(k,v)=>{if(['__proto__','constructor','prototype'].includes(k))throw Error('Unsafe backup data.');return /password|token|secret|credential|^(?:_scs)?(?:admin|event|manager|access|match)?pin$|^_scs(?:LocalSync|SyncError|EditorGrant)/i.test(k)?undefined:v;});
-  const ids=new Set();for(const r of rows){if(!r||typeof r.id!=='string'||!r.id||ids.has(r.id)||!['group','team','knockout'].includes(r.format)||!r.state||typeof r.state!=='object'||Array.isArray(r.state))throw Error('Invalid backup rows.');ids.add(r.id);}
-  if(rows.filter(r=>r.state._scsMainTournament).length!==1)throw Error('Invalid tournament family.');
-  const main=rows.find(r=>r.state._scsMainTournament);if(main.id!==ctx.main.row.id||main.state._scsClientTournamentId!==ctx.main.row.state._scsClientTournamentId)throw Error('Tournament mismatch.');
-  return {group:ctx.group,time:copy.time,rows};
+ const scrollTop=()=>{box.scrollTop=0;};
+ function historyView(){if(busy)return;heading.textContent='Tournament Recovery';history.hidden=false;progress.hidden=true;details.replaceChildren();next.replaceChildren();retry.onclick=null;scrollTop();}
+ back.onclick=()=>{if(busy||recoveryLock)return;if(!progress.hidden)historyView();else box.close();};returnButton.onclick=historyView;
+ box.addEventListener('cancel',e=>{if(busy||recoveryLock){e.preventDefault();return;}if(!progress.hidden){e.preventDefault();historyView();}});
+ box.onclose=()=>{generation++;box.remove();};document.body.append(box);box.showModal();
+ function validate(copy,source){
+  if(!copy||!Array.isArray(copy.rows)||!copy.rows.length||copy.rows.length>5000||!Number.isFinite(copy.time)||copy.time<=0)throw Error('Invalid backup data.');
+  const rows=copy.rows,ids=new Set();
+  for(const r of rows){if(!r||typeof r.id!=='string'||!r.id||ids.has(r.id)||!['group','team','knockout'].includes(r.format)||!r.state||typeof r.state!=='object'||Array.isArray(r.state))throw Error('Invalid backup records.');ids.add(r.id);}
+  const mains=rows.filter(r=>r.state._scsMainTournament===true),main=mains[0];
+  if(mains.length!==1||main.id!==ctx.main.row.id||(main.state._scsClientTournamentId||main.state.id||main.id)!==(ctx.main.row.state._scsClientTournamentId||ctx.main.row.state.id||ctx.main.row.id))throw Error('Backup belongs to another tournament.');
+  if(source==='drive'){
+   if(copy.schemaVersion!==2||copy.clubId!==ctx.s.clubId||copy.tournamentId!==ctx.main.row.id||!Array.isArray(copy.liveMatches)||copy.liveMatches.length>100000)throw Error('Invalid backup scope or match records.');
+   const events=new Set(rows.filter(r=>!r.state._scsMainTournament).map(r=>r.id));
+   for(const m of copy.liveMatches){if(!m||m.club_id!==ctx.s.clubId||!events.has(m.tournament_id)||m.match_key==null||!m.data||typeof m.data!=='object'||Array.isArray(m.data))throw Error('Backup contains mismatched match records.');}
+  }else if(copy.group!==ctx.group)throw Error('Backup belongs to another tournament.');
+  return {copy,main};
  }
- async function recover(source,time,load){
-  if(busy||!allowed(source)||!box.open||!confirm('Recover '+new Date(time).toLocaleString()+' as a separate local draft? The original stays unchanged.'))return;
-  busy=true;for(const b of box.querySelectorAll('button:not([data-backup-close])'))b.disabled=true;
-  try{
-   const copy=await load();if(!allowed(source)||!box.open)throw Error('Access changed.');
-   const fresh=recoveredRecords(ctx,copy),mirrors=[];
-   for(const r of fresh)if(!r.row.state._scsMainTournament)hydrateLegacy(ctx.s,r.row,(s,name,value)=>{mirrors.push({key:s.key+'|'+name,scope:s.key,name,value});});
-   await transaction(['records','legacy'],tx=>{if(!allowed(source)||!box.open)throw Error('Access changed.');for(const r of fresh)tx.objectStore('records').add(r);for(const item of mirrors)tx.objectStore('legacy').add(item);});
-   for(const r of fresh)records.set(r.key,r);for(const item of mirrors)mirror(ctx.s,item.name,item.value);
-   list.replaceChildren();status.textContent='Recovered locally. Open My Tournaments to find the recovered draft.';
-  }catch(_){status.textContent='Recovery failed. Reopen backups and check storage and access.';}
-  finally{busy=false;for(const b of box.querySelectorAll('button'))b.disabled=false;}
+ const stageNames=source=>[source==='drive'?'Download and verify backup':'Read local backup','Verify tournament identity','Save safety backup','Restore tournament and release unstarted matches','Refresh local tournament data'];
+ function setStages(source,states){steps.replaceChildren();stageNames(source).forEach((label,i)=>{const li=document.createElement('li');li.dataset.state=states[i]||'pending';const mark=document.createElement('span');mark.className='scs-recovery-mark';mark.setAttribute('aria-hidden','true');mark.textContent=li.dataset.state==='done'?'✓':li.dataset.state==='failed'?'×':li.dataset.state==='active'?'':String(i+1);const text=document.createElement('span');text.textContent=label+(li.dataset.state==='failed'?' — failed':'');li.append(mark,text);steps.append(li);});}
+ function facts(values){const dl=document.createElement('dl');dl.className='scs-recovery-facts';for(const [label,value] of values){const line=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=String(value);line.append(dt,dd);dl.append(line);}return dl;}
+ function showPreview(source,checked,fileId){
+  const {copy,main}=checked;details.replaceChildren();next.replaceChildren();
+  const h=document.createElement('h3');h.textContent='Selected backup';const values=[['Tournament',main.title||main.state.title||ctx.main.row.title],['Backup created',new Date(copy.time).toLocaleString()],['Tournament records',copy.rows.length],['Integrity',source==='drive'?'SHA-256 verified by server':'Local records checked']];
+  if(copy.lastUpdatedAt)values.splice(2,0,['Last data updated',new Date(copy.lastUpdatedAt).toLocaleString()]);details.append(h,facts(values));details.hidden=false;
+  const explanation=document.createElement('p');explanation.textContent='Restore this version of the same tournament. Assigned matches that have not started will be released. Started matches keep their original link when valid; otherwise results stay on the scoring device. Existing linked results synchronize normally. No matches are automatically reassigned.';
+  const restore=document.createElement('button');restore.type='button';restore.className='scs-recovery-primary';restore.textContent='Restore this version';next.append(explanation,restore);next.hidden=false;
+  const requestId=uuid();let confirmed=null,safety=null,uncertain=false;
+  async function finishLocal(){
+   setStages(source,['done','done','done','done','active']);title.textContent='Refreshing tournament data…';message.textContent='Replacing this device’s selected tournament with the confirmed restored version.';
+   await installRecoverySnapshot(ctx,confirmed.snapshot,confirmed.localOnly===true);
+   if(!confirmed.localOnly){
+    // The normal match reader, not a separate Live-review operation, applies linked current scores.
+    try{await SCSLiveMatches.refresh(true);}catch(_){/* Confirmed restored snapshot is already durable. The normal feed retries on reopen. */}
+   }
+   setStages(source,['done','done','done','done','done']);heading.textContent='Recovery Complete';title.textContent='Tournament restored';message.textContent=confirmed.localOnly?'Local tournament restored.':'Server and this device restored. Linked ongoing and completed matches remain available through normal synchronization.';
+   details.replaceChildren(facts([['Recovered version',new Date(copy.time).toLocaleString()],['Unstarted assignments released',confirmed.released||0],['Linked started / completed matches retained',confirmed.retained||0],['Matches without a valid link',confirmed.detached||0],['Missing completed records recovered',confirmed.restoredResults||0],['Automatic reassignment','Off']]));
+   if(confirmed.relayReady===false){const note=document.createElement('p');note.textContent='Score submission is protected on the server. Some old live-rally displays may need to refresh.';details.append(note);}
+   next.replaceChildren();const reopen=document.createElement('button');reopen.type='button';reopen.className='scs-recovery-primary';reopen.textContent='Refresh app';reopen.onclick=()=>{recoveryLock=false;box.close();location.reload();};const hint=document.createElement('p');hint.className='scs-recovery-note';hint.textContent='After refresh, reopen this tournament from My Tournaments.';next.append(hint);next.append(reopen);next.hidden=false;retry.hidden=true;returnButton.hidden=true;back.disabled=true;
+  }
+  restore.onclick=async()=>{
+   if(busy||!allowed(source)||!box.open)return;
+   const published=isPublishedTournament(parent);if(published&&!driveAllowed()){message.textContent='Tournament administrator access is required to restore a published tournament.';return;}
+   busy=true;back.disabled=restore.disabled=true;returnButton.hidden=retry.hidden=true;heading.textContent='Recovering Tournament';
+   try{
+    if(!confirmed){
+     recoveryLock=true;clearTimeout(timer);window.SCSTournamentCourts?.pauseForRecovery?.(ctx.main.row.id);
+     await Promise.allSettled([flight,matchFlight,...sharedFlights.values(),...editorMasterFlights.values()].filter(Boolean));await settled();assertScope(ctx.s);
+     if(activeCourtActions.size)throw Error('A court change is still being saved. Retry recovery after it completes.');
+     title.textContent='Saving safety backup…';message.textContent='Preserving current local tournament records before recovery.';setStages(source,['done','done','active']);
+     if(!safety){const fresh=backupContext();if(!fresh||fresh.group!==ctx.group)throw Error('Selected tournament changed.');safety=await saveRecoveryCheckpoint(ctx,currentLocalRecoverySnapshot(fresh),copy.time);}
+     title.textContent='Restoring tournament…';message.textContent='The server saves its own safety checkpoint and restores the selected tournament in one transaction. Linked started matches remain active.';setStages(source,['done','done','done','active']);
+     if(published){const args={source,requestId,...(source==='drive'?{fileId}:{snapshot:localRecoverySnapshot(ctx,copy)})};uncertain=true;const receipt=await window.SCSDriveBackup.request(parent,'restore',args);if(receipt?.restored!==true||!receipt.snapshot)throw Error('Server recovery could not be confirmed.');confirmed=receipt;uncertain=false;}
+     else {if(source!=='local')throw Error('Publish the tournament before Google Drive recovery.');confirmed=prepareLocalDraftRecovery(ctx,copy);}
+    }
+    await finishLocal();
+   }catch(e){if(['DRIVE_RESTORE_INCOMPATIBLE','DRIVE_RESTORE_INVALID','DRIVE_RESTORE_DISABLED'].includes(e?.code))uncertain=false;heading.textContent='Recovery Needs Attention';title.textContent=confirmed?'Server recovery confirmed; local refresh needs retry':'Recovery not confirmed';message.textContent=(e?.message||'Recovery could not be confirmed.')+(confirmed?' Retry local refresh; do not edit the old tournament.':' If a request timed out, retry the same recovery request before continuing.');setStages(source,confirmed?['done','done','done','done','failed']:['done','done',safety?'done':'failed',safety?'failed':'pending']);restore.disabled=false;restore.textContent=confirmed?'Retry local refresh':'Retry recovery';next.replaceChildren(explanation,restore);next.hidden=false;}
+   finally{busy=false;if(!confirmed&&!uncertain){recoveryLock=false;back.disabled=false;returnButton.hidden=false;}else if(title.textContent!=='Tournament restored'){back.disabled=true;returnButton.hidden=true;}}
+  };
  }
- function historyCard(time,details,load,source,recoveryReady=true){const item=document.createElement('section');item.className='scs-backup-history-card';const date=document.createElement('strong');date.textContent=new Date(time).toLocaleString();const note=document.createElement('small');note.textContent=details;const btn=document.createElement('button');btn.type='button';btn.textContent='Recover as draft';btn.onclick=()=>recover(source,time,load);if(recoveryReady)item.append(date,note,btn);else{const pending=document.createElement('small');pending.textContent='Recovery not enabled yet';item.append(date,note,pending);}list.append(item);}
+ async function recover(source,time,load,fileId=null){
+  if(busy||!allowed(source)||!box.open)return;busy=true;back.disabled=true;heading.textContent='Tournament Recovery';history.hidden=true;progress.hidden=false;retry.hidden=true;returnButton.hidden=true;details.hidden=true;next.hidden=true;details.replaceChildren();next.replaceChildren();title.textContent=source==='drive'?'Downloading backup…':'Reading local backup…';version.textContent=(source==='drive'?'Google Drive':'Local device')+' · '+new Date(time).toLocaleString();message.textContent='Reading the selected backup and verifying its identity.';setStages(source,['active']);scrollTop();let completed=false;
+  try{const copy=await load(p=>{if(busy&&box.open&&p.phase==='receiving')message.textContent='Receiving verified backup · '+Math.round(p.received/1024)+' KB';});if(!allowed(source)||!box.open)throw Error('Tournament or administrator access changed.');completed=true;setStages(source,['done','active']);const checked=validate(copy,source);showPreview(source,checked,fileId);title.textContent='Backup ready';message.textContent='Confirm the selected version to begin restoration.';setStages(source,['done','done']);}
+  catch(e){title.textContent='Backup could not be prepared';message.textContent=(e?.message||'Could not read the backup.')+' No tournament data was replaced.';setStages(source,completed?['done','failed']:['failed']);retry.hidden=false;retry.onclick=()=>recover(source,time,load,fileId);}
+  finally{busy=false;back.disabled=false;returnButton.hidden=false;scrollTop();}
+ }
+ function historyCard(time,description,load,source,downloadReady=true,fileId=null){const item=document.createElement('section');item.className='scs-recovery-card';item.style.marginTop='12px';const date=document.createElement('strong');date.textContent=new Date(time).toLocaleString();const note=document.createElement('small');note.textContent=description;const btn=document.createElement('button');btn.type='button';btn.className='scs-recovery-primary';btn.textContent='Recover tournament';btn.onclick=()=>recover(source,time,load,fileId);if(downloadReady)item.append(date,note,btn);else{const pending=document.createElement('small');pending.textContent='Backup download is not available';item.append(date,note,pending);}list.append(item);}
  async function show(source){
-  if(busy||!allowed(source))return;const g=++generation;const live=()=>g===generation&&box.open&&allowed(source);
+  if(busy||!allowed(source))return;const g=++generation,live=()=>g===generation&&box.open&&allowed(source);historyView();
   localTab.setAttribute('aria-pressed',String(source==='local'));driveTab.setAttribute('aria-pressed',String(source==='drive'));list.replaceChildren();status.textContent='Loading backups…';
-  info.textContent=source==='local'?'Every 5 minutes while open on this device · Latest 10. Recovery creates a separate draft.':'Server backups in the admin’s Google Drive. Recovery creates a separate draft; live tournament data is unchanged.';
+  info.textContent=source==='local'?'Select a local version to restore this tournament.':'Select a Google Drive version to download, verify and restore this tournament.';
   try{
    if(source==='local'){
     const times=await historyIO(ctx.group);if(!live())return;status.textContent=backupErrors.has(ctx.group)?'Last backup failed. Check device storage.':times.length?'Newest first · '+times.length+' of 10':'No backups yet.';
     for(const time of times)historyCard(time,'Local device backup',()=>historyIO(ctx.group,null,time),source);
+    const safetyTimes=await historyIO(recoverySafetyGroup(ctx));if(!live())return;
+    if(safetyTimes.length){const h=document.createElement('h3');h.textContent='Saved safety checkpoints';list.append(h);for(const time of safetyTimes){const card=document.createElement('section');card.className='scs-recovery-card';const date=document.createElement('strong');date.textContent=new Date(time).toLocaleString();const note=document.createElement('small');note.textContent='Safety copy before a recovery';const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='scs-recovery-secondary';exportButton.textContent='Export checkpoint';exportButton.onclick=async()=>{try{if(!allowed(source))throw Error('Tournament access changed.');const value=await historyIO(recoverySafetyGroup(ctx),null,time);if(!value||value.kind!=='recovery-safety')throw Error('Checkpoint unavailable.');downloadRecoveryJson(value,'SCS-recovery-safety-'+new Date(time).toISOString().replace(/[:.]/g,'-')+'.json');}catch(e){status.textContent=e.message;}};const restoreButton=document.createElement('button');restoreButton.type='button';restoreButton.className='scs-recovery-primary';restoreButton.textContent='Recover safety copy';restoreButton.onclick=()=>recover('local',time,async()=>{const value=await historyIO(recoverySafetyGroup(ctx),null,time);if(!value?.snapshot)throw Error('Safety copy unavailable.');return {...value.snapshot,group:ctx.group};});card.append(date,note,restoreButton,exportButton);list.append(card);}}
    }else{
-    const result=await window.SCSDriveBackup.request(parent,'list');if(!live())return;if(result.recoveryReady!==true)info.textContent='Verified server backups in the admin’s Google Drive. Recovery is not enabled yet.';
+    const result=await window.SCSDriveBackup.request(parent,'list');if(!live())return;
     const entries=Array.isArray(result.backups)?result.backups.filter(b=>typeof b.id==='string'&&b.id&&Number.isFinite(b.time)&&b.time>0).sort((a,b)=>b.time-a.time):[];
     status.textContent=entries.length?'Newest first · '+entries.length+' backups':'No Google Drive backups yet.';
-    for(const b of entries)historyCard(b.time,[b.final?'Final backup':'Google Drive backup',b.lastUpdatedAt?'Last updated: '+new Date(b.lastUpdatedAt).toLocaleString():'',Number.isFinite(b.rowCount)?b.rowCount+' records':''].filter(Boolean).join(' · '),async()=>{const r=await window.SCSDriveBackup.request(parent,'download',{fileId:b.id});if(r.verified!==true)throw Error('Backup integrity check failed.');return cleanRemote(r.snapshot);},source,result.recoveryReady===true);
+    for(const b of entries)historyCard(b.time,[b.final?'Final backup':'Google Drive backup',b.lastUpdatedAt?'Last data updated: '+new Date(b.lastUpdatedAt).toLocaleString():'',Number.isFinite(b.rowCount)?b.rowCount+' records':''].filter(Boolean).join(' · '),async onProgress=>{const r=await window.SCSDriveBackup.request(parent,'download',{fileId:b.id},onProgress);if(r.verified!==true)throw Error('Backup integrity check failed.');return r.snapshot;},source,result.recoveryReady===true&&result.restoreReady===true,b.id);
    }
   }catch(e){if(live())status.textContent=source==='local'?'Local backups unavailable. Check browser storage.':e.message||'Google Drive backup service unavailable.';}
  }
