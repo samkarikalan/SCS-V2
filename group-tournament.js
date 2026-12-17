@@ -1070,9 +1070,25 @@ function groupAssistReview(){
  }
  return '<div class="scs-stage-review-list">'+group+knockout+'<button type="button" class="scs-gt-primary" data-assist-done="6">✓ Done</button></div>'+groupAssistStart();
 }
+function bulkDoublesAllowed(){return !!(groupEventId&&groupMain&&!viewOnly&&!started&&!startingEvent&&assistMode&&assistStep===1&&!matches.length&&!Object.keys(assignments).length);}
+function bindBulkDoubles(){
+ if(!bulkDoublesAllowed()||!window.SCSTournamentPlayersPage?.bulkDoubles)return;
+ const host=el(),event=groupEventId,originalParent=groupMain;
+ const current=()=>el()===host&&groupEventId===event&&groupMain===originalParent&&bulkDoublesAllowed();
+ SCSTournamentPlayersPage.bulkDoubles.bind(host,{state:{...groupSchedulingState(),_scsEventFormat:'group'},isCurrent:current,teams:()=>teamDrafts,selected:()=>groupSelectedPlayerDetails,
+  apply:async function(pairs,details){
+   if(!current())throw Error('Event changed. Reopen Players and Teams.');
+   const old={teamDrafts,pool,groupSelectedPlayerDetails,assistPatternReady,knockoutLayoutApproval,created};
+   teamDrafts=teamDrafts.concat(pairs);groupSelectedPlayerDetails=details;pool=[...new Set(pool.concat(details.map(p=>p.player||p.name).filter(Boolean)))];assistPatternReady=false;knockoutLayoutApproval=null;created=false;
+   try{save(true);}catch(e){({teamDrafts,pool,groupSelectedPlayerDetails,assistPatternReady,knockoutLayoutApproval,created}=old);throw e;}
+   render();
+  }
+ });
+}
+
 function assistView(){
  if(assistStep===7)return knockoutLayoutView();
- if(assistStep===1)return players()+teamsCard()+'<button class="scs-gt-primary" data-assist-done="1">Done</button>';
+ if(assistStep===1)return (bulkDoublesAllowed()?window.SCSTournamentPlayersPage?.bulkDoubles?.card()||'':'')+players()+teamsCard()+'<button class="scs-gt-primary" data-assist-done="1">Done</button>';
  if(assistStep===2)return setup(true).replace('data-action="create"','data-assist-done="2"').replace('Create Groups</button>','Done</button>');
  if(assistStep===3)return card('Assign Teams to Groups',groupSwapControls())+groups()+'<button class="scs-gt-primary" data-assist-done="3">Done</button>';
  if(assistStep===4)return card('Courts (optional)','<p>Optional. You can allocate courts later before assigning matches.</p><div class="scs-tm-court-picker"><button type="button" data-event-courts="-1" aria-label="Fewer courts">−</button><b data-event-court-count>'+courtCount+'</b><button type="button" data-event-courts="1" aria-label="More courts">+</button></div><button class="scs-gt-primary" data-assist-done="4">Done</button>');
@@ -1254,7 +1270,7 @@ el().querySelector('[data-group-rule-count]')?.addEventListener('change',event=>
  input.oninput=update;input.onchange=()=>{update();if(input.dataset.config==='knockouts')render()};
 });
  const titleInput=el().querySelector('[data-title]');if(titleInput)titleInput.onchange=()=>{const proposed=titleInput.value.trim().slice(0,120);if(!ScsApi.events.allowEventName(groupMain,proposed,groupEventId)){titleInput.value=title;return}title=proposed;save();render()};
- const toggle=el().querySelector('[data-toggle-pool]');if(toggle)toggle.onclick=()=>{poolExpanded=!poolExpanded;render()};const manager=el().querySelector('[data-open-manager]');if(manager)manager.onclick=openPlayersManager;hydratePlayerCards();
+ const toggle=el().querySelector('[data-toggle-pool]');if(toggle)toggle.onclick=()=>{poolExpanded=!poolExpanded;render()};const manager=el().querySelector('[data-open-manager]');if(manager)manager.onclick=openPlayersManager;hydratePlayerCards();bindBulkDoubles();
  el().querySelectorAll('[data-edit-team]').forEach(x=>x.onclick=()=>editor('draft:'+x.dataset.editTeam));
  const addTeam=el().querySelector('[data-add-team]');if(addTeam)addTeam.onclick=()=>{if(teamDrafts.length>=64){alert('Maximum 64 teams.');return}editor('draft:new')};
  el().querySelectorAll('[data-remove-team]').forEach(x=>x.onclick=e=>{e.stopPropagation();teamDrafts.splice(Number(x.dataset.removeTeam),1);save();render()});

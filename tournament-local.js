@@ -142,7 +142,7 @@ async function createEventPassword(password,creationParent,eventInfo={}){
  const format=eventInfo.format||'group',draft={...st,title:eventInfo.title||'Event',_scsParentFormat:parent._scsTournamentFormat||'knockout',_scsEventFormat:format};
  if(format==='group')Object.assign(draft,{created:false,assistMode:true,config:{groups:0,per:0,knockouts:1,top:2,bottom:1},pool:[],teamDrafts:[],assignments:{},matches:[],started:false});
  else if(format==='team')Object.assign(draft,{clubs:[],encounters:[],courtCount:1,serial:0,matchesPerEncounter:3});
- else Object.assign(draft,{entries:[],matches:[],results:{},live:false});
+ else Object.assign(draft,{layout:'ltr',entries:[],matches:[],results:{},live:false});
  await SCSTournamentLocal.saveTournament(format,draft);await SCSTournamentLocal.settled();return id;
 }
 function bindPlayerSelector(modal,root,state){
@@ -1004,6 +1004,37 @@ function localEventForEntry(s,parent,event,format,ref,known){
  if(!/^[a-f0-9-]{36}$/i.test(String(cloud)))throw Error('The saved draft has an invalid server identity. Use Tournament Manager recovery.');
  return {...st,_scsCloudTournamentId:cloud,_scsParentTournamentId:ref,_scsCourtPoolEventId:id,_scsClientTournamentId:st._scsClientTournamentId||id};
 }
+// Rev2-061: old Add Event passed no format to prepareEvent: a Knockout card
+// could have a pristine Group seed with the exact same PIN/event UUID.
+function isMisformattedCreationSeed(st,id){
+ if(!st||st._scsMainTournament!==false||st._scsEventFormat!=='group'||st._scsCloudTournamentId!==id||st._scsClientTournamentId!==id||st._scsGroupEventId!==id||st._scsKoEventId!==id||st._scsCourtPoolEventId!==id||st.created!==false||st.started!==false||st.assistMode!==true)return false;
+ const allowed=new Set(['_scsMainTournament','_scsCloudTournamentId','_scsClientTournamentId','_scsGroupEventId','_scsKoEventId','_scsCourtPoolEventId','_scsParentTournamentId','_scsParentFormat','_scsEventFormat','_scsViewToken','_scsLocalSync','_scsSyncError','title','created','started','assistMode','config','pool','teamDrafts','assignments','matches']);
+ if(Object.keys(st).some(k=>!allowed.has(k)))return false;
+ const c=st.config||{};return Object.keys(c).length===5&&c.groups===0&&c.per===0&&c.knockouts===1&&c.top===2&&c.bottom===1&&[st.pool,st.teamDrafts,st.matches].every(a=>Array.isArray(a)&&a.length===0)&&st.assignments&&typeof st.assignments==='object'&&!Array.isArray(st.assignments)&&Object.keys(st.assignments).length===0;
+}
+async function repairMisformattedCreationSeed(s,parent,event,format,ref,known,access){
+ if(format!=='knockout'||access?.role!=='admin'||access.destination!=='overview'||recoveryLock||applyingMaster||known)return null;
+ const id=String(event?.id||'');if(!/^[a-f0-9-]{36}$/i.test(id)||event.live||event.started||Number(event.matches)||Number(event.completed)||Number(event.teams)||['completed','live'].includes(event.status))return null;
+ const scoped=[...records.values()].filter(r=>r.scope===s.key&&r.table==='tournaments');
+ const identity=draftEventIdentity(parent,event,'group',ref,scoped);
+ const candidates=scoped.filter(r=>!r.row?.state?._scsMainTournament&&[r.row?.id,r.row?.state?._scsCloudTournamentId,r.row?.state?._scsClientTournamentId,r.row?.state?._scsGroupEventId,r.row?.state?._scsKoEventId,r.row?.state?._scsCourtPoolEventId].some(v=>String(v||'')===id));
+ if(candidates.length!==1)return null;const r=candidates[0],st=r.row.state;
+ if(r.row.id!==id||r.row.format!=='group'||r.draft!==true||draftHasMaster(r)||r.base||r.deleted||r.serverDeleted||r.retired||r.supersededBy||r.pending||r.localError||r.durable!==true||r.reviewRequired||r.reviewArchive?.length||!identity.matches(st,r.row.id,false)||!isMisformattedCreationSeed(st,id))return null;
+ // Check compatibility snapshots too; never replace a draft with any work in it.
+ const groupName='scs_group_event_'+id,koName='scs_knockout_event_'+id;
+ const names=[groupName,koName,'scs_knockout_assist_draft_v1-'+id,'scs_team_event_'+id,'scs_group_knockout_'+id+'_0','scs_group_knockout_'+id+'_1'];
+ const copies=[];for(const name of names){const raw=legacy.get(s.key+'|'+name);if(raw==null)continue;const parsed=legacySnapshot(name,raw);if(![groupName,koName].includes(name)||parsed?.format!=='group'||!isMisformattedCreationSeed(parsed.state,id)||!identity.matches(parsed.state,id,false))return null;copies.push({name,raw});}
+ if((window.SCSLiveMatches?.values?.()||[]).some(m=>String(m.tournament_id)===id))return null;
+ // Archive the original seed before changing the local record; no server write.
+ const backupName='__event_format_backup__:'+id+':'+uuid(),backup={key:s.key+'|'+backupName,scope:s.key,name:backupName,value:JSON.stringify({format:'group',state:clone(st),copies,at:stamp(),reason:'Rev2-061 creation format mismatch'})};
+ await transaction(['legacy'],tx=>tx.objectStore('legacy').put(backup));legacy.set(backup.key,backup.value);assertScope(s);
+ if(records.get(r.key)!==r||recoveryLock||applyingMaster)return null;
+ const next={_scsMainTournament:false,_scsCloudTournamentId:id,_scsClientTournamentId:id,_scsKoEventId:id,_scsCourtPoolEventId:id,_scsParentTournamentId:ref,_scsParentFormat:st._scsParentFormat,_scsEventFormat:'knockout',title:st.title,layout:'ltr',entries:[],matches:[],results:{},live:false};
+ const saved=await saveTournament('knockout',next);await settled();assertScope(s);
+ const repaired=records.get(key(s,'tournaments',id));if(saved!==id||repaired?.row.format!=='knockout'||repaired?.draft!==true||repaired?.durable!==true||draftHasMaster(repaired))throw Error('Could not save the repaired draft locally. The original backup is retained.');
+ const groupCopy=copies.find(c=>c.name===groupName);if(groupCopy&&legacy.get(s.key+'|'+groupName)===groupCopy.raw){localStorage.removeItem(groupName);await settled();}
+ return {...clone(repaired.row.state),_scsCloudTournamentId:id};
+}
 async function ensureEvent(parent,event,options={}){
  const s=scope();if(!s)return null;await ready(s);assertScope(s);
  const format=event.format||parent?._scsTournamentFormat||'group',ref=parent?._scsClientTournamentId||parent?.id||parent?._scsCloudTournamentId||'',state={_scsParentTournamentId:ref,_scsClientTournamentId:String(event.id),...(format==='group'?{_scsGroupEventId:String(event.id)}:format==='knockout'?{_scsKoEventId:String(event.id)}:{})},initialKnown=findRecord(s,'tournaments',{format,state}),owner=findRecord(s,'tournaments',{format:parent?._scsTournamentFormat||'knockout',id:parent?._scsCloudTournamentId,state:parent});
@@ -1019,6 +1050,7 @@ async function ensureEvent(parent,event,options={}){
   // The caller still runs the existing PIN and setup-completion gates.
   const local=localEventForEntry(s,parent,event,format,ref,known);
   if(local)return local;
+  if(options.openSelected){const repaired=await repairMisformattedCreationSeed(s,parent,event,format,ref,known,access);if(repaired)return repaired;}
  const published=!!owner?.canonical&&!!owner?.server?.updated_at&&!owner.serverDeleted,member=(owner?.base?.state.events||[]).some(e=>String(e.id)===String(event.id));
  if((!published||!member)&&!known?.base){
   if(known?.canonical||known?.base||known?.publishRequested)throw Error('This event has a server or publication record. Reconnect to verify it; local data was not replaced.');

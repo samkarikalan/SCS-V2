@@ -1410,6 +1410,28 @@ function assistRemoveTeam(id){
  draw.entries=draw.entries.filter(function(e){return Number(e.id)!==Number(id)});
  saveAssistDraft();render();
 }
+function bulkDoublesAllowed(){return !!(root&&draw&&koActiveId&&koMain&&!readonly&&!groupChildMode&&assistStep===1&&!assistSaved&&!koAssistHasStarted(draw)&&!tournamentStarted()&&!(draw.matches||[]).length&&canAddRosterTeam());}
+function bindBulkDoubles(){
+ if(!bulkDoublesAllowed()||!window.SCSTournamentPlayersPage?.bulkDoubles)return;
+ var origin=draw,host=root,event=koActiveId;
+ var current=()=>root===host&&draw===origin&&koActiveId===event&&bulkDoublesAllowed();
+ SCSTournamentPlayersPage.bulkDoubles.bind(host,{state:{...origin,_scsEventFormat:'knockout',_scsKoEventId:event,_scsParentTournamentId:koMain?._scsClientTournamentId||koMain?.id},
+  isCurrent:current,teams:()=>origin.entries.map(e=>splitTeam(e.name).players),selected:()=>origin.selectedPlayerDetails||[],
+  apply:async function(pairs,details,records){
+   if(!current())throw Error('Event changed. Reopen Players and Teams.');
+   var before={entries:origin.entries,selectedPlayerDetails:origin.selectedPlayerDetails,playerPool:origin.playerPool,selectedClubs:origin.selectedClubs,koAssistReviewed:origin.koAssistReviewed,assistAssignmentsConfirmed:origin.assistAssignmentsConfirmed,knockoutFixturesGenerated:origin.knockoutFixturesGenerated},oldConfirmed=assistAssignmentsConfirmed;
+   var nextId=origin.entries.reduce((m,e)=>Math.max(m,Number(e.id)||0),0);
+   origin.entries=origin.entries.concat(pairs.map(p=>({id:++nextId,name:p.join(' / '),playerDetails:p.map(n=>records.find(r=>String(r.player).toLowerCase()===String(n).toLowerCase())).filter(Boolean)})));
+   origin.selectedPlayerDetails=details;origin.playerPool=[...new Set(tournamentPool().concat(details.map(p=>p.player||p.name).filter(Boolean)))];
+   var byClub=new Map();details.forEach(p=>{if(!p.subClub)return;if(!byClub.has(p.subClub))byClub.set(p.subClub,[]);byClub.get(p.subClub).push(p.player);});
+   origin.selectedClubs=[...byClub].map(([clubName,players])=>({clubName,players}));
+   origin.koAssistReviewed=false;origin.assistAssignmentsConfirmed=false;origin.knockoutFixturesGenerated=false;assistAssignmentsConfirmed=false;
+   try{saveAssistDraft(true);}catch(e){Object.assign(origin,before);assistAssignmentsConfirmed=oldConfirmed;throw e;}
+   assistPlayersTeams();
+  }
+ });
+}
+
 function assistPlayersTeams(){if(root)root.dataset.assistOnly='true';
  if(!root)return;
  if(!readonly&&!assistSaved&&draw&&Array.isArray(draw.entries)){
@@ -1418,8 +1440,8 @@ function assistPlayersTeams(){if(root)root.dataset.assistOnly='true';
   if(draw.entries.length!==before){draw.matches=[];draw.results={};draw.assistAssignmentsConfirmed=false;draw.knockoutFixturesGenerated=false;saveAssistDraft()}
  }
  root.classList.add('scs-ko-players-step');
- root.innerHTML='<section style="max-width:720px;margin:auto;padding:14px">'+tournamentPoolCard()+assistTeamsCard()+'<div class="scs-ko-players-done"><button type="button" onclick="SCSTournament.assistFinishPlayers()" '+(assistReady(1)?'':'disabled')+'>Done</button></div></section>';
- hydrateTournamentPlayerCards();
+ root.innerHTML='<section style="max-width:720px;margin:auto;padding:14px">'+(bulkDoublesAllowed()?window.SCSTournamentPlayersPage?.bulkDoubles?.card()||'':'')+tournamentPoolCard()+assistTeamsCard()+'<div class="scs-ko-players-done"><button type="button" onclick="SCSTournament.assistFinishPlayers()" '+(assistReady(1)?'':'disabled')+'>Done</button></div></section>';
+ hydrateTournamentPlayerCards();bindBulkDoubles();
 }
 async function assistFinishPlayers(){if(readonly)return false;
  if(!assistReady(1)){alert('Assign players to every team before completing Step 1.');return}

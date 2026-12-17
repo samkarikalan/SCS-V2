@@ -549,7 +549,7 @@ api.events.requestEvent=function({parentTitle='',parentState,onCreate,onCancel,c
 
  document.body.appendChild(backdrop);const input=backdrop.querySelector('[data-event-name]');
  const cancel=()=>{backdrop.remove();onCancel?.()};backdrop.querySelectorAll('[data-event-cancel]').forEach(b=>b.onclick=cancel);
- let submitting=false;const submit=async()=>{if(submitting)return;const name=input.value.trim();if(!name){backdrop.querySelector('[data-event-error]').hidden=false;input.focus();return}const format=chooseFormat?'knockout':null;submitting=true;const button=backdrop.querySelector('[data-event-create]');button.disabled=true;button.textContent='Creating…';try{const id=await api.events.prepareEvent(backdrop,JSON.parse(JSON.stringify(parentState||null)));if(!id)return;backdrop.remove();onCreate?.(name,format,id)}finally{submitting=false;button.disabled=false;button.textContent='Create Event →';}};
+ let submitting=false;const submit=async()=>{if(submitting)return;const name=input.value.trim();if(!name){backdrop.querySelector('[data-event-error]').hidden=false;input.focus();return}const format=chooseFormat?'knockout':null;submitting=true;const button=backdrop.querySelector('[data-event-create]');button.disabled=true;button.textContent='Creating…';try{const id=await api.events.prepareEvent(backdrop,JSON.parse(JSON.stringify(parentState||null)),format||'group');if(!id)return;backdrop.remove();onCreate?.(name,format,id)}finally{submitting=false;button.disabled=false;button.textContent='Create Event →';}};
  backdrop.querySelector('[data-event-create]').onclick=submit;input.onkeydown=e=>{if(e.key==='Enter')submit()};setTimeout(()=>input.focus(),0);
 };
 api.events.home=function({events=[],activeEventId=null,viewOnly=false}={}){
