@@ -4,6 +4,7 @@
 /* Event-only bulk doubles import; uses the existing V2 Players Manager API. */
 (function(){'use strict';
 const api=window.SCSTournamentPlayersPage;
+const CREATE_CLUB="__scs_bulk_create_club__";
 const key=n=>String(n??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLocaleLowerCase();
 const pairKey=p=>p.map(key).sort().join('\u0000');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -54,8 +55,9 @@ function mergeDetails(selected,records){
 }
 async function loadDirectory(){
  if(typeof window.scsTournamentRosterV2!=='function')throw Error('V2 Players Manager is unavailable. Sign in again.');
- const parent=await scsResolveOrganizerClub(),clubs=await dbGetSubClubs(parent.id);
- return {parent,clubs};
+ const data=await window.scsTournamentRosterV2('list');
+ if(!data?.parent?.id||!Array.isArray(data.clubs))throw Error('Could not verify the club directory.');
+ return {parent:data.parent,clubs:data.clubs};
 }
 async function loadRoster(clubId){
  const {parent,clubs}=await loadDirectory();
@@ -71,36 +73,72 @@ async function loadRoster(clubId){
  });
  return {parent,clubs,roster,target};
 }
+function clubOptions(parent,clubs){
+ return '<option value="">Select club / sub-club</option><option value="'+esc(parent.id)+'">'+esc(parent.name)+' (direct players only)</option>'+clubs.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'<option value="'+CREATE_CLUB+'">+ Create New Sub-club</option>';
+}
 function card(){
- return '<section class="scs-tm-pool scs-bulk-doubles" style="margin-bottom:12px"><button type="button" data-bulk-open class="scs-tm-primary" style="width:100%;text-align:left;padding:14px;border-radius:12px" aria-expanded="false"><strong>Bulk Doubles Registration</strong><br><small>Paste pairs, register &amp; form teams</small></button><div data-bulk-panel hidden style="padding:12px 0 0"><label style="display:block;margin-bottom:12px">Player club<select data-bulk-club style="display:block;width:100%;margin-top:6px"><option value="">Select club / sub-club</option></select><small style="display:block;margin-top:4px">Use existing players in this club only. New players can be registered in sub-clubs.</small></label><label style="display:block">One team per line · Player 1 / Player 2<textarea data-bulk-text rows="7" style="display:block;width:100%;box-sizing:border-box;margin:8px 0;font:inherit;padding:10px;border-radius:8px;background:transparent;color:inherit;border:1px solid currentColor" placeholder="Ajit / Govind&#10;Mohan R / Praneeth B"></textarea></label><button type="button" data-bulk-preview class="scs-tm-primary">Preview Teams</button><div data-bulk-results></div><p data-bulk-status role="status" aria-live="polite"></p></div></section>';
+ return '<section class="scs-tm-pool scs-bulk-doubles" style="margin-bottom:12px"><button type="button" data-bulk-open class="scs-tm-primary" style="width:100%;text-align:left;padding:14px;border-radius:12px" aria-expanded="false"><strong>Bulk Doubles Registration</strong><br><small>Paste pairs, register &amp; form teams</small></button><div data-bulk-panel hidden style="padding:12px 0 0"><label style="display:block;margin-bottom:12px">Player club<select data-bulk-club style="display:block;width:100%;margin-top:6px"><option value="">Select club / sub-club</option></select><small style="display:block;margin-top:4px">Use existing players in this club only. New players can be registered in sub-clubs.</small></label><div data-bulk-create-panel hidden style="margin:0 0 12px;padding:12px;border:1px solid currentColor;border-radius:10px"><strong>Create New Sub-club</strong><small data-bulk-create-parent style="display:block;margin:4px 0 10px"></small><label style="display:block;margin-bottom:8px">Sub-club name<input data-bulk-create-name type="text" maxlength="100" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><label style="display:block;margin-bottom:10px">Main club administrator password<input data-bulk-create-password type="password" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><div style="display:grid;gap:8px"><button type="button" data-bulk-create-confirm class="scs-tm-primary">Create &amp; Select</button><button type="button" data-bulk-create-cancel>Cancel</button></div><p data-bulk-create-status role="status" aria-live="polite"></p></div><label style="display:block">One team per line · Player 1 / Player 2<textarea data-bulk-text rows="7" style="display:block;width:100%;box-sizing:border-box;margin:8px 0;font:inherit;padding:10px;border-radius:8px;background:transparent;color:inherit;border:1px solid currentColor" placeholder="Ajit / Govind&#10;Mohan R / Praneeth B"></textarea></label><button type="button" data-bulk-preview class="scs-tm-primary">Preview Teams</button><div data-bulk-results></div><p data-bulk-status role="status" aria-live="polite"></p></div></section>';
 }
 function bind(host,options){
  const box=host?.querySelector('[data-bulk-open]')?.closest('.scs-bulk-doubles');if(!box)return;
  const q=s=>box.querySelector(s),panel=q('[data-bulk-panel]'),input=q('[data-bulk-text]'),status=q('[data-bulk-status]'),results=q('[data-bulk-results]');
  const open=q('[data-bulk-open]'),preview=q('[data-bulk-preview]'),clubSelect=q('[data-bulk-club]');
  const grant=window.SCSEventEditor?.bindPlayerSelector?.(box,host,options.state);
- let busy=false,ready=null,directoryReady=false,directoryParent='';
+ const createPanel=q('[data-bulk-create-panel]'),createName=q('[data-bulk-create-name]'),createPassword=q('[data-bulk-create-password]'),createStatus=q('[data-bulk-create-status]'),createParent=q('[data-bulk-create-parent]');
+ let busy=false,ready=null,directoryReady=false,directoryParent='',directoryName='',previousClub='';
  const allowed=()=>box.isConnected&&options.isCurrent()&&host.dataset.tournamentMode!=='viewer'&&!!grant&&grant();
  const check=()=>{if(!allowed())throw Error('This event is no longer editable. Reopen Players and Teams.');};
- const freeze=on=>{busy=on;box.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=on;});};
+ const freeze=on=>{busy=on;box.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=on;});if(!on)preview.disabled=clubSelect.value===CREATE_CLUB;};
  const invalidate=()=>{ready=null;results.replaceChildren();};
  open.onclick=async()=>{
   if(busy)return;
   if(!allowed()){panel.hidden=false;status.textContent='Editing access is required.';return;}
   panel.hidden=!panel.hidden;open.setAttribute('aria-expanded',String(!panel.hidden));
-  if(panel.hidden||directoryReady)return;
+  if(panel.hidden){if(clubSelect.value===CREATE_CLUB)closeCreate(previousClub);return;}
+  if(directoryReady)return;
   freeze(true);status.textContent='Loading clubs…';
-  try{check();const {parent,clubs}=await loadDirectory();check();directoryParent=String(parent.id);
-   clubSelect.innerHTML='<option value="">Select club / sub-club</option><option value="'+esc(parent.id)+'">'+esc(parent.name)+' (direct players only)</option>'+clubs.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('');
+  try{check();const {parent,clubs}=await loadDirectory();check();directoryParent=String(parent.id);directoryName=parent.name;
+   clubSelect.innerHTML=clubOptions(parent,clubs);
    if(clubs.length===1)clubSelect.value=String(clubs[0].id);else if(!clubs.length)clubSelect.value=String(parent.id);
-   directoryReady=true;status.textContent='';
+   previousClub=clubSelect.value;directoryReady=true;status.textContent='';
   }catch(e){status.textContent=e.message||String(e);}finally{freeze(false);}
  };
- clubSelect.onchange=()=>{invalidate();status.textContent='';};
+ function closeCreate(selection){
+  createPanel.hidden=true;createName.value='';createPassword.value='';createStatus.textContent='';
+  clubSelect.value=selection||'';previousClub=clubSelect.value;preview.disabled=false;
+ }
+ clubSelect.onchange=()=>{
+  if(busy)return;invalidate();status.textContent='';
+  if(clubSelect.value===CREATE_CLUB){createParent.textContent='Under '+directoryName;createStatus.textContent='';createPanel.hidden=false;preview.disabled=true;createName.focus();}
+  else closeCreate(clubSelect.value);
+ };
+ q('[data-bulk-create-cancel]').onclick=()=>{if(!busy)closeCreate(previousClub);};
+ q('[data-bulk-create-confirm]').onclick=async()=>{
+  if(busy||clubSelect.value!==CREATE_CLUB)return;
+  const name=createName.value.trim(),password=createPassword.value;
+  if(!name||name.length>100||!password||password.length>256){createStatus.textContent='Enter a sub-club name and main club administrator password.';return;}
+  freeze(true);createStatus.textContent='Creating sub-club…';let created=null;
+  try{
+   check();const before=await loadDirectory();check();
+   if(String(before.parent.id)!==directoryParent)throw Error('Main club changed. Reopen Bulk Registration.');
+   if(before.clubs.some(c=>key(c.name)===key(name)))throw Error('Sub-club already exists. Select it from the club list.');
+   const response=await window.scsTournamentRosterV2('create',{parentId:directoryParent,name,password});
+   if(!response?.id||String(response.parent_club_id)!==directoryParent)throw Error('Could not confirm sub-club creation. Refresh the club list before retrying.');
+   created=response;check();
+   // The verified create response is sufficient to select the new club even if a fresh list request fails.
+   // Preview performs a fresh scoped roster lookup before any player registration.
+   const clubs=[...before.clubs,created].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+   clubSelect.innerHTML=clubOptions(before.parent,clubs);closeCreate(String(created.id));
+   status.textContent=created.name+' created and selected. Preview Teams to continue.';
+  }catch(e){
+   if(created){directoryReady=false;closeCreate('');status.textContent='Sub-club created. Reopen Bulk Registration to refresh clubs.';}
+   else {createStatus.textContent=e.message||String(e);directoryReady=false;}
+  }finally{createPassword.value='';freeze(false);}
+ };
  input.oninput=()=>{invalidate();status.textContent='';};
  preview.onclick=async()=>{
   if(busy)return;invalidate();const clubId=clubSelect.value;
-  if(!clubId){status.textContent='Select the club / sub-club first.';return;}
+  if(!clubId||clubId===CREATE_CLUB){status.textContent='Select or create a club / sub-club first.';return;}
   freeze(true);status.textContent='Checking registered players in selected club…';
   try{
    check();const pairs=parse(input.value),directory=await loadRoster(clubId);check();
