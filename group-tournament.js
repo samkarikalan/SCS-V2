@@ -793,6 +793,26 @@ function standings(){
  return Array.from({length:config.groups},(_,g)=>'<section class="scs-gt-standings-summary"><h4>Group '+groupLabel(g)+'</h4>'+groupResults(g).map((t,i)=>'<p>'+(i+1)+'. '+(assignments[t.id]||[]).map(escapeHTML).join(' / ')+' · W '+t.w+' · GD '+(t.gw-t.gl)+' · PD '+(t.pf-t.pa)+'</p>').join('')+'</section>').join('');
 }
 
+// Shared Group Chart presentation: display existing fixtures, outcomes and official statistics.
+function groupMatrixTableMarkup(model,interactive=false){
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const teams=model.teams||[],matches=model.matches||[],stats=model.stats||[];
+ const statPair=(a,b)=>a==null||b==null?'—':esc(a)+'–'+esc(b);
+ const labels=['W–L','Sets W–L','Rally F–A','Point diff.','Rank'];
+ const index=new Map();for(const m of matches){if(m.a===m.b)continue;const key=JSON.stringify([m.a,m.b]);if(!index.has(key))index.set(key,m);}
+ const byId=new Map(stats.map(r=>[r.id,r]));
+ return '<div class="scs-team-matrix-scroll"><table class="scs-team-matrix-table" aria-label="'+esc(model.title||'Group Chart')+'"><thead><tr><th class="scs-team-matrix-sticky" scope="col">Team</th>'+teams.map(t=>'<th scope="col" style="--matrix-accent:#395d91">'+esc(t.name)+'</th>').join('')+labels.map(t=>'<th scope="col">'+t+'</th>').join('')+'</tr></thead><tbody>'+teams.map(a=>{
+  const r=byId.get(a.id);
+  return '<tr><th scope="row" class="scs-team-matrix-sticky" style="--matrix-accent:#395d91">'+esc(a.name)+'</th>'+teams.map(b=>{
+   if(a.id===b.id)return '<td class="scs-team-matrix-self">╲</td>';
+   const m=index.get(JSON.stringify([a.id,b.id]))||index.get(JSON.stringify([b.id,a.id]));if(!m)return '<td>—</td>';
+   const done=m.status==='approved'&&['L','R'].includes(m.winner),won=done&&(m.winner==='L'?m.a:m.b)===a.id;
+   const tag=interactive?'button':'div',action=interactive?' type="button" data-group-matrix-match="'+esc(m.id)+'"':'';
+   return '<td><'+tag+action+' class="scs-team-matrix-cell" data-result="'+(done?(won?'won':'lost'):'pending')+'"><small>'+esc(m.label)+'</small><strong>'+(done?(won?'Won':'Lost'):m.status==='pending'?'Pending':'In progress')+'</strong><span>'+(done?(won?'1–0':'0–1'):'0–0')+'</span></'+tag+'></td>';
+  }).join('')+'<td>'+statPair(r?.w,r?.l)+'</td><td>'+statPair(r?.gw,r?.gl)+'</td><td>'+statPair(r?.pf,r?.pa)+'</td><td>'+esc(r?.pd??'—')+'</td><td>'+esc(r?.rank??'—')+'</td></tr>';
+ }).join('')+'</tbody></table></div>';
+}
+
 // Same matrix classes and bottom-sheet UI as Team Tournament; per-group fixtures.
 function groupMatrix(onlyGroup=null,hideTabs=false){
  const sections=Array.from({length:config.groups},(_,g)=>'<button type="button" data-group-matrix-section="group-'+g+'" class="'+(matrixSection==='group-'+g?'active':'')+'">Group '+groupLabel(g)+'</button>').join('');
@@ -807,18 +827,10 @@ function groupMatrix(onlyGroup=null,hideTabs=false){
  const g=Math.max(0,Math.min(config.groups-1,onlyGroup===null?(Number(selected.slice(6))||0):onlyGroup));
  return '<section class="scs-team-matrix"><h3>Round-robin results matrix</h3>'+tabs+'<p>Rank: match wins → set difference → rally point difference → head-to-head (when applicable). Swipe horizontally; tap a match for results.</p>'+[g].map(g=>{
   const ids=Array.from({length:config.per},(_,i)=>g+':'+i).filter(id=>Array.isArray(assignments[id])&&assignments[id].some(Boolean));
-  const rows=groupResults(g),rank=new Map(rows.map((r,i)=>[r.id,i+1]));
+  const rows=groupResults(g),stats=ids.map(id=>{const i=rows.findIndex(r=>r.id===id),r=rows[i];return {id,w:r?.w||0,l:r?.l||0,gw:r?.gw||0,gl:r?.gl||0,pf:r?.pf||0,pa:r?.pa||0,pd:(r?.pf||0)-(r?.pa||0),rank:i>=0?i+1:null};});
   const label=id=>(assignments[id]||[]).filter(Boolean).join(' / ')||'Team '+(Number(id.split(':')[1])+1);
-  return '<h4>Group '+groupLabel(g)+'</h4><div class="scs-team-matrix-scroll"><table class="scs-team-matrix-table"><thead><tr><th class="scs-team-matrix-sticky">Team</th>'+ids.map(id=>'<th style="--matrix-accent:#395d91">'+escapeHTML(label(id))+'</th>').join('')+'<th>W–L</th><th>Sets W–L</th><th>Rally F–A</th><th>Point diff.</th><th>Rank</th></tr></thead><tbody>'+ids.map(a=>{
-   const r=rows.find(x=>x.id===a);
-   return '<tr><th class="scs-team-matrix-sticky" style="--matrix-accent:#395d91">'+escapeHTML(label(a))+'</th>'+ids.map(b=>{
-    if(a===b)return '<td class="scs-team-matrix-self">╲</td>';
-    const m=matches.find(x=>Number(x.group)===g&&((x.a===a&&x.b===b)||(x.a===b&&x.b===a)));
-    if(!m)return '<td>—</td>';
-    const done=m.status==='approved'&&['L','R'].includes(m.winner),won=done&&(m.winner==='L'?m.a:m.b)===a;
-    return '<td><button type="button" class="scs-team-matrix-cell" data-result="'+(done?(won?'won':'lost'):'pending')+'" data-group-matrix-match="'+escapeHTML(m.id)+'"><small>'+escapeHTML(groupMatchNumber(m))+'</small><strong>'+(done?(won?'Won':'Lost'):m.status==='pending'?'Pending':'In progress')+'</strong><span>'+(done?(won?'1–0':'0–1'):'0–0')+'</span></button></td>';
-   }).join('')+'<td>'+(r?.w||0)+'–'+(r?.l||0)+'</td><td>'+(r?.gw||0)+'–'+(r?.gl||0)+'</td><td>'+(r?.pf||0)+'–'+(r?.pa||0)+'</td><td>'+((r?.pf||0)-(r?.pa||0))+'</td><td>'+(rank.get(a)||'—')+'</td></tr>';
-  }).join('')+'</tbody></table></div>';
+  const model={title:'Group '+groupLabel(g),teams:ids.map(id=>({id,name:label(id)})),matches:matches.filter(m=>Number(m.group)===g).map(m=>({...m,label:groupMatchNumber(m)})),stats};
+  return '<h4>Group '+groupLabel(g)+'</h4>'+groupMatrixTableMarkup(model,true);
  }).join('')+'</section>';
 }
 function rememberResultExpanded(key,expanded){resultsExpanded[key]=expanded}

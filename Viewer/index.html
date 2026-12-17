@@ -5,7 +5,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#09121e">
-<meta name="scs-release" content="Rev2-20261217-ViewerChart-056">
+<meta name="scs-release" content="Rev2-20261217-GroupMatrix-057">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SCS Viewer">
@@ -115,6 +115,19 @@ footer{text-align:center;font-size:.78rem;color:#9faec4;margin:26px auto;padding
 .scs-tm-template-entry .scs-tm-bracket-entry-content{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;width:100%;min-width:0}
 .scs-tm-template-entry .scs-tm-shared-player{display:flex;align-items:center;gap:5px;min-width:0;font-size:11px;line-height:1.15;text-align:left}
 .published-chart-scroll{max-width:100%;overflow-x:auto;overflow-y:hidden;margin:8px 0;overscroll-behavior-x:contain}.published-chart-frame{position:relative;margin:0 auto}.published-chart{position:absolute!important;top:0;left:0;transform-origin:top left;background:#172235}.published-chart .scs-tm-template-entry,.published-chart .scs-tm-template-junction{cursor:default}.published-chart .scs-tm-template-junction{font-size:var(--public-number-font,13px)}.published-chart .scs-tm-shared-player{font-size:var(--public-player-font,13px);line-height:1.2;white-space:normal;overflow-wrap:anywhere}.published-chart .scs-tm-qualification-flag{position:absolute;top:0;left:0;right:0;height:18px;line-height:14px;text-align:left;padding:2px 8px;color:#fff}.published-chart .scs-tm-wires{max-width:none}.published-chart .scs-tm-template-entry small{font-size:10px}
+
+/* Main-app group matrix styling, read-only. */
+.scs-team-matrix-scroll{width:100%;overflow-x:auto;overscroll-behavior-x:contain;border-radius:12px}
+.scs-team-matrix-table{border-collapse:separate;border-spacing:2px;min-width:max-content;width:max-content}
+.scs-team-matrix-table th,.scs-team-matrix-table td{padding:8px;border:1px solid #526a87;background:#162940;text-align:center;min-width:104px}
+.scs-team-matrix-table th{background:color-mix(in srgb,var(--matrix-accent,#223d60) 40%,#14273e)}
+.scs-team-matrix-sticky{position:sticky;left:0;z-index:2;min-width:100px!important;max-width:135px;overflow-wrap:anywhere}
+.scs-team-matrix-table thead .scs-team-matrix-sticky{z-index:3}
+.scs-team-matrix-self{background:#22344a!important;color:#7e94af}
+.scs-team-matrix-cell{display:flex;flex-direction:column;gap:4px;align-items:center;width:100%;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.scs-team-matrix-cell small{opacity:.75}
+.scs-team-matrix-cell strong{font-size:.92em}
+.group-matrix-card{min-width:0}.published-group-matrix .scs-team-matrix-scroll{max-width:100%}.published-group-matrix .scs-team-matrix-table{font-size:.86rem}.published-group-matrix .scs-team-matrix-table th,.published-group-matrix .scs-team-matrix-table td{min-width:114px;max-width:145px;overflow-wrap:anywhere;vertical-align:middle}.published-group-matrix .scs-team-matrix-sticky{min-width:108px!important;max-width:125px; background:#263c53}.published-group-matrix .scs-team-matrix-cell{padding:8px 5px;min-height:65px;cursor:default;background:#182638}.published-group-matrix .scs-team-matrix-cell[data-result="won"]{background:#1b3c33;border-left:4px solid #77d8a3;color:#a8e9c5}.published-group-matrix .scs-team-matrix-cell[data-result="lost"]{background:#3b2934;border-left:4px solid #e58b99;color:#f5b0bb}.published-group-matrix .scs-team-matrix-cell small{font-size:.74rem}.published-group-matrix .scs-team-matrix-cell strong{font-size:.88rem}
 </style>
 <main>
 <header><span class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m3 0h3m-9 3h3"/></svg>Tournament Viewer</span><button id="refresh">↻ Refresh</button></header>
@@ -127,7 +140,7 @@ footer{text-align:center;font-size:.78rem;color:#9faec4;margin:26px auto;padding
 <nav id="stage-tabs" aria-label="Tournament stage" hidden></nav>
 <div id="results"></div>
 </section>
-<footer>Read only · Scores update live · Refresh for schedule changes<br><small>Rev2-056</small></footer></main>
+<footer>Read only · Scores update live · Refresh for schedule changes<br><small>Rev2-057</small></footer></main>
 <script>
 'use strict';
 const el=id=>document.getElementById(id),refresh=el('refresh'),message=el('message'),eventFilter=el('event'),court=el('court'),search=el('search'),tabs=[...el('match-tabs').querySelectorAll('button')],results=el('results'),viewTabs=[...el('viewer-tabs').querySelectorAll('button')],stageTabs=el('stage-tabs');
@@ -155,8 +168,39 @@ function stageOptions(own){
 }
 function stageTitle(key,own){return key==='group'?'Group':key==='team'?'Team':key==='ko1'&&!own.some(e=>e.knockouts?.some(k=>k.key==='ko2'))?'Knockout':key==='ko1'?'KO1':'KO2';}
 function publicEventHeading(root,event,own){if(own.length>1)add(root,'h2',event.name,'event-heading');}
+// Shared Group Chart presentation: display existing fixtures, outcomes and official statistics.
+function groupMatrixTableMarkup(model,interactive=false){
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const teams=model.teams||[],matches=model.matches||[],stats=model.stats||[];
+ const statPair=(a,b)=>a==null||b==null?'—':esc(a)+'–'+esc(b);
+ const labels=['W–L','Sets W–L','Rally F–A','Point diff.','Rank'];
+ const index=new Map();for(const m of matches){if(m.a===m.b)continue;const key=JSON.stringify([m.a,m.b]);if(!index.has(key))index.set(key,m);}
+ const byId=new Map(stats.map(r=>[r.id,r]));
+ return '<div class="scs-team-matrix-scroll"><table class="scs-team-matrix-table" aria-label="'+esc(model.title||'Group Chart')+'"><thead><tr><th class="scs-team-matrix-sticky" scope="col">Team</th>'+teams.map(t=>'<th scope="col" style="--matrix-accent:#395d91">'+esc(t.name)+'</th>').join('')+labels.map(t=>'<th scope="col">'+t+'</th>').join('')+'</tr></thead><tbody>'+teams.map(a=>{
+  const r=byId.get(a.id);
+  return '<tr><th scope="row" class="scs-team-matrix-sticky" style="--matrix-accent:#395d91">'+esc(a.name)+'</th>'+teams.map(b=>{
+   if(a.id===b.id)return '<td class="scs-team-matrix-self">╲</td>';
+   const m=index.get(JSON.stringify([a.id,b.id]))||index.get(JSON.stringify([b.id,a.id]));if(!m)return '<td>—</td>';
+   const done=m.status==='approved'&&['L','R'].includes(m.winner),won=done&&(m.winner==='L'?m.a:m.b)===a.id;
+   const tag=interactive?'button':'div',action=interactive?' type="button" data-group-matrix-match="'+esc(m.id)+'"':'';
+   return '<td><'+tag+action+' class="scs-team-matrix-cell" data-result="'+(done?(won?'won':'lost'):'pending')+'"><small>'+esc(m.label)+'</small><strong>'+(done?(won?'Won':'Lost'):m.status==='pending'?'Pending':'In progress')+'</strong><span>'+(done?(won?'1–0':'0–1'):'0–0')+'</span></'+tag+'></td>';
+  }).join('')+'<td>'+statPair(r?.w,r?.l)+'</td><td>'+statPair(r?.gw,r?.gl)+'</td><td>'+statPair(r?.pf,r?.pa)+'</td><td>'+esc(r?.pd??'—')+'</td><td>'+esc(r?.rank??'—')+'</td></tr>';
+ }).join('')+'</tbody></table></div>';
+}
+function publishedGroupMatrix(root,event,g,teams){
+ const card=add(root,'section',null,'info-card group-matrix-card');add(card,'strong','Group Chart · Group '+groupLabel(g));
+ const roster=teams.map((name,i)=>({id:g+':'+i,name})).filter(t=>t.name);
+ if(!roster.length){add(card,'p','Group chart not yet published.');return;}
+ const matches=rows.filter(m=>m.event===event.name&&m.view?.kind==='group'&&m.view.group===g&&Array.isArray(m.view.slots)&&m.view.slots.length===2&&m.view.slots[0]!==m.view.slots[1]&&m.view.slots.every((slot,i)=>Number.isInteger(slot)&&teams[slot]===m.names[i])).map(m=>({a:g+':'+m.view.slots[0],b:g+':'+m.view.slots[1],label:m.label.split(' · ')[0],status:m.status==='finished'?'approved':['ready','playing','approval'].includes(m.status)?'playing':'pending',winner:m.winner===0?'L':m.winner===1?'R':null}));
+ if(!matches.length){add(card,'p','Group fixtures have not been published yet.');return;}
+ // Only use the stored official statistics. Missing columns remain unavailable.
+ const official=event.standings?.[g]?.rows||[];
+ const stats=roster.flatMap(t=>{const found=official.filter(r=>r.name===t.name);return found.length===1?[{...found[0],id:t.id}]:[];});
+ add(card,'p','Swipe horizontally to see all teams and results.','muted');
+ const holder=add(card,'div',null,'published-group-matrix');holder.innerHTML=groupMatrixTableMarkup({title:'Group '+groupLabel(g),teams:roster,matches,stats},false);
+}
 function groupDraw(root,event){
- event.groups.forEach((teams,g)=>{const card=add(root,'section',null,'info-card');const head=add(card,'div',null,'info-head');add(head,'strong','Group '+groupLabel(g));add(head,'span',teams.filter(Boolean).length+' teams','muted');teams.forEach((name,i)=>{const r=add(card,'div',null,'draw-team');add(r,'span',String(i+1),'muted');add(r,'span',name||'To be confirmed');});});
+ event.groups.forEach((teams,g)=>{const card=add(root,'section',null,'info-card');const head=add(card,'div',null,'info-head');add(head,'strong','Group '+groupLabel(g));add(head,'span',teams.filter(Boolean).length+' teams','muted');teams.forEach((name,i)=>{const r=add(card,'div',null,'draw-team');add(r,'span',String(i+1),'muted');add(r,'span',name||'To be confirmed');});publishedGroupMatrix(root,event,g,teams);});
 }
 function groupResults(root,event){
  if(!event.standings?.length){add(root,'p','Official standings have not been published yet.');return;}
