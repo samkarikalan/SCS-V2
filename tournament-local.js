@@ -108,6 +108,8 @@ async function eventMatchPasswordProof(state){await enabled();const entry=entryF
 async function openSelectedEvent(state){
  const selection=window.SCSTournamentEntry?.active?.();
  if(selection?.role!=='event'||!window.SCSTournamentEntry.allowsState(state))return false;
+ const format=state._scsEventFormat||(state._scsGroupEventId&&!state._scsKoEventId?'group':state.encounters?'team':'knockout');
+ if(!window.ScsApi?.events?.eventManagerReady?.(state,format))throw Error('Event setup is not complete. Ask the Tournament Manager to finish and publish it.');
  if(!await enabled())return true;
  if(!passwords){if(!await resumePage(state))return false;await ensure(state);return true;}
  const entry=entryFor(state);
