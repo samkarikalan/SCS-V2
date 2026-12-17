@@ -1255,20 +1255,6 @@ el().querySelector('[data-group-rule-count]')?.addEventListener('change',event=>
 });
  const titleInput=el().querySelector('[data-title]');if(titleInput)titleInput.onchange=()=>{const proposed=titleInput.value.trim().slice(0,120);if(!ScsApi.events.allowEventName(groupMain,proposed,groupEventId)){titleInput.value=title;return}title=proposed;save();render()};
  const toggle=el().querySelector('[data-toggle-pool]');if(toggle)toggle.onclick=()=>{poolExpanded=!poolExpanded;render()};const manager=el().querySelector('[data-open-manager]');if(manager)manager.onclick=openPlayersManager;hydratePlayerCards();
- const bulk=window.SCSTournamentPlayersPage?.bulkDoubles,initialEvent=groupEventId,initialRoot=el();
- const bulkAllowed=()=>!!(initialEvent&&groupEventId===initialEvent&&el()===initialRoot&&assistMode&&assistStep===1&&!viewOnly&&!started&&!startingEvent&&!assistSaveBusy&&!assistPublishBusy&&!matches.length&&!Object.keys(assignments).length&&!groupAssistPublished());
- if(bulk&&bulkAllowed()){
-  const playerCard=initialRoot.querySelector('.scs-tm-player-pool'),container=playerCard?.closest('details')?.parentElement||playerCard?.parentElement;
-  bulk.mount({host:initialRoot,container,state:{...groupSchedulingState(),_scsEventFormat:'group'},allowed:bulkAllowed,teams:()=>teamDrafts,apply:async(pairs,records)=>{
-   if(!bulkAllowed())throw Error('Event is no longer editable.');
-   const old={teamDrafts,pool,groupSelectedPlayerDetails,assistPatternReady,knockoutLayoutApproval};
-   teamDrafts=teamDrafts.concat(pairs);pool=bulk.uniqueNames(pool.concat(records.map(p=>p.player)));
-   groupSelectedPlayerDetails=bulk.mergeDetails(groupSelectedPlayerDetails,records);assistPatternReady=false;knockoutLayoutApproval=null;
-   try{save(true)}catch(e){({teamDrafts,pool,groupSelectedPlayerDetails,assistPatternReady,knockoutLayoutApproval}=old);throw e}
-   render();
-  }});
- }
-
  el().querySelectorAll('[data-edit-team]').forEach(x=>x.onclick=()=>editor('draft:'+x.dataset.editTeam));
  const addTeam=el().querySelector('[data-add-team]');if(addTeam)addTeam.onclick=()=>{if(teamDrafts.length>=64){alert('Maximum 64 teams.');return}editor('draft:new')};
  el().querySelectorAll('[data-remove-team]').forEach(x=>x.onclick=e=>{e.stopPropagation();teamDrafts.splice(Number(x.dataset.removeTeam),1);save();render()});
