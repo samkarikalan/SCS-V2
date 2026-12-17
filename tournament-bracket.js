@@ -1419,6 +1419,21 @@ function assistPlayersTeams(){if(root)root.dataset.assistOnly='true';
  }
  root.classList.add('scs-ko-players-step');
  root.innerHTML='<section style="max-width:720px;margin:auto;padding:14px">'+tournamentPoolCard()+assistTeamsCard()+'<div class="scs-ko-players-done"><button type="button" onclick="SCSTournament.assistFinishPlayers()" '+(assistReady(1)?'':'disabled')+'>Done</button></div></section>';
+ var bulk=window.SCSTournamentPlayersPage?.bulkDoubles,initialDraw=draw,initialEvent=koActiveId,initialRoot=root;
+ var allowed=function(){return !!(initialEvent&&root===initialRoot&&draw===initialDraw&&koActiveId===initialEvent&&assistStep===1&&!readonly&&!groupChildMode&&!assistSaved&&canAddRosterTeam()&&!tournamentStarted()&&!draw.matches.length&&!koAssistPublished())};
+ if(bulk&&allowed())bulk.mount({host:root,container:root.querySelector(':scope > section'),state:{...draw,_scsEventFormat:'knockout',_scsKoEventId:koActiveId,_scsParentTournamentId:koMain?._scsClientTournamentId||koMain?.id},allowed,teams:()=>draw.entries.map(e=>splitTeam(e.name).players),apply:async(pairs,records)=>{
+  if(!allowed())throw Error('Event is no longer editable.');
+  const previous={entries:draw.entries,selectedPlayerDetails:draw.selectedPlayerDetails,playerPool:draw.playerPool,selectedClubs:draw.selectedClubs};
+  let id=draw.entries.reduce((m,e)=>Math.max(m,Number(e.id)||0),0);
+  draw.entries=draw.entries.concat(pairs.map(pair=>({id:++id,name:pair.join(' / ')})));
+  draw.selectedPlayerDetails=bulk.mergeDetails(draw.selectedPlayerDetails||[],records);
+  draw.playerPool=bulk.uniqueNames(tournamentPool().concat(records.map(p=>p.player)));
+  const clubs=new Map((draw.selectedClubs||[]).map(c=>[c.clubName||'',{...c,players:(c.players||[]).slice()}]));
+  draw.selectedPlayerDetails.forEach(p=>{const name=p.subClub||'';if(!clubs.has(name))clubs.set(name,{clubName:name,players:[]});const c=clubs.get(name);c.players=bulk.uniqueNames(c.players.concat(p.player));});
+  draw.selectedClubs=[...clubs.values()];
+  try{saveAssistDraft(true)}catch(e){Object.assign(draw,previous);throw e}
+  assistPlayersTeams();
+ }});
  hydrateTournamentPlayerCards();
 }
 async function assistFinishPlayers(){if(readonly)return false;
