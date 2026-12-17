@@ -5,6 +5,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#09121e">
+<meta name="scs-release" content="Rev2-20261217-DisplayResults-055">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SCS Viewer">
@@ -26,7 +27,7 @@
  document.head.append(link);
 }
 </script>
-<title>Tournament Schedule · SCS</title>
+<title>Tournament Viewer · SCS</title>
 <style>
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:radial-gradient(ellipse at 0 0,#213451,transparent 520px),#080f19;color:#f7f9ff;min-height:100vh;font:16px/1.4 system-ui,sans-serif;color-scheme:dark}
@@ -93,21 +94,26 @@ h2{letter-spacing:.04em;font-weight:650;font-size:.94rem;color:#ced8eb}
 .finished .winner{color:#cceadf}
 footer{text-align:center;font-size:.78rem;color:#9faec4;margin:26px auto;padding-bottom:12px}
 @media(max-width:355px){.brand svg{display:none}}
+#viewer-tabs{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px}
+#stage-tabs{display:flex;flex-wrap:wrap}#stage-tabs button{flex:1 1 0;width:auto;min-width:65px}
+.full-event{grid-column:1/-1}.info-card{padding:14px;border-radius:18px;border:1px solid #ffffff22;background:#19273b;margin:10px 0;overflow-wrap:anywhere}.info-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.muted{color:#bacbdf;font-size:.8rem}.small{margin:8px 0 0}.draw-team{padding:10px 0;border-top:1px solid #ffffff1c;display:flex;gap:12px;align-items:baseline}.draw-team:first-of-type{margin-top:6px}.draw-team .muted{min-width:18px}.event-heading{color:#ffd18a}.table-scroll{overflow-x:auto;margin:8px -3px 0}.standings{width:100%;border-collapse:collapse;font-size:.8rem;font-variant-numeric:tabular-nums}.standings th,.standings td{padding:8px 3px;border-bottom:1px solid #ffffff17;text-align:center}.standings th{font-size:.7rem;color:#bacbdf}.standings .team-name{text-align:left;min-width:84px;overflow-wrap:anywhere}.standings .qualified,.qualified-note{color:#88f4d1}.qualified-note{margin:10px 0 0;font-size:.78rem}.bracket-scroll{overflow-x:auto;margin:8px -4px 0;padding:3px 0 8px}.bracket-board{display:flex;gap:24px;position:relative;width:max-content;min-width:100%;padding:0 4px;align-items:stretch}.bracket-col{width:146px;flex:none;display:flex;flex-direction:column;z-index:1}.bracket-heading{font-size:.72rem;color:#bacbdf;text-align:center;margin-bottom:10px}.bracket-stack{display:flex;flex:1;flex-direction:column;justify-content:space-around;gap:14px}.bracket-node{background:#23364b;border:1px solid #486078;border-radius:8px;padding:7px;overflow-wrap:anywhere}.bracket-label{font-size:.65rem;color:#bacbdf}.bracket-side{display:flex;justify-content:space-between;gap:4px;font-size:.78rem;padding:6px 0}.bracket-side+ .bracket-side{border-top:1px solid #ffffff22}.bracket-side b{flex:none;max-width:45%}.bracket-wires{position:absolute;inset:0;pointer-events:none;z-index:0}.bracket-wires path{fill:none;stroke:#8a9eb7;stroke-width:1.5}.winner{color:#88f4d1}
 </style>
 <main>
-<header><span class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m3 0h3m-9 3h3"/></svg>Tournament Schedule</span><button id="refresh">↻ Refresh</button></header>
+<header><span class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m3 0h3m-9 3h3"/></svg>Tournament Viewer</span><button id="refresh">↻ Refresh</button></header>
 <div class="hero"><div class="eyebrow" id="phase">SCS · Player view</div><h1 id="title">Schedule</h1><p id="stamp"></p><div id="totals"></div><progress hidden id="progress" aria-label="Overall match progress"></progress></div>
 <p id="message" role="status"></p>
 <section id="content" hidden>
+<nav id="viewer-tabs" aria-label="Tournament information"><button type="button">Schedule</button><button type="button">Draw</button><button type="button">Results</button></nav>
 <div class="filters"><select id="event" aria-label="Event"></select><select id="court" aria-label="Court"></select><input id="search" type="search" placeholder="Search players" aria-label="Search players"></div>
-<nav aria-label="Match status"><button>All</button><button>Live</button><button>Upcoming</button><button>Completed</button></nav>
+<nav id="match-tabs" aria-label="Match status"><button>All</button><button>Live</button><button>Upcoming</button><button>Completed</button></nav>
+<nav id="stage-tabs" aria-label="Tournament stage" hidden></nav>
 <div id="results"></div>
 </section>
 <footer>Read only · Tap Refresh for the latest scores</footer></main>
 <script>
 'use strict';
-const el=id=>document.getElementById(id),refresh=el('refresh'),message=el('message'),eventFilter=el('event'),court=el('court'),search=el('search'),tabs=[...document.querySelectorAll('nav button')],results=el('results');
-let rows=[],mode=0;
+const el=id=>document.getElementById(id),refresh=el('refresh'),message=el('message'),eventFilter=el('event'),court=el('court'),search=el('search'),tabs=[...el('match-tabs').querySelectorAll('button')],results=el('results'),viewTabs=[...el('viewer-tabs').querySelectorAll('button')],stageTabs=el('stage-tabs');
+let rows=[],events=[],mode=0,view=0,stage='',wiresObserver=null;
 function add(root,tag,text,cls){
  const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;root.append(node);return node;
 }
@@ -116,7 +122,65 @@ function choices(select,label,items){
  for(const item of items)select.add(new Option(item,item));
  if(items.includes(old))select.value=old;
 }
+function groupLabel(i){let out='';do{out=String.fromCharCode(65+i%26)+out;i=Math.floor(i/26)-1;}while(i>=0);return out;}
+function matchCard(root,m,displayNames=m.names){
+ const card=add(root,'article',null,m.status);card.style.setProperty('--event',m.color);
+ const meta=add(card,'div',null,'meta');
+ add(meta,'span',m.label+(m.court?' · Court '+m.court:''));
+ add(meta,'b',({playing:'Live',finished:'Completed',approval:'Awaiting approval',next:'Next',ready:'Assigned',waiting:'Upcoming',planned:'Planned'})[m.status]);
+ displayNames.forEach((name,i)=>{const side=add(card,'div',null,'side'),won=m.status==='finished'&&m.winner===i;add(side,'span',name+(won?' ✓':''),won?'winner':'');add(side,'strong',m.sets.map(s=>s[i]).join(' · '));});
+ return card;
+}
+function stageOptions(own){
+ const found=new Set();for(const e of own){if(e.groups?.length)found.add('group');if(e.teams?.length||rows.some(m=>m.event===e.name&&m.view?.kind==='team'))found.add('team');for(const k of e.knockouts||[])found.add(k.key);}
+ return ['group','ko1','ko2','team'].filter(k=>found.has(k));
+}
+function stageTitle(key,own){return key==='group'?'Group':key==='team'?'Team':key==='ko1'&&!own.some(e=>e.knockouts?.some(k=>k.key==='ko2'))?'Knockout':key==='ko1'?'KO1':'KO2';}
+function publicEventHeading(root,event,own){if(own.length>1)add(root,'h2',event.name,'event-heading');}
+function groupDraw(root,event){
+ event.groups.forEach((teams,g)=>{const card=add(root,'section',null,'info-card');const head=add(card,'div',null,'info-head');add(head,'strong','Group '+groupLabel(g));add(head,'span',teams.filter(Boolean).length+' teams','muted');teams.forEach((name,i)=>{const r=add(card,'div',null,'draw-team');add(r,'span',String(i+1),'muted');add(r,'span',name||'To be confirmed');});});
+}
+function groupResults(root,event){
+ if(!event.standings?.length){add(root,'p','Official standings have not been published yet.');return;}
+ event.standings.forEach((group,g)=>{
+  const card=add(root,'section',null,'info-card'),head=add(card,'div',null,'info-head');add(head,'strong','Group '+groupLabel(g)+' · Standings');add(head,'span',group.complete?'Completed':'In progress','muted');
+  const scroll=add(card,'div',null,'table-scroll'),table=add(scroll,'table',null,'standings'),thead=add(table,'thead'),tr=add(thead,'tr');['Rank','Team','P','W','L','SD','PD'].forEach(v=>add(tr,'th',v));const tbody=add(table,'tbody');
+  for(const t of group.rows){const row=add(tbody,'tr',null,t.qualified?'qualified':'');[t.rank,t.name,t.played,t.w,t.l,t.sd,t.pd].forEach((v,i)=>add(row,'td',String(v),i===1?'team-name':''));}
+  const qualified=group.rows.filter(t=>t.qualified);if(qualified.length)add(card,'p','Qualified: '+qualified.map(t=>t.name+' ('+t.qualified.toUpperCase()+')').join(', '),'qualified-note');
+  if(!group.complete)add(card,'p','Official standings · Approved results only','muted small');
+ });
+ if(event.overall?.length){const card=add(root,'section',null,'info-card');add(card,'strong','Overall qualification order');for(const t of event.overall){const r=add(card,'div',null,'draw-team');add(r,'span',String(t.rank),'muted');add(r,'span',t.name+' · '+(t.qualified?t.qualified.toUpperCase():'Not qualified'));}}
+}
+function knockoutDraw(root,event,ko){
+ const selected=rows.filter(m=>m.event===event.name&&m.view?.kind===ko.key&&m.view?.node);if(!ko.formed||!selected.length){add(root,'p','The knockout draw has not been formed yet.');return;}
+ const nodes=new Map(selected.map(m=>[m.view.node,m]));
+ const card=add(root,'section',null,'info-card');add(card,'strong',stageTitle(ko.key,[event])+' · Draw');add(card,'p',ko.provisional?'Provisional draw · Subject to qualification':'Knockout chart','muted small');
+ const scroll=add(card,'div',null,'bracket-scroll'),board=add(scroll,'div',null,'bracket-board');const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('aria-hidden','true');svg.classList.add('bracket-wires');board.append(svg);
+ const depth=new Map(selected.map(m=>[m.view.node,0]));for(let i=0;i<selected.length;i++){let change=false;for(const m of selected){const d=Math.max(0,...(m.view.sources||[]).filter(x=>x&&nodes.has(x.node)&&x.node!==m.view.node).map(x=>depth.get(x.node)+1));if(d>depth.get(m.view.node)&&d<16){depth.set(m.view.node,d);change=true;}}if(!change)break;}
+ const hosts=new Map();for(const d of [...new Set(depth.values())].sort((a,b)=>a-b)){
+  const col=add(board,'div',null,'bracket-col'),list=selected.filter(m=>depth.get(m.view.node)===d);add(col,'div',[...new Set(list.map(m=>m.view.round))].join(' / '),'bracket-heading');const stack=add(col,'div',null,'bracket-stack');
+  for(const m of list){const n=add(stack,'div',null,'bracket-node');hosts.set(m.view.node,n);add(n,'span',m.label,'bracket-label');m.names.forEach((name,i)=>{const line=add(n,'div',null,'bracket-side'+(m.status==='finished'&&m.winner===i?' winner':''));add(line,'span',name);const score=m.sets.map(s=>s[i]).join(' · ');if(score)add(line,'b',score);});}
+ }
+ const drawWires=()=>{if(!board.isConnected)return;const rect=board.getBoundingClientRect();svg.setAttribute('viewBox','0 0 '+board.scrollWidth+' '+board.scrollHeight);svg.setAttribute('width',String(board.scrollWidth));svg.setAttribute('height',String(board.scrollHeight));svg.replaceChildren();for(const m of selected){const end=hosts.get(m.view.node)?.getBoundingClientRect();if(!end)continue;for(const source of m.view.sources||[]){const start=source&&hosts.get(source.node)?.getBoundingClientRect();if(!start||start.right>=end.left)continue;const x1=start.right-rect.left,y1=start.top+start.height/2-rect.top,x2=end.left-rect.left,y2=end.top+end.height/2-rect.top,mid=(x1+x2)/2;const path=document.createElementNS(ns,'path');path.setAttribute('d',`M${x1} ${y1} H${mid} V${y2} H${x2}`);svg.append(path);}}};requestAnimationFrame(drawWires);if(typeof ResizeObserver==='function'){wiresObserver?.disconnect();wiresObserver=new ResizeObserver(drawWires);wiresObserver.observe(board);}
+}
+function teamResults(root,event){
+ if(!event.teamStandings?.length){add(root,'p','Official team standings have not been published yet.');return;}
+ const card=add(root,'section',null,'info-card');add(card,'strong','Team standings');const scroll=add(card,'div',null,'table-scroll'),table=add(scroll,'table',null,'standings'),head=add(add(table,'thead'),'tr');['Rank','Team','P','W','L','Doubles W','Doubles L','Sets W','Sets L','Points F','Points A'].forEach(v=>add(head,'th',v));const body=add(table,'tbody');for(const t of event.teamStandings){const r=add(body,'tr');[t.rank,t.name,t.played,t.w,t.l,t.mw,t.ml,t.setsWon,t.setsLost,t.rallyFor,t.rallyAgainst].forEach((v,i)=>add(r,'td',String(v??'—'),i===1?'team-name':''));}
+}
+function infoPaint(){
+ const own=events.filter(e=>!eventFilter.value||eventFilter.value===e.name),options=stageOptions(own);if(!options.includes(stage))stage=options[0]||'';
+ stageTabs.replaceChildren();stageTabs.hidden=options.length===0;for(const k of options){const b=add(stageTabs,'button',stageTitle(k,own));b.type='button';b.setAttribute('aria-pressed',String(k===stage));b.onclick=()=>{stage=k;paint();};}
+ if(!options.length){add(results,'p','Draw and standings are not yet published. The schedule remains available. Ask the tournament manager to update sharing.');return;}
+ for(const event of own){if(!stageOptions([event]).includes(stage))continue;publicEventHeading(results,event,own);
+  const ownRows=rows.filter(m=>m.event===event.name&&m.view?.kind===stage);
+  if(stage==='group'){if(view===1)groupDraw(results,event);else groupResults(results,event);}
+  else if(stage==='team'){if(view===1){const c=add(results,'section',null,'info-card');add(c,'strong','Teams');for(const n of event.teams||[])add(c,'div',n,'draw-team');}else teamResults(results,event);}
+  else{const ko=event.knockouts.find(k=>k.key===stage);if(view===1)knockoutDraw(results,event,ko);else{if(ko.champion){const c=add(results,'section',null,'info-card');add(c,'strong','Winner · '+ko.champion,'winner');if(ko.runnerUp)add(c,'p','Runner-up · '+ko.runnerUp);}else add(results,'p','Official final result has not been published yet.','muted');}}
+  if(view===2){const completed=ownRows.filter(m=>m.status==='finished');add(results,'h2','Match results');if(!completed.length)add(results,'p','No approved results yet.');for(const m of completed)matchCard(results,m);}
+ }
+}
 function paint(){
+ wiresObserver?.disconnect();wiresObserver=null;
  const q=search.value.trim().toLowerCase();
  const filtered=rows.filter(m=>(!eventFilter.value||eventFilter.value===m.event)&&(!court.value||court.value===String(m.court))&&m.names.join(' ').toLowerCase().includes(q));
  const done=filtered.filter(m=>m.status==='finished').length;
@@ -125,21 +189,16 @@ function paint(){
  const total=rows.filter(m=>m.status==='finished').length,live=rows.filter(m=>m.status==='playing').length;
  const progress=el('progress');progress.hidden=false;progress.max=rows.length||1;progress.value=total;
  el('totals').replaceChildren();add(el('totals'),'span',total+' / '+rows.length+' completed');add(el('totals'),'b',live?live+' live':Math.round(total*100/(rows.length||1))+'%');
+ viewTabs.forEach((t,i)=>t.setAttribute('aria-pressed',String(view===i)));
+ court.hidden=search.hidden=el('match-tabs').hidden=view!==0;stageTabs.hidden=view===0;eventFilter.classList.toggle('full-event',view!==0);
+ if(view!==0){results.replaceChildren();infoPaint();return;}
  tabs.forEach((t,i)=>t.setAttribute('aria-pressed',String(mode===i)));
  const visible=filtered.filter(m=>!mode||(mode===1?m.status==='playing':mode===3?m.status==='finished':!['playing','finished','approval'].includes(m.status)));
  if(!visible.length)add(results,'p','No matches to show for these filters.');
  let stage='';
  for(const m of visible){
   if(m.stage!==stage){stage=m.stage;add(results,'h2',stage);}
-  const card=add(results,'article',null,m.status);card.style.setProperty('--event',m.color);
-  const meta=add(card,'div',null,'meta');
-  add(meta,'span',m.label+(m.court?' · Court '+m.court:''));
-  add(meta,'b',({playing:'Live',finished:'Completed',approval:'Awaiting approval',next:'Next',ready:'Assigned',waiting:'Upcoming',planned:'Planned'})[m.status]);
-  m.names.forEach((name,i)=>{
-   const side=add(card,'div',null,'side'),won=m.status==='finished'&&m.winner===i;
-   add(side,'span',name+(won?' ✓':''),won?'winner':'');
-   add(side,'strong',m.sets.map(s=>s[i]).join(' · '));
-  });
+  matchCard(results,m);
  }
 }
 async function load(){
@@ -149,23 +208,24 @@ async function load(){
  refresh.disabled=true;message.textContent='Checking for a published schedule…';
  try{
   const response=await fetch('https://scs-app-v2.karikalan-indo.workers.dev/v2/schedule/view',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),signal:AbortSignal.timeout(15000)});
-  if(response.status===404){rows=[];results.replaceChildren();el('progress').hidden=true;el('totals').replaceChildren();el('phase').textContent='SCS · Player view';el('content').hidden=true;el('title').textContent='SCS';el('stamp').textContent='';message.textContent='This link has expired or sharing has stopped.';return;}
+  if(response.status===404){rows=[];events=[];results.replaceChildren();el('progress').hidden=true;el('totals').replaceChildren();el('phase').textContent='SCS · Player view';el('content').hidden=true;el('title').textContent='SCS';el('stamp').textContent='';message.textContent='This link has expired or sharing has stopped.';return;}
   if(!response.ok)throw Error();
   const data=await response.json();
-  const first=!rows.length;rows=data.matches;el('title').textContent=data.title;
+  const first=!rows.length;rows=data.matches;events=Array.isArray(data.events)?data.events:[];el('title').textContent=data.title;
   el('stamp').textContent='Updated '+new Date(data.time).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
   el('phase').textContent=data.completed?'Tournament completed':'SCS · Player view';
-  choices(eventFilter,'All events',[...new Set(rows.map(m=>m.event))]);
+  choices(eventFilter,'All events',[...new Set([...rows.map(m=>m.event),...events.map(e=>e.name)])]);
   choices(court,'All courts',[...new Set(rows.map(m=>m.court).filter(Boolean))].sort((a,b)=>a-b).map(String));
   el('content').hidden=false;paint();message.textContent='';
   const focus=results.querySelector('.playing')||results.querySelector('.next');
-  if(first&&focus&&focus.getBoundingClientRect().top>innerHeight)focus.scrollIntoView({block:'center'});
+  if(first&&view===0&&focus&&focus.getBoundingClientRect().top>innerHeight)focus.scrollIntoView({block:'center'});
  }catch{message.textContent=rows.length?'Refresh failed. Showing the previous schedule.':'Schedule unavailable. Tap Refresh to try again.';}
  finally{refresh.disabled=false;}
 }
 window.addEventListener('hashchange',()=>location.reload());
 refresh.onclick=load;eventFilter.onchange=court.onchange=search.oninput=paint;
 tabs.forEach((t,i)=>t.onclick=()=>{mode=i;paint();});
+viewTabs.forEach((t,i)=>t.onclick=()=>{view=i;paint();});
 load();
 </script>
 </html>
