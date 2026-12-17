@@ -36,7 +36,7 @@ function qualifierPositionLabel(p){return Number(p.group)===-1?'Rank '+p.rank:gr
 function matchesQualifierPosition(team,p){return Number(p.group)===-1?Number(team.overallRank)===Number(p.rank):Number(team.group)===Number(p.group)&&Number(team.rank)===Number(p.rank);}
 function qualificationCount(stage,cfg=config){return Number(stage?cfg.bottom:cfg.top)*(overallQualification(cfg)?1:Number(cfg.groups));}
 function qualifierDescription(stage){const n=Number(stage?config.bottom:config.top);return overallQualification()?n+' teams · overall ranks '+(stage?Number(config.top)+1:1)+'–'+(stage?Number(config.top)+n:n):n+' qualifying teams per group';}
-function qualifierPayload(data,stage){return {config:data.config,matches:data.matches,assignments:data.assignments,selectedPlayerDetails:data.selectedPlayerDetails,stage};}
+function qualifierPayload(data,stage){return {config:data.config,matches:data.matches,assignments:data.assignments,selectedPlayerDetails:data.selectedPlayerDetails,stage,_displayEventId:data._scsCloudTournamentId||cloudTournamentId||null};}
 function groupKnockoutCandidates(data,stage){return SCSTournamentEngine.ensure('group-qualifiers',qualifierPayload(data,stage),refreshGroupComputedView)?.teams||[];}
 // Reuse the existing standings service to compare tied qualifying positions.
 // Group position stays primary; only tied positions use this result priority.
@@ -275,7 +275,7 @@ function refreshGroupComputedView(){
   if(!started||!window.SCSTournamentEngine)return false;
   try{
    const next=Object.create(null);
-   for(let g=0;g<Number(config.groups||0);g++)next[g]=(await SCSTournamentEngine.run('group-standings',{config,matches,group:g})).standings;
+   for(let g=0;g<Number(config.groups||0);g++)next[g]=(await SCSTournamentEngine.run('group-standings',{config,matches,group:g,_displayEventId:cloudTournamentId||null})).standings;
    workerGroupStandings=next;if(renderAfter)render();return true;
   }catch(error){console.warn('Worker group standings unavailable:',error&&error.message||error);return false}
  }
@@ -382,7 +382,7 @@ function groupLabel(i){let out='';do{out=String.fromCharCode(65+i%26)+out;i=Math
 // Approved scoreboard results are the single source for both group standings
 // and Match Center Completed. Never use initial slot positions as rankings.
 function groupResults(g){
- if(started){const official=SCSTournamentEngine.ensure('group-standings',{config,matches,group:g},refreshGroupComputedView);if(Array.isArray(official?.standings))return official.standings;}
+ if(started){const official=SCSTournamentEngine.ensure('group-standings',{config,matches,group:g,_displayEventId:cloudTournamentId||null},refreshGroupComputedView);if(Array.isArray(official?.standings))return official.standings;}
  // Before play this is the entered roster order, not a calculated ranking.
  if(!started)return Array.from({length:groupSizes()[g]},(_,j)=>({id:g+':'+j,w:0,l:0,gw:0,gl:0,pf:0,pa:0,played:0}));
  return [];
@@ -789,7 +789,7 @@ function tournamentMatches(){
  }).join(''):'<p class="scs-gt-empty">No matches in this category.</p>')+'</section></section>';
 }
 function standings(){
- if(started&&!SCSTournamentEngine.cached('group-standings',{config,matches,group:0}))return '<p role="status">Connect to load official standings.</p>';
+ if(started&&!SCSTournamentEngine.cached('group-standings',{config,matches,group:0,_displayEventId:cloudTournamentId||null}))return '<p role="status">Connect to load official standings.</p>';
  return Array.from({length:config.groups},(_,g)=>'<section class="scs-gt-standings-summary"><h4>Group '+groupLabel(g)+'</h4>'+groupResults(g).map((t,i)=>'<p>'+(i+1)+'. '+(assignments[t.id]||[]).map(escapeHTML).join(' / ')+' · W '+t.w+' · GD '+(t.gw-t.gl)+' · PD '+(t.pf-t.pa)+'</p>').join('')+'</section>').join('');
 }
 

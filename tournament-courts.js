@@ -635,7 +635,7 @@ function eventProgressMarkup(state,eventIdHint,extraStates=[],scope='event'){
 }
 
 // Project the saved draw without starting, assigning or approving any match.
-function scheduleRows(parent,rows,sessions){
+function scheduleRows(parent,rows,sessions,viewerStates){
  const events=parent.events||[],aliases=[parent.id,parent._scsClientTournamentId,parent._scsCloudTournamentId].filter(Boolean);
  const options={events,aliases,courtCount:parent.courtCount,courtAllocations:parent.courtAllocations,parentState:()=>parent};
  const found=new Map();
@@ -654,7 +654,7 @@ function scheduleRows(parent,rows,sessions){
  for(const {event,state:s} of states){
   if(!s.assignments)continue;
   const cfg=s.config||{},groups=positive(cfg.groups);
-  if(!s.matches?.length&&groups&&groups<=64){
+  if(!viewerStates&&!s.matches?.length&&groups&&groups<=64){
    const matches=[];
    for(let g=0;g<groups;g++){
     const n=Math.min(64,positive(cfg.groupSizes?.[g]??cfg.per));
@@ -668,6 +668,8 @@ function scheduleRows(parent,rows,sessions){
    if(chart?.matches?.length){
     projected.push({event,state:{...chart,title:event.title,_scsGroupKnockoutStage:i,_scsGroupKnockoutCount:cfg.knockouts,results:{},live:false,schedulePreview:true}});continue;
    }
+   // The shared viewer includes only charts that already exist.
+   if(viewerStates)continue;
    const n=(cfg.qualificationMode==='overall'?1:groups)*positive(i?cfg.bottom:cfg.top);
    if(n<2||n>256)continue;
    // No bracket yet. Show counts per round without inventing seed pairings.
@@ -680,6 +682,7 @@ function scheduleRows(parent,rows,sessions){
    projected.push({event,state:{title:event.title,_scsGroupKnockoutStage:i,_scsGroupKnockoutCount:cfg.knockouts,matches,entries:[],schedulePreview:true,unseeded:true}});
   }
  }
+ if(viewerStates)viewerStates.push(...states,...projected);
  const actual=states.filter(x=>!x.state.schedulePreview);
  const ranked=assignmentModel(options,actual,sessions).items;
  const cards=matchList(options,states.concat(projected),sessions,ranked,true);
@@ -717,16 +720,46 @@ function scheduleCard(c,next){
  }).join('');
  return '<article class="ts-match" data-phase="'+status+'" style="--event:'+esc(CSS.supports('color',color)?color:'#275684')+'"><div class="ts-meta"><span>'+esc(c.label)+(c.court?' · Court '+esc(c.court):'')+'</span><b>'+label+'</b></div>'+sides+'</article>';
 }
+// Only display fields enter the public snapshot; never serialize tournament state,
+// account IDs, event passwords, player ratings or access grants.
 function playerScheduleSnapshot(parent,states,sessions){
  const rows=states.filter(x=>x.state).map(({event,state})=>({id:state._scsCloudTournamentId,state:{...state,_scsEventId:event.id,_scsParentTournamentId:state._scsParentTournamentId||parent._scsClientTournamentId||parent.id}}));
- const cards=scheduleRows(parent,rows,sessions);
+ const viewerStates=[],cards=scheduleRows(parent,rows,sessions,viewerStates);
  const next=cards.find(c=>c.status==='ready'&&!c.reason);
- return cards.map(c=>({
-  stage:c.kind==='knockout'?'Knockout':c.kind==='team'?'Team matches':'Group stage',
-  event:c.event.title||'Event',label:c.label,names:c.names,sets:Array.isArray(c.score)?[c.score]:SCSSharedMatchCenter.cardScore(c.score),
-  court:Number(c.court)||null,winner:c.winner==='left'?0:c.winner==='right'?1:null,color:c.scheduleColor,
-  status:c===next?'next':c.status==='ready'&&!c.assigned?'waiting':c.status
- }));
+ const events=(parent.events||[]).map(event=>{
+  const own=viewerStates.filter(x=>String(x.event.id)===String(event.id)),base=own.find(x=>x.state._scsGroupKnockoutStage==null)?.state;
+  const info={name:event.title||'Event',groups:[],knockouts:[],teams:[],sourceId:base?._scsCloudTournamentId||null};
+  if(base?.assignments){
+   const cfg=base.config||{},n=Number(cfg.groups),per=Number(cfg.per);
+   if(Number.isInteger(n)&&n>=1&&n<=64&&Number.isInteger(per)&&per>=2&&per<=64){
+    const sizes=Array.isArray(cfg.groupSizes)?cfg.groupSizes:Array(n).fill(per);
+    if(sizes.length===n&&sizes.every(x=>Number.isInteger(x)&&x>=2&&x<=per)&&Math.max(...sizes)===per&&per-Math.min(...sizes)<=1){
+     info.groups=sizes.map((size,g)=>Array.from({length:size},(_,i)=>(base.assignments[g+':'+i]||[]).filter(Boolean).join(' / ')||null));
+     info.qualification={mode:cfg.qualificationMode==='overall'?'overall':'group',count:Math.max(0,Math.min(2,Number(cfg.knockouts)||0)),top:Number(cfg.top)||0,bottom:Number(cfg.bottom)||0};
+    }
+   }
+  }else if(Array.isArray(base?.encounters))info.teams=(base.clubs||[]).map(c=>String(c.name||'').trim()).filter(Boolean);
+  const ko=new Map();for(const {state:st} of own){if(st.assignments||Array.isArray(st.encounters)||!st.matches?.length)continue;const key='ko'+(Number(st._scsGroupKnockoutStage??0)+1);if(!ko.has(key)||ko.get(key).provisional)ko.set(key,{key,provisional:st.schedulePreview===true||st.live!==true&&!Object.keys(st.results||{}).length,formed:!st.unseeded,champion:typeof st.champion==='string'&&st.champion.trim()?st.champion:null,runnerUp:typeof st.runnerUp==='string'&&st.runnerUp.trim()?st.runnerUp:null});}
+  info.knockouts=[...ko.values()].sort((a,b)=>a.key.localeCompare(b.key));return info;
+ });
+ const matches=cards.map(c=>{
+  const st=c.state,m=c.fixture;
+  const view={kind:c.kind==='group'?'group':c.kind==='team'?'team':'ko'+(Number(st._scsGroupKnockoutStage??0)+1)};
+  if(c.kind==='group'){
+   const slots=[m.a,m.b].map(a=>/^\d+:\d+$/.test(String(a))?String(a).split(':').map(Number):null);
+   if(slots.every(Boolean)&&slots[0][0]===slots[1][0]){view.group=slots[0][0];view.slots=slots.map(a=>a[1]);}
+  }else if(c.kind==='knockout'&&!st.unseeded){
+   view.node=String(m.id);view.round=SCSSharedMatchCenter.knockoutStage(st.matches,m);
+   view.sources=[m.a,m.b].map(a=>/^[WL]/.test(String(a))?{node:String(a).slice(1),outcome:String(a)[0]==='W'?'winner':'loser'}:null);
+   view.final=view.round==='Final'&&!m.third;
+  }
+  return {stage:c.kind==='knockout'?'Knockout':c.kind==='team'?'Team matches':'Group stage',
+   event:c.event.title||'Event',label:c.label,names:c.names,sets:Array.isArray(c.score)?[c.score]:SCSSharedMatchCenter.cardScore(c.score),
+   court:Number(c.court)||null,winner:c.winner==='left'?0:c.winner==='right'?1:null,color:c.scheduleColor,
+   status:c===next?'next':c.status==='ready'&&!c.assigned?'waiting':c.status,view,
+   ...(!st.schedulePreview&&st._scsCloudTournamentId?{sourceId:st._scsCloudTournamentId,sourceMatch:String(c.matchId)}:{})};
+ });
+ return {matches,events};
 }
 // One publishing session per shared tournament. Only public match fields leave the app.
 const sharingPrefix='scs_schedule_publish_v30:',sharingJobs=new Set();
@@ -768,9 +801,9 @@ async function syncPlayerLink(key){
    if(state.warning!==warning)sharingSave(key,{...state,warning});
    return;
   }
-  const matches=playerScheduleSnapshot(parent,rows,sessions);
-  if(!matches.length)return;
-  const body={title:parent.title,completed:scheduleDone(parent),matches};
+  const snapshot=playerScheduleSnapshot(parent,rows,sessions);
+  if(!snapshot.matches.length)return;
+  const body={title:parent.title,completed:scheduleDone(parent),...snapshot};
   const digest=await sharingDigest(body);
   if(!current())return;
   if(digest===state.digest){if(state.warning)sharingSave(key,{...state,warning:''});return;}
@@ -809,7 +842,7 @@ for(const name of ['online','scs-live-match-state','scs-local-match-approved','s
 document.addEventListener('visibilitychange',queuePlayerUpdates);
 function mountPlayerLink(host,config,prepare){
  const box=document.createElement('section');box.className='ts-publish';
- box.innerHTML='<div class="ts-link-head"><strong>Player schedule</strong><span></span></div><p>Anyone with the link can see player names, courts and scores. Keep this app open to send changes automatically. Players tap Refresh.</p><button type="button">Publish player schedule</button><div hidden><input readonly aria-label="Player schedule link"><button type="button">Copy link</button><button type="button">Share</button></div><button type="button">Stop sharing</button><p role="status"></p>';
+ box.innerHTML='<div class="ts-link-head"><strong>Player schedule</strong><span></span></div><p>Anyone with the link can see player names, courts, draws and results. Keep this app open to send changes automatically. Players tap Refresh.</p><button type="button">Publish player schedule</button><div hidden><input readonly aria-label="Player schedule link"><button type="button">Copy link</button><button type="button">Share</button></div><button type="button">Stop sharing</button><p role="status"></p>';
  host.append(box);
  const [publish,copy,share,revoke]=box.querySelectorAll('button'),input=box.querySelector('input'),note=box.querySelector('[role=status]');
  const source=config.parentState(),key=sharingKey(source?._scsCloudTournamentId||source?.id);
@@ -832,16 +865,16 @@ function mountPlayerLink(host,config,prepare){
   if(action==='revoke'&&!confirm('Stop sharing? The current link will stop working.'))return;
   publish.disabled=revoke.disabled=true;note.textContent='Please wait…';
   try{
-   let matches;
+   let snapshot={};
    if(action==='publish'){
-    matches=await prepare();
-    if(!matches.length)throw Error('No matches to share yet.');
-    if(!confirm('Share '+matches.length+' matches from '+parent.title+' and future schedule changes, including planned fixtures and player names, with anyone who has the link?')){note.textContent='Publication cancelled.';return;}
+    snapshot=await prepare();
+    if(!snapshot.matches.length)throw Error('No matches to share yet.');
+    if(!confirm('Share '+snapshot.matches.length+' matches, draws and approved results from '+parent.title+' and future updates, including planned fixtures and player names, with anyone who has the link?')){note.textContent='Publication cancelled.';return;}
    }
    const current=config.parentState();
    if(!box.isConnected||clubId!==getMyClub()?.id||userAccountId!==authGetUser()?.id||tournamentId!==(current?._scsCloudTournamentId||current?.id))throw Error('Tournament changed. Reopen Settings.');
    const editorGrant=window.SCSEventEditor?.proofFor?.(current);
-   const body={title:current.title,completed:scheduleDone(current),matches};
+   const body={title:current.title,completed:scheduleDone(current),...snapshot};
    const response=await fetch(WORKER_URL+'/v2/schedule/manage',{method:'POST',headers:{'Content-Type':'application/json','X-SCS-App':'tournaments'},signal:AbortSignal.timeout(20000),body:JSON.stringify({action,clubId,userAccountId,tournamentId,editorGrant,sessionToken:_getLocalToken(),...body})});
    const data=await response.json();
    if(!response.ok)throw Error(data.error||'Could not change schedule sharing.');

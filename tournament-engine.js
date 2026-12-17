@@ -25,6 +25,8 @@
       body: JSON.stringify({
         action: action,
         payload: payload || {},
+        eventId: payload?._displayEventId || null,
+        clubId: typeof getMyClub === "function" ? getMyClub()?.id || null : null,
         userAccountId: user.id,
         sessionToken: token
       })

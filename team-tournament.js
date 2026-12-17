@@ -6,7 +6,7 @@ let state={title:'',clubs:[],encounters:[],courtCount:1,serial:0,matchesPerEncou
 let workerTeamStandings=null;
 async function refreshWorkerTeamStandings(renderAfter){
  if(!state.encounters.length||!window.SCSTournamentEngine)return false;
- try{workerTeamStandings=(await SCSTournamentEngine.run('team-standings',{clubs:state.clubs,encounters:state.encounters})).standings;if(renderAfter)render();return true}
+ try{workerTeamStandings=(await SCSTournamentEngine.run('team-standings',{clubs:state.clubs,encounters:state.encounters,_displayEventId:state._scsCloudTournamentId||null})).standings;if(renderAfter)render();return true}
  catch(error){console.warn('Worker team standings unavailable:',error&&error.message||error);return false}
 }
 let instanceDisposed=false,instanceRoot=null,matrixSheetCleanup=null;const root=()=>{if(instanceDisposed)return null;if(instanceRoot&&(instanceRoot.isConnected||instanceRoot._scsPageCached))return instanceRoot;return instanceRoot=document.getElementById('scsTeamTournament');};
@@ -170,7 +170,7 @@ const allMatches=()=>state.encounters.flatMap(e=>e.matches);
 const encounterFor=m=>state.encounters.find(e=>e.matches.includes(m));
 const clubName=id=>state.clubs[id]?.name||'Club '+(id+1);
 const matchName=m=>{let e=encounterFor(m);return clubName(e.a)+' vs '+clubName(e.b)+' · Doubles '+(m.index+1)};
-function standingsData(){return SCSTournamentEngine.ensure('team-standings',{clubs:state.clubs,encounters:state.encounters},()=>{if(root()&&!root().hidden)render()})?.standings||[];}
+function standingsData(){return SCSTournamentEngine.ensure('team-standings',{clubs:state.clubs,encounters:state.encounters,_displayEventId:state._scsCloudTournamentId||null},()=>{if(root()&&!root().hidden)render()})?.standings||[];}
 const resultOf=(e,id)=>{const done=e.matches.filter(m=>m.status==='approved'&&(m.winner==='L'||m.winner==='R'));const own=done.filter(m=>(m.winner==='L'?e.a:e.b)===id).length;return {done:done.length,own,other:done.length-own,complete:e.matches.length>0&&done.length===e.matches.length}};
 const matchOutcome=(m,id,e)=>m.status!=='approved'?'Pending':(m.winner==='L'?e.a:e.b)===id?'Won':'Lost';
 const matchScore=m=>{const sets=m.score?.completedSets||[];return sets.length?sets.map(x=>(x.score||[]).join('–')).join(' | '):'—'};
