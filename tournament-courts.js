@@ -739,7 +739,7 @@ function playerScheduleSnapshot(parent,states,sessions){
     }
    }
   }else if(Array.isArray(base?.encounters))info.teams=(base.clubs||[]).map(c=>String(c.name||'').trim()).filter(Boolean);
-  const ko=new Map();for(const {state:st} of own){if(st.assignments||Array.isArray(st.encounters)||!st.matches?.length)continue;const key='ko'+(Number(st._scsGroupKnockoutStage??0)+1);if(!ko.has(key)||ko.get(key).provisional)ko.set(key,{key,provisional:st.schedulePreview===true||st.live!==true&&!Object.keys(st.results||{}).length,formed:!st.unseeded,champion:typeof st.champion==='string'&&st.champion.trim()?st.champion:null,runnerUp:typeof st.runnerUp==='string'&&st.runnerUp.trim()?st.runnerUp:null});}
+  const ko=new Map();for(const {state:st} of own){if(st.assignments||Array.isArray(st.encounters)||!st.matches?.length)continue;const key='ko'+(Number(st._scsGroupKnockoutStage??0)+1);if(!ko.has(key)||ko.get(key).provisional)ko.set(key,{key,provisional:st.schedulePreview===true||st.live!==true&&!Object.keys(st.results||{}).length,formed:!st.unseeded,chart:(()=>{try{return window.SCSTournament?.publicChart?.(st,cards.filter(c=>c.state===st))||null;}catch(_){return null;}})(),champion:typeof st.champion==='string'&&st.champion.trim()?st.champion:null,runnerUp:typeof st.runnerUp==='string'&&st.runnerUp.trim()?st.runnerUp:null});}
   info.knockouts=[...ko.values()].sort((a,b)=>a.key.localeCompare(b.key));return info;
  });
  const matches=cards.map(c=>{
