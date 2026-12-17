@@ -1,17 +1,33 @@
-/* SCS 052: check on foreground and activate only on the user's request. */
+/* SCS 059: check on foreground; wait for durable local saves before activation and reload. */
 (function () {
   'use strict';
   if (!('serviceWorker' in navigator)) return;
   var registration, banner, message, button, pendingCheck, lastCheck = 0;
-  var reloadRequested = false, reloading = false, retryTimer, readyTimer;
+  var reloadRequested = false, reloading = false, preparing = false, retryTimer, readyTimer;
   var observed = new WeakSet();
   var retryUsed = false;
   var hadController = !!navigator.serviceWorker.controller;
   var visible = function () { return document.visibilityState !== 'hidden'; };
-  function reload() {
-    if (reloading) return;
-    reloading = true;
-    window.location.reload();
+  async function prepareLocalSaves() {
+    var api = window.SCSTournamentLocal;
+    if (api && typeof api.prepareAppReload === 'function') await api.prepareAppReload();
+    else if (api && typeof api.settled === 'function') await api.settled();
+    // Do not clear storage, change the service-worker scope, or sign out.
+  }
+  function saveBlocked(error, retry) {
+    reloadRequested = false;
+    show('Update postponed. Finish saving your current work before updating. ' + (error && error.message || ''), 'Retry update', retry);
+  }
+  async function reload() {
+    if (reloading || preparing) return;
+    preparing = true;
+    if (button) { button.disabled = true; button.textContent = 'Checking local saves…'; }
+    try {
+      await prepareLocalSaves();
+      reloading = true;
+      window.location.reload();
+    } catch (error) { reloading = false; saveBlocked(error, reload); }
+    finally { preparing = false; }
   }
   navigator.serviceWorker.addEventListener('controllerchange', function () {
     if (reloadRequested) { reload(); return; }
@@ -41,15 +57,22 @@
     button.onclick = action;
   }
   function ready() {
-    if (!registration || !navigator.serviceWorker.controller || !registration.waiting || reloadRequested) return false;
+    if (!registration || !navigator.serviceWorker.controller || !registration.waiting || reloadRequested || preparing || reloading) return false;
     clearTimeout(retryTimer); retryTimer = null;
-    show('App update ready. Finish your current step, then reload to update.', 'Update & reload', function () {
+    show('App update ready. Finish your current step, then reload to update.', 'Update & reload', async function accept() {
+      if (preparing || reloading || reloadRequested) return;
+      preparing = true;
+      button.disabled = true;
+      button.textContent = 'Checking local saves…';
+      try { await prepareLocalSaves(); }
+      catch (error) { saveBlocked(error, accept); return; }
+      finally { preparing = false; }
       if (!registration.waiting) { reload(); return; }
       reloadRequested = true;
       button.disabled = true;
       button.textContent = 'Updating…';
       try { registration.waiting.postMessage({ type: 'SKIP_WAITING' }); }
-      catch (_) { reloadRequested = false; ready(); }
+      catch (_) { reloadRequested = false; ready(); return; }
       // Recover the button if activation is delayed; do not force a reload.
       setTimeout(function () {
         if (!reloading && reloadRequested) {
@@ -79,7 +102,7 @@
     changed();
   }
   function check(force) {
-    if (!registration || !visible() || reloadRequested || ready() || pendingCheck) return;
+    if (!registration || !visible() || reloadRequested || preparing || reloading || ready() || pendingCheck) return;
     if (!force && lastCheck && Date.now() - lastCheck < 10000) return;
     lastCheck = Date.now();
     watch(registration.installing);
