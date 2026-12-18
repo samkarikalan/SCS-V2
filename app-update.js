@@ -98,7 +98,7 @@
       if (worker.state === 'installed') {
         // Some browsers expose waiting after delivering the state change.
         if (!ready()) { clearTimeout(readyTimer); readyTimer = setTimeout(ready, 250); }
-      } else if (worker.state === 'redundant' && navigator.serviceWorker.controller && !reloadRequested && !ready()) {
+      } else if (worker.state === 'redundant' && navigator.serviceWorker.controller && !reloadRequested && (!registration.installing || registration.installing===worker) && !ready()) {
         show(downloadFailedText(), 'Retry update', retryUpdate);
         if (!retryUsed && !retryTimer) {
           retryUsed = true;
@@ -139,6 +139,14 @@
     }).finally(function () { pendingCheck = null; });
     return pendingCheck;
   }
+  function warmOffline() {
+    var release = document.querySelector('meta[name="scs-release"]')?.content;
+    if (!release) return;
+    navigator.serviceWorker.ready.then(function (r) {
+      var active = navigator.serviceWorker.controller || r.active;
+      active?.postMessage({type:'WARM_RELEASE',release:release});
+    }).catch(function () {});
+  }
   function start() {
     // Keep the original registration URL/scope so existing installations upgrade normally.
     navigator.serviceWorker.register(new URL('sw.js?v=repo-paths-1', document.baseURI).href, {
@@ -147,6 +155,8 @@
       registration = r;
       r.addEventListener('updatefound', function () { watch(r.installing); ready(); });
       watch(r.installing); ready(); check(true);
+      if (document.readyState === "complete") setTimeout(warmOffline, 1500);
+      else window.addEventListener("load", function(){setTimeout(warmOffline,1500);},{once:true});
       document.addEventListener('visibilitychange', function () {
         if (visible()) { retryUsed = false; check(false); }
         else { clearTimeout(retryTimer); retryTimer = null; }
