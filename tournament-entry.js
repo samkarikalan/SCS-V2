@@ -93,13 +93,18 @@ html body #scsTournamentAccessChoice.scs-guide-entry .scs-entry-heading:disabled
    try{let allowed;if(role==='admin')allowed=await window.SCSEventEditor.enterOverview(parent);else{const state=await window.SCSTournamentLocal.ensureEvent(parent,event,{entry:true});if(!state)throw Error('This event is not available yet. Ask the tournament admin to publish it.');allowed=await window.SCSEventEditor.openSelectedEvent(state);}if(!allowed){selection=previous;status.textContent='Access was not confirmed. Choose how to enter.';return;}finish(true);}catch(error){selection=previous;status.textContent=error.message||'Could not open this access mode.';}finally{busy=false;if(form.isConnected){form.querySelectorAll('button,select,input').forEach(n=>n.disabled=false);form.querySelector('[data-entry-event]').disabled=!events.length;updateColours();}}
   }
   form.querySelector('[data-entry-overview]').onclick=()=>open('admin','landing');form.querySelector('[data-entry-admin-open]').onclick=()=>open('admin','overview');form.onsubmit=e=>{e.preventDefault();if(expanded)open(expanded);};overlay.append(form);document.body.append(overlay);if(entryTarget==='schedule'){expand('admin');status.textContent='Enter Tournament Manager to publish the player schedule.';}
+  else if(entryTarget==='create-event'){expand('admin');void open('admin','overview');}
+  else if(entryTarget==='start-event'){
+   if(!events.length){status.textContent='Create and publish an event first.';}
+   else{expand('event');const ready=progress.find(item=>item.ready&&!item.started)||progress.find(item=>item.ready);if(ready){select.value=ready.id;updateColours();}else status.textContent='Select a published event. If needed, complete Create Event first.';}
+  }
   if(resume?.kind==='tournament'&&resume.id===String(row.id||parent._scsCloudTournamentId||'')){
    // Reuse the ordinary entry path, including any password dialog. No saved access proof is used.
    if(resume.role==='event'&&(parent.events||[]).some(e=>String(e.id)===resume.eventId)){expand('event');select.value=resume.eventId;updateColours();void open('event');}
    else if(resume.role==='admin'){expand('admin');void open('admin',resume.destination==='landing'?'landing':'overview');}
   }
  });}
- async function enterSaved(format){const state=savedParent(format);return state?enter({format,state,title:state.title}):true;}
+ async function enterSaved(format,entryTarget=null){const state=savedParent(format);return state?enter({format,state,title:state.title},entryTarget):true;}
  window.SCSTournamentEntry=Object.freeze({enter,enterSaved,active,forParent,allowsState,exit});
  document.addEventListener('click',e=>{const s=active();if(!s)return;const back=e.target.closest?.('[data-event-return-home]');if(back){e.preventDefault();e.stopImmediatePropagation();exit();}},true);
 })();
