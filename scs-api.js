@@ -108,10 +108,11 @@ api.events.eventManagerReady=function(state,format){
 api.events.assist=function({title,steps,closeAction,statusId='',className='',intro='Complete each step to unlock the next.'}){
  return '<section class="scs-shared-assist '+esc(className)+'"><header><h2>'+esc(title)+'</h2><button type="button" '+closeAction+'>Close</button></header>'+(intro?'<p>'+esc(intro)+'</p>':'')+(statusId?'<span id="'+esc(statusId)+'" role="status"></span>':'')+'<div class="scs-shared-assist-steps">'+steps.map((step,i)=>'<button type="button" class="scs-shared-assist-step" style="--assist-accent:'+step.color+'" '+step.action+' '+(step.available?'':'disabled')+'><strong class="scs-assist-number" aria-label="Step '+(i+1)+(step.done?', complete':'')+'">'+(step.done?'✓':i+1)+'</strong><span class="scs-assist-copy"><b>'+esc(step.name)+'</b><small>'+(step.done?'Completed':step.available?'Open step':'Complete the previous step')+'</small></span><span aria-hidden="true">'+(step.available?'›':'🔒')+'</span></button>').join('')+'</div></section>';
 };
-// Publication ends setup, not the event-manager access check. Done retains
-// its original parent navigation; starting requires the normal manager entry.
+// Publication ends setup, not the event-manager access check. Done returns
+// to the existing role guide; starting still requires normal manager entry.
 api.events.publishedHandover=function({eventName='',started=false,closeAction}){
  const event=esc(String(eventName||'').trim()||'your event');
+ if(window.SCSTournamentEntry?.active?.()?.destination==='overview')closeAction='onclick="SCSTournamentEntry.exit()"';
  return '<section data-published-handover aria-label="Event published" style="box-sizing:border-box;margin:16px 0 4px;padding:16px;border:1px solid var(--scs-ui-border,var(--border,#477174));border-radius:15px;background:var(--scs-ui-surface,var(--surface,#143c3b));color:var(--scs-ui-text,var(--text,#fff));overflow-wrap:anywhere">'+
  '<div role="status" style="display:flex;gap:12px;align-items:center;text-align:left"><span aria-hidden="true" style="display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:50%;background:#15803d;color:#fff;font-size:25px;font-weight:800">✓</span><div style="min-width:0"><strong style="display:block;font-size:19px;line-height:1.3">Event published successfully</strong></div></div>'+
  '<p style="margin:14px 0 16px;text-align:left;font-size:16px;line-height:1.45">Access <b>'+event+'</b> from <b>Event Manager</b>'+(started?'.':' and start live.')+'</p>'+

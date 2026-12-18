@@ -1434,6 +1434,21 @@ async function tournamentNames(){
  assertScope(s);
  return rows.filter(r=>r.state?._scsMainTournament);
 }
+// Read the already cached canonical publication receipts without adopting
+// another event, starting a sync, or changing the current editing session.
+function eventSetupProgress(parent){
+ const s=scope(),events=parent?.events||[];
+ const refs=parent?._scsClientTournamentId||parent?.id||parent?._scsCloudTournamentId||'';
+ const scoped=s?[...records.values()].filter(r=>r.scope===s.key&&r.table==='tournaments'):[];
+ return events.map(event=>{
+  const format=event.format||parent._scsTournamentFormat||'knockout';
+  const identity=draftEventIdentity(parent,event,format,refs,scoped);
+  const matches=scoped.filter(r=>r.row?.format===format&&r.canonical&&!r.deleted&&!r.serverDeleted&&!r.retired&&!r.supersededBy&&r.server?.state&&identity.matches(r.server.state,r.row.id,true));
+  const record=matches.length===1?matches[0]:null;
+  const state=record?{...record.server.state,_scsCloudTournamentId:record.row.id}:null;
+  return {id:String(event.id),ready:!!(state&&window.ScsApi?.events?.eventManagerReady?.(state,format)),started:!!(state&&(state.started||state.startedAt||state.status==='completed'))};
+ });
+}
 function indexedEventNames(parent){
  const s=scope(),ids=new Set([parent?.id,parent?._scsClientTournamentId,parent?._scsCloudTournamentId].filter(Boolean)),names=[];
  if(!s||!ids.size)return names;
@@ -1446,7 +1461,7 @@ function indexedEventNames(parent){
  }
  return names;
 }
-window.SCSTournamentLocal=Object.freeze({tournamentNames,indexedEventNames,openBackups,changeDraftEventFormat,confirmedGroupKnockoutPublication,confirmedGroupKnockoutLayout,resetUnpublishedGroupKnockout,canSaveOpenedTournament,automaticEventContext,assignAutomatically,deleteResource,editorSaveStatus,editorSaveMessage,editorHome,editorLoadMaster,editorApplyMaster,editorFreshStart,editorView,editorViewById,editorPending,refreshClubHome,playerEditorState,isLocalDraft,isPublishedEvent,isPublishedTournament,isRegisteredEvent,canPlanEventCourts,keepServerVersion,cacheServerState,activateView,pullShared,adoptView,ensureEvent,smartSync,openedTournamentId:()=>activeTournamentId,publishTournament,saveOpenedTournament,refreshFromServer,deltaChanges,restoreLocalTournament,manageLiveMatch,syncMatches,saveMatchPassword,ingestLiveMatches,saveLiveScore,approveLiveMatch,readRemoteScores,readServerRows,confirmRecord,ready,settled,prepareAppReload,verifyCreatedDraft,saveTournament,sync,importLegacy,status,describe,merge,openPanel,exportBackup,recordCourtAction,cacheCourtReceipt,cacheLegacyState,finishCourtAction,failCourtAction,saveSession:async row=>{const s=scope();if(!s)throw Error('Select a club before saving.');await ready(s,true);return enqueue(s,'sessions',row);},listSessions:async()=>{await ready();const s=scope();return s?rowsFor(s,'sessions'):[];},isTournamentSession:isSession});
+window.SCSTournamentLocal=Object.freeze({tournamentNames,eventSetupProgress,indexedEventNames,openBackups,changeDraftEventFormat,confirmedGroupKnockoutPublication,confirmedGroupKnockoutLayout,resetUnpublishedGroupKnockout,canSaveOpenedTournament,automaticEventContext,assignAutomatically,deleteResource,editorSaveStatus,editorSaveMessage,editorHome,editorLoadMaster,editorApplyMaster,editorFreshStart,editorView,editorViewById,editorPending,refreshClubHome,playerEditorState,isLocalDraft,isPublishedEvent,isPublishedTournament,isRegisteredEvent,canPlanEventCourts,keepServerVersion,cacheServerState,activateView,pullShared,adoptView,ensureEvent,smartSync,openedTournamentId:()=>activeTournamentId,publishTournament,saveOpenedTournament,refreshFromServer,deltaChanges,restoreLocalTournament,manageLiveMatch,syncMatches,saveMatchPassword,ingestLiveMatches,saveLiveScore,approveLiveMatch,readRemoteScores,readServerRows,confirmRecord,ready,settled,prepareAppReload,verifyCreatedDraft,saveTournament,sync,importLegacy,status,describe,merge,openPanel,exportBackup,recordCourtAction,cacheCourtReceipt,cacheLegacyState,finishCourtAction,failCourtAction,saveSession:async row=>{const s=scope();if(!s)throw Error('Select a club before saving.');await ready(s,true);return enqueue(s,'sessions',row);},listSessions:async()=>{await ready();const s=scope();return s?rowsFor(s,'sessions'):[];},isTournamentSession:isSession});
 window.addEventListener('online',()=>{automaticMaster();sync().catch(()=>{});});window.addEventListener('focus',automaticMaster);document.addEventListener('focusout',()=>setTimeout(flushMasterViews,0));window.addEventListener('storage',()=>ready().then(notify).catch(()=>{}));document.addEventListener('visibilitychange',()=>{if(!document.hidden){automaticMaster();}if(!document.hidden)ready().then(()=>sync({background:true})).catch(()=>{});});
 document.addEventListener('click',event=>{if(!event.target.closest?.('#scsTournamentManager,#scsTournamentContinue,#scsTournamentOverlay,#scsGroupTournament,#scsTeamTournament'))return;const s=scope();if(!s||hydrated.has(s.key))return;event.preventDefault();event.stopImmediatePropagation();const target=event.target;ready().then(()=>{if(target.isConnected)target.click();}).catch(e=>alert(e.message));},true);
 function init(){
