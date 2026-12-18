@@ -91,7 +91,7 @@
         // Some browsers expose waiting after delivering the state change.
         if (!ready()) { clearTimeout(readyTimer); readyTimer = setTimeout(ready, 250); }
       } else if (worker.state === 'redundant' && navigator.serviceWorker.controller && !reloadRequested && !ready()) {
-        show('App update download incomplete. Your current app is unchanged.', 'Retry update', function () { check(true); });
+        show('App update download incomplete. Your current app is unchanged.', 'Retry update', retryUpdate);
         if (!retryUsed && !retryTimer) {
           retryUsed = true;
           retryTimer = setTimeout(function () { retryTimer = null; if (visible()) check(true); }, 30000);
@@ -100,6 +100,23 @@
     }
     worker.addEventListener('statechange', changed);
     changed();
+  }
+  async function retryUpdate() {
+    if (preparing || reloading || reloadRequested) return;
+    if (ready()) return;
+    show('Checking for an app update…', 'Checking…', retryUpdate);
+    button.disabled = true;
+    if (pendingCheck) await pendingCheck;
+    if (ready()) return;
+    await check(true);
+    if (ready()) return;
+    if (registration && registration.installing && registration.installing.state !== 'redundant') {
+      show('Downloading app update…', 'Downloading…', retryUpdate);
+      button.disabled = true;
+      watch(registration.installing);
+    } else {
+      show('App update not ready. Your current app is unchanged.', 'Retry update', retryUpdate);
+    }
   }
   function check(force) {
     if (!registration || !visible() || reloadRequested || preparing || reloading || ready() || pendingCheck) return;
@@ -111,6 +128,7 @@
     }).catch(function (error) {
       console.log('App update check unavailable:', error);
     }).finally(function () { pendingCheck = null; });
+    return pendingCheck;
   }
   function start() {
     // Keep the original registration URL/scope so existing installations upgrade normally.
@@ -203,3 +221,4 @@
  }
  window.SCSAppResume=Object.freeze({peek,take,finish,begin(){restoring=true;},valid,restoreTournamentPage});
 })();
+

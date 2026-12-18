@@ -1122,7 +1122,8 @@ async function publishGroupAssist(){
  const issues=groupEventSetupIssues(false).filter(issue=>!issue.includes('Confirm and save'));
  if(!assistComplete(6)||!assistComplete(7)||!assistComplete(1)||!assistComplete(2)||!assistComplete(3)||!assistComplete(4)||!assistComplete(5)||issues.length){alert('Complete the setup steps before publishing. '+issues.join(' '));return;}
  const root=el(),event=groupEventId,button=root.querySelector('[data-assist-publish]'),buttonMarkup=button.innerHTML;
- assistPublishBusy=true;button.disabled=true;button.textContent='Publishing…';
+ assistPublishBusy=true;button.disabled=true;button.textContent='Publishing…';button.setAttribute('aria-busy','true');
+ const endPublishing=window.ScsApi?.loading?.indicator?.('Publishing event…')||(()=>{});
  let status=root.querySelector('[data-assist-publish-status]');if(!status){status=document.createElement('p');status.dataset.assistPublishStatus='';status.setAttribute('role','status');button.after(status);}
  try{
   if(!window.SCSTournamentLocal?.publishTournament)throw Error('Server publishing is unavailable.');
@@ -1131,7 +1132,7 @@ async function publishGroupAssist(){
   await SCSTournamentLocal.publishTournament(id);
   if(el()===root&&groupEventId===event){cloudTournamentId=id;created=true;assistStep=0;render();if(groupAssistPublished())ScsApi.events.revealPublishedHandover(root);}
  }catch(error){status.textContent='Not published. Your setup is kept on this device. '+(error.message||'Please retry.');}
- finally{assistPublishBusy=false;if(button.isConnected){button.disabled=false;button.innerHTML=buttonMarkup;}}
+ finally{endPublishing();assistPublishBusy=false;if(button.isConnected){button.disabled=false;button.innerHTML=buttonMarkup;button.removeAttribute('aria-busy');}}
 }
 function view(){
 if(tab==='event')return groupEventView();

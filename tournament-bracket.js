@@ -287,24 +287,29 @@ async function koDeleteCloudRecord(state){
  var ok=await window.dbDeleteTournamentById(id);
  if(!ok)throw new Error('Server did not confirm deletion.');
 }
-async function koDeleteLeague(eventId){if(readonly)return false;
+let koDeletionBusy=false;
+async function koDeleteLeague(eventId){if(readonly||koDeletionBusy)return false;
  if(readonly||!koMain)return;
  var item=koMain.events.find(function(e){return e.id===(eventId||koActiveId)});if(!item)return;
  if(!confirm('Delete league "'+item.title+'" and its matches? Other leagues will remain. This cannot be undone.'))return;
  var state=koEventLoad(item.id);
- try{await koDeleteCloudRecord(state)}catch(e){alert(e.message||'Server deletion failed.');return}
+ koDeletionBusy=true;const endDeleting=window.ScsApi?.loading?.indicator?.('Deleting event…')||(()=>{});
+ try{await koDeleteCloudRecord(state);
  localStorage.removeItem(koEventKey(item.id));localStorage.removeItem(ASSIST_DRAFT_KEY+'-'+item.id);
  koMain.events=koMain.events.filter(function(e){return e.id!==item.id});
  koActiveId=(koMain.events[0]&&koMain.events[0].id)||null;koMain.activeEventId=koActiveId;koSaveMain();koHomeRender();
+ }catch(e){alert(e.message||'Server deletion failed.');}finally{endDeleting();koDeletionBusy=false;}
 }
-async function koDeleteMain(){if(readonly)return false;
+async function koDeleteMain(){if(readonly||koDeletionBusy)return false;
  if(readonly||!koMain)return;
  if(!confirm('Delete the entire tournament "'+koMain.title+'" and ALL its leagues? This cannot be undone.'))return;
  var items=koMain.events.slice();
- try{await koDeleteCloudRecord(koMain);}catch(e){alert('Deletion stopped: '+(e.message||'Server error')+'. Refresh before retrying.');return}
+ koDeletionBusy=true;const endDeleting=window.ScsApi?.loading?.indicator?.('Deleting tournament…')||(()=>{});
+ try{await koDeleteCloudRecord(koMain);
  items.forEach(function(item){localStorage.removeItem(koEventKey(item.id));localStorage.removeItem(ASSIST_DRAFT_KEY+'-'+item.id)});
  localStorage.removeItem(KO_MAIN_KEY);koMain=null;koActiveId=null;
  if(typeof window.scsReturnToTournamentParent==='function')window.scsReturnToTournamentParent();else close();
+ }catch(e){alert('Deletion stopped: '+(e.message||'Server error')+'. Refresh before retrying.');}finally{endDeleting();koDeletionBusy=false;}
 }
 function knockoutHost(){let host=document.getElementById('scsTournamentOverlay');if(!host){host=document.createElement('div');host.id='scsTournamentOverlay';host.className='scs-tm-overlay';host.hidden=true;document.body.appendChild(host);}return host;}
 function koShowHome(){if(mixedParentContext){var home=mixedParentContext.onHome;if(window.SCSTournamentEntry?.forParent?.(koMain)?.destination!=='overview')mixedParentContext=null;if(root)root.hidden=true;home();return;}if(viewerMode){close();return}if(!root?.isConnected)root=knockoutHost();if(!koMain)koMainStart();root.hidden=false;koHomeRender()}
@@ -1545,7 +1550,7 @@ function assistOpen(i){if(window.SCSTournamentEntry?.active?.()?.role==='event')
 }
 async function finishKoAssistStep(){if(readonly||assistCommitBusy)return false;if(assistStep===4&&root?._scsEventCourtPool&&(root._scsEventCourtPool.busy||root._scsEventCourtPool.requestedCount!==null||!root._scsEventCourtPool.ready)){alert('Wait for court allocation to finish.');return false;}if(assistStep===5&&!await applyEventScoringRules())return false;const previous=draw.koAssistReviewed;if(assistStep===6)draw.koAssistReviewed=true;else draw.koAssistReviewed=false;const ok=await commitAssistStep(()=>assistBack());if(!ok)draw.koAssistReviewed=previous;return ok;}
 let koAssistPublishBusy=false;
-async function publishKoAssist(){if(window.SCSTournamentEntry?.active?.()?.role==='event')return false;if(readonly||koAssistPublishBusy||assistCommitBusy||koAssistPublished()||![1,2,3,4,5,6].every(koAssistComplete))return;const target=draw,host=root;koAssistPublishBusy=true;assistIndex();try{if(!window.SCSTournamentLocal?.publishTournament)throw Error('Server publishing is unavailable.');await localTournamentSave(target);const id=await SCSTournamentLocal.saveTournament('knockout',target);await SCSTournamentLocal.settled();await SCSTournamentLocal.publishTournament(id);if(draw===target&&root===host){target._scsCloudTournamentId=id;if(!koAssistPublished())throw Error("Server publication is not confirmed.");koSyncEvent(target);assistStep=0;}}catch(error){alert('Not published. Your setup is kept on this device. '+error.message);}finally{koAssistPublishBusy=false;if(draw===target&&root===host&&!root.hidden&&!assistStep){assistIndex();if(koAssistPublished())ScsApi.events.revealPublishedHandover(host);}}}
+async function publishKoAssist(){if(window.SCSTournamentEntry?.active?.()?.role==='event')return false;if(readonly||koAssistPublishBusy||assistCommitBusy||koAssistPublished()||![1,2,3,4,5,6].every(koAssistComplete))return;const target=draw,host=root;koAssistPublishBusy=true;const endPublishing=window.ScsApi?.loading?.indicator?.('Publishing event…')||(()=>{});try{assistIndex();if(!window.SCSTournamentLocal?.publishTournament)throw Error('Server publishing is unavailable.');await localTournamentSave(target);const id=await SCSTournamentLocal.saveTournament('knockout',target);await SCSTournamentLocal.settled();await SCSTournamentLocal.publishTournament(id);if(draw===target&&root===host){target._scsCloudTournamentId=id;if(!koAssistPublished())throw Error("Server publication is not confirmed.");koSyncEvent(target);assistStep=0;}}catch(error){alert('Not published. Your setup is kept on this device. '+error.message);}finally{endPublishing();koAssistPublishBusy=false;if(draw===target&&root===host&&!root.hidden&&!assistStep){assistIndex();if(koAssistPublished())ScsApi.events.revealPublishedHandover(host);}}}
 // Read-only setup preview: reuse the same stage order, displayed match
 // numbers and source resolver as the live fixture list, without any scorer
 // or court-assignment controls and without changing bracket data.
@@ -2192,10 +2197,11 @@ window.SCSTournament.changeAssistFormat=()=>ScsApi.events.changeAssistFormat({ho
 window.SCSTournament.confirmGroupKnockout=async()=>{
  if(!groupChildMode||readonly||draw?.live||groupConfirmBusy||!groupConfirmFn)return false;
  groupConfirmBusy=true;const button=root?.querySelector('[data-group-ko-confirm]'),status=root?.querySelector('[data-group-confirm-status]'),confirm=groupConfirmFn,caption=button?.textContent;
- if(button){button.disabled=true;button.textContent='Publishing…';}if(status)status.textContent='Saving this knockout to the server…';
+ if(button){button.disabled=true;button.textContent='Publishing…';button.setAttribute('aria-busy','true');}if(status)status.textContent='Saving this knockout to the server…';
+ const endPublishing=window.ScsApi?.loading?.indicator?.('Publishing knockout…')||(()=>{});
  try{if(window.SCSTournamentEntry?.active?.()?.role!=='event'&&!await applyEventScoringRules())return false;if(saveFn)await saveFn(draw);return await confirm();}
  catch(error){if(status?.isConnected)status.textContent=error.message||'Could not confirm this knockout. Please retry.';return false;}
- finally{groupConfirmBusy=false;if(button?.isConnected){button.disabled=false;button.textContent=caption;}}
+ finally{endPublishing();groupConfirmBusy=false;if(button?.isConnected){button.disabled=false;button.textContent=caption;button.removeAttribute('aria-busy');}}
 };
 window.SCSTournament.openLayoutEditor=(host,state,options={})=>{
  layoutEditorContext=options;draw=JSON.parse(JSON.stringify(state));root=host;readonly=!!options.isLocked?.();assistStep=2;groupChildMode=false;byeSelection=null;selected=null;swapEntryId=null;swapUndo=null;swapRecentIds=[];zoom=1;panX=0;panY=0;bracketViewInitialized=false;bracketScrollState=null;ensure();

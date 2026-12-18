@@ -1012,6 +1012,7 @@ async function removeLocalTournament(id){
  // Lock persistence briefly and re-check the durable data in the same IDB
  // transaction. Another tab changing this tournament invalidates the plan.
  recoveryLock=true;clearTimeout(timer);
+ const endRemoving=window.ScsApi?.loading?.indicator?.('Removing local data…')||(()=>{});
  try{
   await transaction(['records','jobs','legacy','actions'],tx=>{
    const requests=['records','legacy','actions','jobs'].map(name=>tx.objectStore(name).getAll());
@@ -1041,7 +1042,7 @@ async function removeLocalTournament(id){
   if(backupClock?.owner===s.key&&plan.allIds.has(String(backupClock.id)))backupClock=null;
   notify();try{refreshAfterLocalRemoval(s,plan);}catch(error){console.warn('Local tournament removed; reopen My Tournaments to refresh the list.',error);}
   return {title,removed:plan.rows.length,unpublished:plan.unpublished};
- }finally{recoveryLock=false;retryPendingChanges();}
+ }finally{endRemoving();recoveryLock=false;retryPendingChanges();}
 }
 
 async function openPanel(autoStart=false){
