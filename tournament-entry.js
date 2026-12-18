@@ -1,5 +1,39 @@
 /* Tournament entry choice is per visit; existing password grants handle Remember. */
 (function(){'use strict';let selection=null,lastEntry=null,returning=false;
+ // The entry screen can survive a cold launch even when an individual deferred
+ // script failed to download. Never assume that an absent editor is permission.
+ let servicesFlight=null,deferredDone=document.readyState==='complete';
+ document.addEventListener('DOMContentLoaded',()=>{deferredDone=true;},{once:true});
+ const servicesReady=()=>typeof window.SCSEventEditor?.enterOverview==='function'&&typeof window.SCSEventEditor?.openSelectedEvent==='function'&&typeof window.SCSTournamentLocal?.ready==='function'&&typeof window.SCSTournamentLocal?.ensureEvent==='function';
+ const serviceError=()=>Error('Tournament services could not load. Your saved setup is unchanged. Check your connection and try again.');
+ async function waitForDeferred(){
+  if(deferredDone||document.readyState==='complete')return;
+  await new Promise(resolve=>{let timer;const finish=()=>{clearTimeout(timer);document.removeEventListener('DOMContentLoaded',finish);resolve();};document.addEventListener('DOMContentLoaded',finish,{once:true});timer=setTimeout(finish,2000);});
+ }
+ // Retry the exact script release declared by this page, not another app
+ // version. A successful download must also initialize both required APIs.
+ function loadTournamentServices(){
+  return new Promise((resolve,reject)=>{
+   const original=[...document.querySelectorAll('script[src]')].find(n=>{try{return new URL(n.src,document.baseURI).pathname.endsWith('/tournament-local.js');}catch(_){return false;}});
+   const url=new URL(original?.src||'tournament-local.js',document.baseURI);
+   if(url.origin!==location.origin||!url.pathname.endsWith('/tournament-local.js')){reject(serviceError());return;}
+   if(window.SCS_BUILD)url.searchParams.set('v',window.SCS_BUILD);
+   url.searchParams.set('_scs_retry',String(Date.now()));
+   const script=document.createElement('script');script.src=url.href;script.async=true;let finished=false,timer;
+   const finish=()=>{if(finished)return;finished=true;clearTimeout(timer);script.onload=script.onerror=null;script.remove();if(servicesReady())resolve();else reject(serviceError());};
+   script.onload=finish;script.onerror=finish;timer=setTimeout(finish,18000);
+   document.head.appendChild(script);
+  });
+ }
+ async function ensureReady(){
+  if(servicesReady())return;
+  if(!servicesFlight)servicesFlight=(async()=>{
+   await waitForDeferred();
+   if(!servicesReady())await loadTournamentServices();
+   if(!servicesReady())throw serviceError();
+  })().finally(()=>{servicesFlight=null;});
+  return servicesFlight;
+ }
  const owner=()=>String(authGetUser()?.id||'')+'|'+String(getMyClub()?.id||'');
  const aliases=state=>[state?._scsCloudTournamentId,state?._scsClientTournamentId,state?.id].filter(Boolean).map(String);
  function active(){if(selection&&selection.owner!==owner())selection=null;return selection;}
@@ -90,7 +124,7 @@ html body #scsTournamentAccessChoice.scs-guide-entry .scs-entry-heading:disabled
   const syncManagerPalette=theme?.colourPicker?.(managerColour,{icons:true}),syncEventPalette=theme?.colourPicker?.(eventColour,{icons:true});eventColour.closest('.scs-entry-colour-row')?.style.setProperty('display','none','important');
   updateColours();
   async function open(role,destination=role==='admin'?'overview':null){if(busy)return;const event=role==='event'?(parent.events||[]).find(e=>String(e.id)===select.value):null;if(role==='event'&&!event){status.textContent='Choose your event first.';return;}busy=true;form.querySelectorAll('button,select,input').forEach(n=>n.disabled=true);syncManagerPalette?.();syncEventPalette?.();selection={role,destination,initialView:role==='admin'&&destination==='overview'&&entryTarget==='schedule'?'courts':null,initialViewOpened:false,eventId:event?String(event.id):null,aliases:aliases(parent),owner:owner(),opened:false};
-   try{let allowed;if(role==='admin')allowed=await window.SCSEventEditor.enterOverview(parent);else{const state=await window.SCSTournamentLocal.ensureEvent(parent,event,{entry:true});if(!state)throw Error('This event is not available yet. Ask the tournament admin to publish it.');allowed=await window.SCSEventEditor.openSelectedEvent(state);}if(!allowed){selection=previous;status.textContent='Access was not confirmed. Choose how to enter.';return;}finish(true);}catch(error){selection=previous;status.textContent=error.message||'Could not open this access mode.';}finally{busy=false;if(form.isConnected){form.querySelectorAll('button,select,input').forEach(n=>n.disabled=false);form.querySelector('[data-entry-event]').disabled=!events.length;updateColours();}}
+   try{status.textContent='Opening tournament…';await ensureReady();await window.SCSTournamentLocal.ready();if(selection?.owner!==owner())throw Error('Your club or account changed. Open the tournament again.');status.textContent='';let allowed;if(role==='admin')allowed=await window.SCSEventEditor.enterOverview(parent);else{const state=await window.SCSTournamentLocal.ensureEvent(parent,event,{entry:true});if(!state)throw Error('This event is not available yet. Ask the tournament admin to publish it.');allowed=await window.SCSEventEditor.openSelectedEvent(state);}if(!allowed){selection=previous;status.textContent='Access was not confirmed. Choose how to enter.';return;}finish(true);}catch(error){selection=previous;status.textContent=error.message||'Could not open this access mode.';}finally{busy=false;if(form.isConnected){form.querySelectorAll('button,select,input').forEach(n=>n.disabled=false);form.querySelector('[data-entry-event]').disabled=!events.length;updateColours();}}
   }
   form.querySelector('[data-entry-overview]').onclick=()=>open('admin','landing');form.querySelector('[data-entry-admin-open]').onclick=()=>open('admin','overview');form.onsubmit=e=>{e.preventDefault();if(expanded)open(expanded);};overlay.append(form);document.body.append(overlay);if(entryTarget==='schedule'){expand('admin');status.textContent='Enter Tournament Manager to publish the player schedule.';}
   else if(entryTarget==='create-event'){expand('admin');void open('admin','overview');}
@@ -105,6 +139,6 @@ html body #scsTournamentAccessChoice.scs-guide-entry .scs-entry-heading:disabled
   }
  });}
  async function enterSaved(format,entryTarget=null){const state=savedParent(format);return state?enter({format,state,title:state.title},entryTarget):true;}
- window.SCSTournamentEntry=Object.freeze({enter,enterSaved,active,forParent,allowsState,exit});
+ window.SCSTournamentEntry=Object.freeze({enter,enterSaved,active,forParent,allowsState,exit,ensureReady});
  document.addEventListener('click',e=>{const s=active();if(!s)return;const back=e.target.closest?.('[data-event-return-home]');if(back){e.preventDefault();e.stopImmediatePropagation();exit();}},true);
 })();
