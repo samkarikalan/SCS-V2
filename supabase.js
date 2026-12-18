@@ -754,6 +754,14 @@ async function dbDeleteTournamentById(id) {
     return eventId&&candidateEvent===eventId&&(!parentId||!candidateParent||candidateParent===parentId);
   });
   if(!targets.some(candidate=>String(candidate.id)===String(id)))targets.push(row);
+  // Verify a fresh admin PIN before touching any pending saves. The ticket can
+  // only be consumed for this tournament and session by deleteResource.
+  let deletionApproval;
+  if(state._scsMainTournament){
+    if(!window.SCSTournamentLocal?.deleteResource||!window.SCSEventEditor?.authorizeTournamentDeletion)throw Error('Password verification is unavailable. Deletion was not started.');
+    deletionApproval=await SCSEventEditor.authorizeTournamentDeletion({...state,_scsCloudTournamentId:id});
+    if(getMyClub()?.id!==club.id)throw Error('Club changed. Deletion cancelled.');
+  }
   // Cancel every queued/in-flight identity before deleting so an autosave cannot
   // recreate a row after the user confirmed permanent deletion.
   const activeSaves=[];
@@ -774,7 +782,8 @@ async function dbDeleteTournamentById(id) {
     const value=candidate.state||{};
     if(value._scsClientTournamentId)_scsTournamentSaveChains.delete(_scsTournamentSaveKey(club.id,candidate.format||row.format,value));
   });
-  if(window.SCSTournamentLocal?.deleteResource&&await window.SCSEventEditor?.enabled?.())await SCSTournamentLocal.deleteResource(row.format,{...state,_scsCloudTournamentId:id});
+  if(state._scsMainTournament)await SCSTournamentLocal.deleteResource(row.format,{...state,_scsCloudTournamentId:id},deletionApproval);
+  else if(window.SCSTournamentLocal?.deleteResource&&await window.SCSEventEditor?.enabled?.())await SCSTournamentLocal.deleteResource(row.format,{...state,_scsCloudTournamentId:id});
   else for(const target of targets){
     await sbDelete('tournaments',`id=eq.${encodeURIComponent(target.id)}&club_id=eq.${encodeURIComponent(club.id)}`);
   }
