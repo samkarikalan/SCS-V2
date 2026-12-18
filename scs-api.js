@@ -105,8 +105,25 @@ api.events.eventManagerReady=function(state,format){
  if(format==='team')return Array.isArray(state.encounters)&&state.encounters.length>0;
  return false;
 };
-api.events.assist=function({title,steps,closeAction,statusId='',className=''}){
- return '<section class="scs-shared-assist '+esc(className)+'"><header><h2>'+esc(title)+'</h2><button type="button" '+closeAction+'>Close</button></header><p>Complete each step to unlock the next.</p>'+(statusId?'<span id="'+esc(statusId)+'" role="status"></span>':'')+'<div class="scs-shared-assist-steps">'+steps.map((step,i)=>'<button type="button" class="scs-shared-assist-step" style="--assist-accent:'+step.color+'" '+step.action+' '+(step.available?'':'disabled')+'><strong class="scs-assist-number" aria-label="Step '+(i+1)+(step.done?', complete':'')+'">'+(step.done?'✓':i+1)+'</strong><span class="scs-assist-copy"><b>'+esc(step.name)+'</b><small>'+(step.done?'Completed':step.available?'Open step':'Complete the previous step')+'</small></span><span aria-hidden="true">'+(step.available?'›':'🔒')+'</span></button>').join('')+'</div></section>';
+api.events.assist=function({title,steps,closeAction,statusId='',className='',intro='Complete each step to unlock the next.'}){
+ return '<section class="scs-shared-assist '+esc(className)+'"><header><h2>'+esc(title)+'</h2><button type="button" '+closeAction+'>Close</button></header>'+(intro?'<p>'+esc(intro)+'</p>':'')+(statusId?'<span id="'+esc(statusId)+'" role="status"></span>':'')+'<div class="scs-shared-assist-steps">'+steps.map((step,i)=>'<button type="button" class="scs-shared-assist-step" style="--assist-accent:'+step.color+'" '+step.action+' '+(step.available?'':'disabled')+'><strong class="scs-assist-number" aria-label="Step '+(i+1)+(step.done?', complete':'')+'">'+(step.done?'✓':i+1)+'</strong><span class="scs-assist-copy"><b>'+esc(step.name)+'</b><small>'+(step.done?'Completed':step.available?'Open step':'Complete the previous step')+'</small></span><span aria-hidden="true">'+(step.available?'›':'🔒')+'</span></button>').join('')+'</div></section>';
+};
+// Publication ends setup, not the event-manager access check. Done retains
+// its original parent navigation; starting requires the normal manager entry.
+api.events.publishedHandover=function({eventName='',started=false,closeAction}){
+ const event=esc(String(eventName||'').trim()||'your event');
+ return '<section data-published-handover aria-label="Event published" style="box-sizing:border-box;margin:16px 0 4px;padding:16px;border:1px solid var(--scs-ui-border,var(--border,#477174));border-radius:15px;background:var(--scs-ui-surface,var(--surface,#143c3b));color:var(--scs-ui-text,var(--text,#fff));overflow-wrap:anywhere">'+
+ '<div role="status" style="display:flex;gap:12px;align-items:center;text-align:left"><span aria-hidden="true" style="display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:50%;background:#15803d;color:#fff;font-size:25px;font-weight:800">✓</span><div style="min-width:0"><strong style="display:block;font-size:19px;line-height:1.3">Event published successfully</strong><span style="display:block;margin-top:3px;font-size:14px;color:var(--scs-ui-muted,var(--muted,#c2d5d5))">Setup completed</span></div></div>'+
+ '<div style="margin:16px 0;padding-top:14px;border-top:1px solid var(--scs-ui-border,var(--border,#477174));text-align:left"><strong style="display:block;font-size:17px;line-height:1.35">'+(started?'Continue in Event Manager':'Next: Start the event')+'</strong>'+
+ '<ol style="margin:10px 0 0;padding-left:23px;display:grid;gap:10px;font-size:15px;line-height:1.45"><li>Tap <b>Done</b>, then return to the tournament’s manager selection.</li><li>Open <b>Event Manager</b> and select <b>'+event+'</b>.</li><li>'+(started?'Open the event to manage matches or view results.':'Tap <b>Start Event</b> when you are ready to begin.')+'</li></ol></div>'+
+ '<button type="button" class="scs-gt-primary" style="display:block;width:100%;min-height:48px;margin:0;box-sizing:border-box" '+closeAction+'>Done</button></section>';
+};
+api.events.revealPublishedHandover=function(root){
+ // Run after the existing viewport restore, for a newly confirmed publication
+ // only. Do not displace the user's scroll position when reopening Assist.
+ requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(root?.isConnected&&!root.hidden)root.querySelector('[data-published-handover]')?.scrollIntoView({block:'nearest',behavior:'auto'});
+ })));
 };
 api.cards.player=function(name,levelMarkup=''){
  return '<span class="scs-tm-shared-player"><span class="scs-tm-ring-slot" data-tm-player="'+esc(name)+'"></span><span class="scs-tm-shared-name">'+esc(name)+'</span>'+levelMarkup+'</span>';
