@@ -1,10 +1,10 @@
 /* Tournament entry choice is per visit; existing password grants handle Remember. */
-(function(){'use strict';let selection=null,lastEntry=null,returning=false;
+(function(){'use strict';if(typeof window.SCSTournamentEntry?.ensureReady==='function')return;let selection=null,lastEntry=null,returning=false;
  // The entry screen can survive a cold launch even when an individual deferred
  // script failed to download. Never assume that an absent editor is permission.
  let servicesFlight=null,deferredDone=document.readyState==='complete';
  document.addEventListener('DOMContentLoaded',()=>{deferredDone=true;},{once:true});
- const servicesReady=()=>typeof window.SCSEventEditor?.enterOverview==='function'&&typeof window.SCSEventEditor?.openSelectedEvent==='function'&&typeof window.SCSTournamentLocal?.ready==='function'&&typeof window.SCSTournamentLocal?.ensureEvent==='function';
+ const servicesReady=()=>typeof window.SCSEventEditor?.enterOverview==='function'&&typeof window.SCSEventEditor?.openSelectedEvent==='function'&&typeof window.SCSTournamentLocal?.ready==='function'&&typeof window.SCSTournamentLocal?.ensureEvent==='function'&&typeof window.SCSTournamentLocal?.refreshClubHome==='function';
  const serviceError=()=>Error('Tournament services could not load. Your saved setup is unchanged. Check your connection and try again.');
  async function waitForDeferred(){
   if(deferredDone||document.readyState==='complete')return;
@@ -29,7 +29,10 @@
   if(servicesReady())return;
   if(!servicesFlight)servicesFlight=(async()=>{
    await waitForDeferred();
-   if(!servicesReady())await loadTournamentServices();
+   if(!servicesReady()){
+    if(typeof sbGet!=='function'||typeof sbPost!=='function'||typeof sbPatch!=='function'||typeof sbDelete!=='function')throw serviceError();
+    await loadTournamentServices();
+   }
    if(!servicesReady())throw serviceError();
   })().finally(()=>{servicesFlight=null;});
   return servicesFlight;
