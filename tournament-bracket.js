@@ -1378,12 +1378,37 @@ return empty}()]);
 var ASSIST_DRAFT_KEY='scs-knockout-assist-draft-v1';
 var assistAssignmentsConfirmed=false;
 function koFixturesReady(){return !!(draw&&draw.knockoutFixturesGenerated&&assistReady(3))}
-function koGenerateFixtures(){
- if(!assistReady(3)){alert('Complete team assignments before generating fixtures.');return}
- if(!draw.matches||!draw.matches.length){alert('Confirm a bracket pattern first.');return}
- // The existing pattern generator creates the bracket matches and BYE paths.
- // Preserve their IDs, connections and assignments rather than rebuilding them.
- draw.knockoutFixturesGenerated=true;draw.koAssistReviewed=false;saveAssistDraft();if(!groupChildMode){commitAssistStep(()=>assistBack());return;}assistStep=0;assistIndex();
+let koFixtureGeneration=null;
+function koGeneratingFixtures(){return koFixtureGeneration?.draw===draw&&koFixtureGeneration?.root===root;}
+async function koGenerateFixtures(){
+ if(readonly||assistCommitBusy||koFixtureGeneration||window.SCSTournamentEntry?.active?.()?.role==='event')return false;
+ if(!assistReady(3)){alert('Complete team assignments before generating fixtures.');return false;}
+ if(!draw.matches||!draw.matches.length){alert('Confirm a bracket pattern first.');return false;}
+ // Preserve the existing bracket's match IDs, connections and BYE paths.
+ // The older in-group knockout confirmation flow remains unchanged.
+ if(groupChildMode){draw.knockoutFixturesGenerated=true;draw.koAssistReviewed=false;saveAssistDraft();assistStep=0;assistIndex();return true;}
+ if(koFixturesReady()){koFixturesPage();return true;}
+ const task={draw,root},previousGenerated=draw.knockoutFixturesGenerated,previousReviewed=draw.koAssistReviewed;
+ koFixtureGeneration=task;
+ draw.knockoutFixturesGenerated=true;draw.koAssistReviewed=false;
+ koFixturesPage();
+ let ok=false,error='';
+ try{
+  ok=await commitAssistStep();
+  if(!ok)error=task.root?.querySelector('[data-assist-save-status]')?.textContent||'Could not save fixtures. Try again.';
+ }catch(e){error=e.message||'Could not save fixtures. Try again.';}
+ finally{
+  if(!ok){
+   task.draw.knockoutFixturesGenerated=previousGenerated;task.draw.koAssistReviewed=previousReviewed;
+   if(draw===task.draw)saveAssistDraft();
+  }
+  if(koFixtureGeneration===task)koFixtureGeneration=null;
+  if(root&&root===task.root&&draw===task.draw&&!root.hidden&&assistStep===3){
+   koFixturesPage(error);
+   ensureAssistHeader();
+  }
+ }
+ return ok;
 }
 
 function saveAssistDraft(strict=false){
@@ -1521,10 +1546,53 @@ function assistOpen(i){if(window.SCSTournamentEntry?.active?.()?.role==='event')
 async function finishKoAssistStep(){if(readonly||assistCommitBusy)return false;if(assistStep===4&&root?._scsEventCourtPool&&(root._scsEventCourtPool.busy||root._scsEventCourtPool.requestedCount!==null||!root._scsEventCourtPool.ready)){alert('Wait for court allocation to finish.');return false;}if(assistStep===5&&!await applyEventScoringRules())return false;const previous=draw.koAssistReviewed;if(assistStep===6)draw.koAssistReviewed=true;else draw.koAssistReviewed=false;const ok=await commitAssistStep(()=>assistBack());if(!ok)draw.koAssistReviewed=previous;return ok;}
 let koAssistPublishBusy=false;
 async function publishKoAssist(){if(window.SCSTournamentEntry?.active?.()?.role==='event')return false;if(readonly||koAssistPublishBusy||assistCommitBusy||koAssistPublished()||![1,2,3,4,5,6].every(koAssistComplete))return;const target=draw,host=root;koAssistPublishBusy=true;assistIndex();try{if(!window.SCSTournamentLocal?.publishTournament)throw Error('Server publishing is unavailable.');await localTournamentSave(target);const id=await SCSTournamentLocal.saveTournament('knockout',target);await SCSTournamentLocal.settled();await SCSTournamentLocal.publishTournament(id);if(draw===target&&root===host){target._scsCloudTournamentId=id;if(!koAssistPublished())throw Error("Server publication is not confirmed.");koSyncEvent(target);assistStep=0;}}catch(error){alert('Not published. Your setup is kept on this device. '+error.message);}finally{koAssistPublishBusy=false;if(draw===target&&root===host&&!root.hidden&&!assistStep){assistIndex();if(koAssistPublished())ScsApi.events.revealPublishedHandover(host);}}}
-function koFixturesPage(){
+// Read-only setup preview: reuse the same stage order, displayed match
+// numbers and source resolver as the live fixture list, without any scorer
+// or court-assignment controls and without changing bracket data.
+function koSetupFixtureList(){
+ var groups=new Map();
+ orderedMatches().forEach(function(match){
+  var stage=knockoutStageLabel(match);
+  if(!groups.has(stage))groups.set(stage,[]);
+  groups.get(stage).push(match);
+ });
+ return '<section class="scs-ko-setup-fixtures" aria-label="Generated fixtures"><h3>Fixtures</h3>'+Array.from(groups.entries()).map(function(pair,index){
+  var stage=pair[0],matches=pair[1];
+  var heading=stage==='Semifinal'?'Semifinals':stage==='Quarterfinal'?'Quarterfinals':stage;
+  return '<details class="scs-ko-setup-round"'+(index===0?' open':'')+'><summary><strong>'+esc(heading)+'</strong><small>'+matches.length+' '+(matches.length===1?'match':'matches')+'</small></summary><div class="scs-ko-setup-round-matches">'+matches.map(function(match){
+   var info=matchInfo(match.id);
+   return '<div class="scs-ko-setup-match" data-setup-fixture-id="'+esc(match.id)+'"><small>'+esc(info.number)+'</small><div class="scs-ko-setup-opponents"><strong>'+esc(info.a)+'</strong><span>vs</span><strong>'+esc(info.b)+'</strong></div></div>';
+  }).join('')+'</div></details>';
+ }).join('')+'</section>';
+}
+function koFixturesPage(error=''){
  if(!root)return;
+ root.dataset.assistOnly='true';
  var n=(draw&&draw.entries||[]).length,m=(draw&&draw.matches||[]).length;
- root.innerHTML='<section class="scs-ko-fixtures-step"><article class="scs-ko-fixtures-card"><div class="scs-ko-fixtures-heading"><span class="scs-ko-fixtures-icon" aria-hidden="true">⑂</span><div><small>BRACKET READY</small><h3>'+esc(draw.title||'Tournament')+'</h3></div></div><div class="scs-ko-fixtures-metrics"><div><strong>'+n+'</strong><span>Teams</span></div><div><strong>'+m+'</strong><span>Matches</span></div></div><p class="scs-ko-fixtures-copy">Your confirmed team positions and BYE paths are ready. Generate the match schedule to continue.</p><button type="button" class="scs-ko-generate-button" onclick="SCSTournament.generateKnockoutFixtures()"><span>Generate Fixtures</span><span aria-hidden="true">→</span></button></article></section>';
+ var busy=koGeneratingFixtures(),generated=!groupChildMode&&koFixturesReady()&&!busy;
+ var styles='<style>'+
+ '.scs-ko-fixtures-step .scs-ko-setup-fixtures{display:grid;gap:10px;margin:20px 0 16px;min-width:0}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-fixtures>h3{margin:0 0 3px;font-size:1.15rem;color:var(--scs-ui-accent,var(--text,#eef8ff))}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-round{background:var(--scs-ui-surface,var(--card,#143b3b));border:1px solid var(--scs-ui-border,var(--border,#456b73));border-radius:13px;overflow:hidden;color:var(--scs-ui-text,var(--text,#f3f7ff));margin:0}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-round>summary{display:flex;align-items:center;gap:9px;min-height:46px;padding:12px 14px;cursor:pointer;list-style:none;box-sizing:border-box}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-round>summary::-webkit-details-marker{display:none}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-round>summary>strong{flex:1;min-width:0;font-size:1rem}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-round>summary:after{content:"›";font-size:1.2rem;line-height:1}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-round[open]>summary:after{transform:rotate(90deg)}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-round small{font-size:.8rem;color:var(--scs-ui-muted,var(--muted,#bacbd8));overflow-wrap:anywhere}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-match{border-top:1px solid var(--scs-ui-border,var(--border,#456b73));padding:10px 14px}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-opponents{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;margin-top:5px;font-size:.92rem;line-height:1.4}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-opponents strong{font-size:inherit;font-weight:600;overflow-wrap:anywhere;text-align:left}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-opponents strong:last-child{text-align:right}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-opponents span{font-size:.78rem;color:var(--scs-ui-muted,var(--muted,#bacbd8))}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-done{display:block;width:100%;min-height:48px;margin:16px 0 6px;box-sizing:border-box}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-done:disabled{opacity:.45;cursor:default}'+
+ '.scs-ko-fixtures-step .scs-ko-setup-error{margin:12px 0;color:var(--scs-ui-text,var(--text,#fff));overflow-wrap:anywhere}'+
+ '</style>';
+ root.innerHTML='<section class="scs-ko-fixtures-step">'+styles+'<article class="scs-ko-fixtures-card"><div class="scs-ko-fixtures-heading"><span class="scs-ko-fixtures-icon" aria-hidden="true">'+(generated?'✓':'⑂')+'</span><div><small>'+(generated?'FIXTURES GENERATED':'BRACKET READY')+'</small><h3>'+esc(draw.title||'Tournament')+'</h3></div></div><div class="scs-ko-fixtures-metrics"><div><strong>'+n+'</strong><span>Teams</span></div><div><strong>'+m+'</strong><span>Matches</span></div></div>'+
+ (generated?'':'<p class="scs-ko-fixtures-copy">Generate the match schedule from your confirmed bracket.</p><button type="button" class="scs-ko-generate-button" onclick="SCSTournament.generateKnockoutFixtures()" '+(busy?'disabled':'')+'><span>'+(busy?'Generating…':'Generate Fixtures')+'</span><span aria-hidden="true">→</span></button>')+'</article>'+
+ (generated?koSetupFixtureList():'')+(error?'<p class="scs-ko-setup-error" role="alert">'+esc(error)+'</p>':'')+
+ (!groupChildMode?'<button type="button" class="scs-gt-primary scs-ko-setup-done" onclick="SCSTournament.assistCloseStep()" '+(generated?'':'disabled')+'>Done</button>':'')+'</section>';
 }
 // The structure form cannot complete this step until a bracket has been built.
 function assistPatternDoneReady(){
@@ -1590,7 +1658,7 @@ async function commitAssistStep(next){if(assistCommitBusy)return false;assistCom
  finally{assistCommitBusy=false;for(const b of buttons)if(b.isConnected){b.disabled=false;b.textContent='Done';}}
 }
 async function assistCloseStep(){
- if(readonly){close();return}if(assistStep===2&&!assistPatternDoneReady())return false;if(assistSaved)return commitAssistStep(()=>close());
+ if(readonly){close();return}if(!groupChildMode&&assistStep===3){if(koGeneratingFixtures()||!koFixturesReady())return false;assistBack();return true;}if(assistStep===2&&!assistPatternDoneReady())return false;if(assistSaved)return commitAssistStep(()=>close());
  // Pattern preview is already live. Validate and commit its selected BYE layout
  // when closing the step, rather than requiring a redundant Review button.
  if(assistStep===2&&byeSelection){
@@ -1612,7 +1680,7 @@ async function assistCloseStep(){
  // Commit the step before returning to Assist; leaving it never publishes.
  return commitAssistStep(()=>assistBack());
 }
-function assistBack(){assistStep=0;byeSelection=null;saveAssistDraft();assistIndex();ensureAssistHeader();}
+function assistBack(){if(koGeneratingFixtures()){alert('Wait for fixtures to finish saving.');return false;}assistStep=0;byeSelection=null;saveAssistDraft();assistIndex();ensureAssistHeader();}
 // Password display is restricted to the knockout Assign & Approve court cards.
 function hydrateKoCourtPasswords(){
  if(!root||root.hidden||readonly||!draw?._scsCloudTournamentId)return;
