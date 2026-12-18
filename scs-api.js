@@ -105,6 +105,15 @@ api.events.eventManagerReady=function(state,format){
  if(format==='team')return Array.isArray(state.encounters)&&state.encounters.length>0;
  return false;
 };
+// The first incomplete step is the only new step that can be opened.
+api.events.assistSequence=function(ids,isComplete,published=false){
+ let prefix=true;const progress=new Map();
+ for(const id of ids){
+  const available=prefix,done=available&&(published||!!isComplete(id));
+  progress.set(id,{available,done});prefix=done;
+ }
+ return progress;
+};
 api.events.assist=function({title,steps,closeAction,statusId='',className='',intro='Complete each step to unlock the next.'}){
  return '<section class="scs-shared-assist '+esc(className)+'"><header><h2>'+esc(title)+'</h2><button type="button" data-assist-index-exit '+closeAction+'>Close</button></header>'+(intro?'<p>'+esc(intro)+'</p>':'')+(statusId?'<span id="'+esc(statusId)+'" role="status"></span>':'')+'<div class="scs-shared-assist-steps">'+steps.map((step,i)=>'<button type="button" class="scs-shared-assist-step" style="--assist-accent:'+step.color+'" '+step.action+' '+(step.available?'':'disabled')+'><strong class="scs-assist-number" aria-label="Step '+(i+1)+(step.done?', complete':'')+'">'+(step.done?'✓':i+1)+'</strong><span class="scs-assist-copy"><b>'+esc(step.name)+'</b><small>'+(step.done?'Completed':step.available?'Open step':'Complete the previous step')+'</small></span><span aria-hidden="true">'+(step.available?'›':'🔒')+'</span></button>').join('')+'</div></section>';
 };
