@@ -6,6 +6,8 @@
   var reloadRequested = false, reloading = false, preparing = false, retryTimer, readyTimer;
   var observed = new WeakSet();
   var retryUsed = false;
+  var failedAsset = '';
+  function downloadFailedText() { return 'App update download incomplete.' + (failedAsset ? ' File: ' + failedAsset + '.' : '') + ' Your current app is unchanged.'; }
   var hadController = !!navigator.serviceWorker.controller;
   var visible = function () { return document.visibilityState !== 'hidden'; };
   async function prepareLocalSaves() {
@@ -29,6 +31,12 @@
     } catch (error) { reloading = false; saveBlocked(error, reload); }
     finally { preparing = false; }
   }
+  navigator.serviceWorker.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || data.type !== 'SCS_UPDATE_FAILED' || !registration || !navigator.serviceWorker.controller || reloadRequested || preparing || reloading || ready()) return;
+    failedAsset = typeof data.asset === 'string' ? data.asset : '';
+    show(downloadFailedText(), 'Retry update', retryUpdate);
+  });
   navigator.serviceWorker.addEventListener('controllerchange', function () {
     if (reloadRequested) { reload(); return; }
     // A different open app module may have accepted the new worker.
@@ -58,7 +66,7 @@
   }
   function ready() {
     if (!registration || !navigator.serviceWorker.controller || !registration.waiting || reloadRequested || preparing || reloading) return false;
-    clearTimeout(retryTimer); retryTimer = null;
+    clearTimeout(retryTimer); retryTimer = null; failedAsset = '';
     show('App update ready. Finish your current step, then reload to update.', 'Update & reload', async function accept() {
       if (preparing || reloading || reloadRequested) return;
       preparing = true;
@@ -91,7 +99,7 @@
         // Some browsers expose waiting after delivering the state change.
         if (!ready()) { clearTimeout(readyTimer); readyTimer = setTimeout(ready, 250); }
       } else if (worker.state === 'redundant' && navigator.serviceWorker.controller && !reloadRequested && !ready()) {
-        show('App update download incomplete. Your current app is unchanged.', 'Retry update', retryUpdate);
+        show(downloadFailedText(), 'Retry update', retryUpdate);
         if (!retryUsed && !retryTimer) {
           retryUsed = true;
           retryTimer = setTimeout(function () { retryTimer = null; if (visible()) check(true); }, 30000);
@@ -104,6 +112,7 @@
   async function retryUpdate() {
     if (preparing || reloading || reloadRequested) return;
     if (ready()) return;
+    failedAsset = '';
     show('Checking for an app update…', 'Checking…', retryUpdate);
     button.disabled = true;
     if (pendingCheck) await pendingCheck;
@@ -115,7 +124,7 @@
       button.disabled = true;
       watch(registration.installing);
     } else {
-      show('App update not ready. Your current app is unchanged.', 'Retry update', retryUpdate);
+      show(failedAsset ? downloadFailedText() : 'App update not ready. Your current app is unchanged.', 'Retry update', retryUpdate);
     }
   }
   function check(force) {

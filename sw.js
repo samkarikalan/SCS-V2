@@ -2,116 +2,116 @@
 /* Sports Club Scheduler service worker — complete installed-app updates. */
 const APP_BASE = new URL('./', self.location.href);
 const CACHE_PREFIX = 'scs-repo-cache-' + encodeURIComponent(APP_BASE.pathname) + '-';
-const RELEASE = 'Rev2-20261219-HelpFlow-076';
+const RELEASE = 'Rev2-20261219-IncrementalUpdate-077';
 const CACHE_NAME = CACHE_PREFIX + RELEASE;
 const APP_SHELL = './index.html?v=' + RELEASE;
 
 const REQUIRED = [
-  "./HomeScreen.js?v=Rev2-20261219-HelpFlow-076",
-  "./account-status.js?v=Rev2-20261219-HelpFlow-076",
-  "./app-update.js?v=Rev2-20261219-HelpFlow-076",
-  "./app.css?v=Rev2-20261219-HelpFlow-076",
-  "./auth.js?v=Rev2-20261219-HelpFlow-076",
-  "./authUI.js?v=Rev2-20261219-HelpFlow-076",
-  "./badminton/index.html?v=Rev2-20261219-HelpFlow-076",
-  "./club-sport.js?v=Rev2-20261219-HelpFlow-076",
-  "./court-center.js?v=Rev2-20261219-HelpFlow-076",
-  "./dashboard.js?v=Rev2-20261219-HelpFlow-076",
-  "./engjap.js?v=Rev2-20261219-HelpFlow-076",
-  "./event-court-pool.js?v=Rev2-20261219-HelpFlow-076",
-  "./full-schedule.js?v=Rev2-20261219-HelpFlow-076",
-  "./games.js?v=Rev2-20261219-HelpFlow-076",
-  "./group-tournament.js?v=Rev2-20261219-HelpFlow-076",
-  "./help.js?v=Rev2-20261219-HelpFlow-076",
-  "./importPlayers.js?v=Rev2-20261219-HelpFlow-076",
-  "./index.html?v=Rev2-20261219-HelpFlow-076",
-  "./knockout-walkthrough.js?v=Rev2-20261219-HelpFlow-076",
-  "./main.js?v=Rev2-20261219-HelpFlow-076",
-  "./mbm.js?v=Rev2-20261219-HelpFlow-076",
-  "./member-home-empty.js?v=Rev2-20261219-HelpFlow-076",
-  "./notifications.js?v=Rev2-20261219-HelpFlow-076",
-  "./offline-db.js?v=Rev2-20261219-HelpFlow-076",
-  "./offline-rounds.js?v=Rev2-20261219-HelpFlow-076",
-  "./pickleball-scoring.js?v=Rev2-20261219-HelpFlow-076",
-  "./pickleball/index.html?v=Rev2-20261219-HelpFlow-076",
-  "./players.js?v=Rev2-20261219-HelpFlow-076",
-  "./profile.js?v=Rev2-20261219-HelpFlow-076",
-  "./qrcode-generator.js?v=Rev2-20261219-HelpFlow-076",
-  "./report.js?v=Rev2-20261219-HelpFlow-076",
-  "./role-workspaces.js?v=Rev2-20261219-HelpFlow-076",
-  "./round-assistant.js?v=Rev2-20261219-HelpFlow-076",
-  "./round-storage.js?v=Rev2-20261219-HelpFlow-076",
-  "./round-walkthrough.js?v=Rev2-20261219-HelpFlow-076",
-  "./rounds.js?v=Rev2-20261219-HelpFlow-076",
-  "./scoreboard-app.js?v=Rev2-20261219-HelpFlow-076",
-  "./scoreboard-guest.js?v=Rev2-20261219-HelpFlow-076",
-  "./scoreboard-reference.css?v=Rev2-20261219-HelpFlow-076",
-  "./scoreboard-walkthrough.js?v=Rev2-20261219-HelpFlow-076",
-  "./scoreboard/index.html?v=Rev2-20261219-HelpFlow-076",
-  "./scoring.js?v=Rev2-20261219-HelpFlow-076",
-  "./scs-api.js?v=Rev2-20261219-HelpFlow-076",
-  "./settings.js?v=Rev2-20261219-HelpFlow-076",
-  "./shared-court-popup.js?v=Rev2-20261219-HelpFlow-076",
-  "./shared-match-center.js?v=Rev2-20261219-HelpFlow-076",
-  "./single-login.js?v=Rev2-20261219-HelpFlow-076",
-  "./slot-options.js?v=Rev2-20261219-HelpFlow-076",
-  "./slots.js?v=Rev2-20261219-HelpFlow-076",
-  "./snapshot.js?v=Rev2-20261219-HelpFlow-076",
-  "./sport-context.js?v=Rev2-20261219-HelpFlow-076",
-  "./sport-pwa.js?v=Rev2-20261219-HelpFlow-076",
-  "./sport-theme.js?v=Rev2-20261219-HelpFlow-076",
-  "./standalone-scoring.js?v=Rev2-20261219-HelpFlow-076",
-  "./subscription.js?v=Rev2-20261219-HelpFlow-076",
-  "./summary.js?v=Rev2-20261219-HelpFlow-076",
-  "./supabase.js?v=Rev2-20261219-HelpFlow-076",
-  "./team-tournament.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-assignment-order.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-bracket.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-courts.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-drive-backup.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-engine.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-entry.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-local.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-player-level.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-players-page.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-rev1.css?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-score-sync.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournament-team-picker.js?v=Rev2-20261219-HelpFlow-076",
-  "./tournaments/index.html?v=Rev2-20261219-HelpFlow-076",
-  "./unfinished-rounds.js?v=Rev2-20261219-HelpFlow-076",
-  "./v2-session.js?v=Rev2-20261219-HelpFlow-076",
-  "./viewer.js?v=Rev2-20261219-HelpFlow-076",
-  "./workspace-bounds.js?v=Rev2-20261219-HelpFlow-076",
-  "./workspace-help.js?v=Rev2-20261219-HelpFlow-076"
+  "./HomeScreen.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./account-status.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./app-update.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./app.css?v=Rev2-20261219-IncrementalUpdate-077",
+  "./auth.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./authUI.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./badminton/index.html?v=Rev2-20261219-IncrementalUpdate-077",
+  "./club-sport.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./court-center.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./dashboard.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./engjap.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./event-court-pool.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./full-schedule.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./games.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./group-tournament.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./help.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./importPlayers.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./index.html?v=Rev2-20261219-IncrementalUpdate-077",
+  "./knockout-walkthrough.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./main.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./mbm.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./member-home-empty.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./notifications.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./offline-db.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./offline-rounds.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./pickleball-scoring.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./pickleball/index.html?v=Rev2-20261219-IncrementalUpdate-077",
+  "./players.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./profile.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./qrcode-generator.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./report.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./role-workspaces.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./round-assistant.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./round-storage.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./round-walkthrough.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./rounds.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./scoreboard-app.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./scoreboard-guest.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./scoreboard-reference.css?v=Rev2-20261219-IncrementalUpdate-077",
+  "./scoreboard-walkthrough.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./scoreboard/index.html?v=Rev2-20261219-IncrementalUpdate-077",
+  "./scoring.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./scs-api.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./settings.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./shared-court-popup.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./shared-match-center.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./single-login.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./slot-options.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./slots.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./snapshot.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./sport-context.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./sport-pwa.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./sport-theme.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./standalone-scoring.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./subscription.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./summary.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./supabase.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./team-tournament.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-assignment-order.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-bracket.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-courts.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-drive-backup.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-engine.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-entry.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-local.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-player-level.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-players-page.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-rev1.css?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-score-sync.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournament-team-picker.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./tournaments/index.html?v=Rev2-20261219-IncrementalUpdate-077",
+  "./unfinished-rounds.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./v2-session.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./viewer.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./workspace-bounds.js?v=Rev2-20261219-IncrementalUpdate-077",
+  "./workspace-help.js?v=Rev2-20261219-IncrementalUpdate-077"
 ];
 
 const ASSETS = [
-  './v2-session.js?v=Rev2-20261219-HelpFlow-076','./qrcode-generator.js?v=Rev2-20261219-HelpFlow-076',
-  './tournament-entry.js?v=Rev2-20261219-HelpFlow-076',
-  './scoreboard-guest.js?v=Rev2-20261219-HelpFlow-076',
-  './app-update.js?v=Rev2-20261219-HelpFlow-076',
-  './scoreboard-reference.css?v=Rev2-20261219-HelpFlow-076',
-  './scoreboard-app.js?v=Rev2-20261219-HelpFlow-076',
-  './tournament-assignment-order.js?v=Rev2-20261219-HelpFlow-076', './tournament-rev1.css?v=Rev2-20261219-HelpFlow-076',
-  './tournament-local.js?v=Rev2-20261219-HelpFlow-076',
-  './workspace-bounds.js?v=Rev2-20261219-HelpFlow-076', './tournament-score-sync.js?v=Rev2-20261219-HelpFlow-076', './tournament-drive-backup.js?v=Rev2-20261219-HelpFlow-076', './tournament-courts.js?v=Rev2-20261219-HelpFlow-076', './event-court-pool.js?v=Rev2-20261219-HelpFlow-076',
-  './sport-context.js?v=Rev2-20261219-HelpFlow-076', './single-login.js?v=Rev2-20261219-HelpFlow-076', './scoreboard-app.js?v=Rev2-20261219-HelpFlow-076', './sport-pwa.js?v=Rev2-20261219-HelpFlow-076', './slot-options.js?v=Rev2-20261219-HelpFlow-076',
-  './badminton/index.html?v=Rev2-20261219-HelpFlow-076', './pickleball/index.html?v=Rev2-20261219-HelpFlow-076', './scoreboard/index.html?v=Rev2-20261219-HelpFlow-076', './tournaments/index.html?v=Rev2-20261219-HelpFlow-076',
+  './v2-session.js?v=Rev2-20261219-IncrementalUpdate-077','./qrcode-generator.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './tournament-entry.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './scoreboard-guest.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './app-update.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './scoreboard-reference.css?v=Rev2-20261219-IncrementalUpdate-077',
+  './scoreboard-app.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './tournament-assignment-order.js?v=Rev2-20261219-IncrementalUpdate-077', './tournament-rev1.css?v=Rev2-20261219-IncrementalUpdate-077',
+  './tournament-local.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './workspace-bounds.js?v=Rev2-20261219-IncrementalUpdate-077', './tournament-score-sync.js?v=Rev2-20261219-IncrementalUpdate-077', './tournament-drive-backup.js?v=Rev2-20261219-IncrementalUpdate-077', './tournament-courts.js?v=Rev2-20261219-IncrementalUpdate-077', './event-court-pool.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './sport-context.js?v=Rev2-20261219-IncrementalUpdate-077', './single-login.js?v=Rev2-20261219-IncrementalUpdate-077', './scoreboard-app.js?v=Rev2-20261219-IncrementalUpdate-077', './sport-pwa.js?v=Rev2-20261219-IncrementalUpdate-077', './slot-options.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './badminton/index.html?v=Rev2-20261219-IncrementalUpdate-077', './pickleball/index.html?v=Rev2-20261219-IncrementalUpdate-077', './scoreboard/index.html?v=Rev2-20261219-IncrementalUpdate-077', './tournaments/index.html?v=Rev2-20261219-IncrementalUpdate-077',
   './badminton/manifest.json?v=V939', './pickleball/manifest.json?v=V939', './scoreboard/manifest.json?v=V965-R3', './tournaments/manifest.json?v=V965-R3',
   ...['badminton','pickleball','scoreboard','tournaments'].flatMap(sport=>['180','192','512','maskable-512'].map(size=>'./'+sport+'/icon-'+size+'.png?v='+(sport==='scoreboard'||sport==='tournaments'?'V965-R3':'V939'))),
-  './club-sport.js?v=Rev2-20261219-HelpFlow-076',
-  './app.css?v=Rev2-20261219-HelpFlow-076', './round-storage.js?v=Rev2-20261219-HelpFlow-076',
+  './club-sport.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './app.css?v=Rev2-20261219-IncrementalUpdate-077', './round-storage.js?v=Rev2-20261219-IncrementalUpdate-077',
   './scs-icon-180.png?v=V921', './scs-icon-192.png?v=V921', './scs-icon-512.png?v=V921', './scs-icon-maskable-512.png?v=V921',
-  './sport-theme.js?v=Rev2-20261219-HelpFlow-076',
+  './sport-theme.js?v=Rev2-20261219-IncrementalUpdate-077',
   APP_SHELL,
-  './shared-court-popup.js?v=Rev2-20261219-HelpFlow-076', './scs-api.js?v=Rev2-20261219-HelpFlow-076', './tournament-engine.js?v=Rev2-20261219-HelpFlow-076', './team-tournament.js?v=Rev2-20261219-HelpFlow-076', './shared-match-center.js?v=Rev2-20261219-HelpFlow-076', './group-tournament.js?v=Rev2-20261219-HelpFlow-076', './tournament-team-picker.js?v=Rev2-20261219-HelpFlow-076', './tournament-players-page.js?v=Rev2-20261219-HelpFlow-076', './tournament-bracket.js?v=Rev2-20261219-HelpFlow-076', './pickleball-scoring.js?v=Rev2-20261219-HelpFlow-076', './scoring.js?v=Rev2-20261219-HelpFlow-076', './standalone-scoring.js?v=Rev2-20261219-HelpFlow-076', './court-center.js?v=Rev2-20261219-HelpFlow-076', './offline-db.js?v=Rev2-20261219-HelpFlow-076', './full-schedule.js?v=Rev2-20261219-HelpFlow-076', './snapshot.js?v=Rev2-20261219-HelpFlow-076', './unfinished-rounds.js?v=Rev2-20261219-HelpFlow-076', './supabase.js?v=Rev2-20261219-HelpFlow-076', './auth.js?v=Rev2-20261219-HelpFlow-076',
-  './authUI.js?v=Rev2-20261219-HelpFlow-076', './subscription.js?v=Rev2-20261219-HelpFlow-076', './HomeScreen.js?v=Rev2-20261219-HelpFlow-076', './role-workspaces.js?v=Rev2-20261219-HelpFlow-076', './round-walkthrough.js?v=Rev2-20261219-HelpFlow-076', './scoreboard-walkthrough.js?v=Rev2-20261219-HelpFlow-076', './knockout-walkthrough.js?v=Rev2-20261219-HelpFlow-076', './workspace-help.js?v=Rev2-20261219-HelpFlow-076', './member-home-empty.js?v=Rev2-20261219-HelpFlow-076',
-  './engjap.js?v=Rev2-20261219-HelpFlow-076', './main.js?v=Rev2-20261219-HelpFlow-076', './games.js?v=Rev2-20261219-HelpFlow-076',
-  './round-assistant.js?v=Rev2-20261219-HelpFlow-076', './offline-rounds.js?v=Rev2-20261219-HelpFlow-076', './rounds.js?v=Rev2-20261219-HelpFlow-076', './mbm.js?v=Rev2-20261219-HelpFlow-076', './players.js?v=Rev2-20261219-HelpFlow-076',
-  './importPlayers.js?v=Rev2-20261219-HelpFlow-076', './settings.js?v=Rev2-20261219-HelpFlow-076', './summary.js?v=Rev2-20261219-HelpFlow-076',
-  './help.js?v=Rev2-20261219-HelpFlow-076', './profile.js?v=Rev2-20261219-HelpFlow-076', './account-status.js?v=Rev2-20261219-HelpFlow-076', './dashboard.js?v=Rev2-20261219-HelpFlow-076',
-  './slots.js?v=Rev2-20261219-HelpFlow-076', './notifications.js?v=Rev2-20261219-HelpFlow-076', './viewer.js?v=Rev2-20261219-HelpFlow-076',
-  './report.js?v=Rev2-20261219-HelpFlow-076', './manifest.json?v=V921',
+  './shared-court-popup.js?v=Rev2-20261219-IncrementalUpdate-077', './scs-api.js?v=Rev2-20261219-IncrementalUpdate-077', './tournament-engine.js?v=Rev2-20261219-IncrementalUpdate-077', './team-tournament.js?v=Rev2-20261219-IncrementalUpdate-077', './shared-match-center.js?v=Rev2-20261219-IncrementalUpdate-077', './group-tournament.js?v=Rev2-20261219-IncrementalUpdate-077', './tournament-team-picker.js?v=Rev2-20261219-IncrementalUpdate-077', './tournament-players-page.js?v=Rev2-20261219-IncrementalUpdate-077', './tournament-bracket.js?v=Rev2-20261219-IncrementalUpdate-077', './pickleball-scoring.js?v=Rev2-20261219-IncrementalUpdate-077', './scoring.js?v=Rev2-20261219-IncrementalUpdate-077', './standalone-scoring.js?v=Rev2-20261219-IncrementalUpdate-077', './court-center.js?v=Rev2-20261219-IncrementalUpdate-077', './offline-db.js?v=Rev2-20261219-IncrementalUpdate-077', './full-schedule.js?v=Rev2-20261219-IncrementalUpdate-077', './snapshot.js?v=Rev2-20261219-IncrementalUpdate-077', './unfinished-rounds.js?v=Rev2-20261219-IncrementalUpdate-077', './supabase.js?v=Rev2-20261219-IncrementalUpdate-077', './auth.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './authUI.js?v=Rev2-20261219-IncrementalUpdate-077', './subscription.js?v=Rev2-20261219-IncrementalUpdate-077', './HomeScreen.js?v=Rev2-20261219-IncrementalUpdate-077', './role-workspaces.js?v=Rev2-20261219-IncrementalUpdate-077', './round-walkthrough.js?v=Rev2-20261219-IncrementalUpdate-077', './scoreboard-walkthrough.js?v=Rev2-20261219-IncrementalUpdate-077', './knockout-walkthrough.js?v=Rev2-20261219-IncrementalUpdate-077', './workspace-help.js?v=Rev2-20261219-IncrementalUpdate-077', './member-home-empty.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './engjap.js?v=Rev2-20261219-IncrementalUpdate-077', './main.js?v=Rev2-20261219-IncrementalUpdate-077', './games.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './round-assistant.js?v=Rev2-20261219-IncrementalUpdate-077', './offline-rounds.js?v=Rev2-20261219-IncrementalUpdate-077', './rounds.js?v=Rev2-20261219-IncrementalUpdate-077', './mbm.js?v=Rev2-20261219-IncrementalUpdate-077', './players.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './importPlayers.js?v=Rev2-20261219-IncrementalUpdate-077', './settings.js?v=Rev2-20261219-IncrementalUpdate-077', './summary.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './help.js?v=Rev2-20261219-IncrementalUpdate-077', './profile.js?v=Rev2-20261219-IncrementalUpdate-077', './account-status.js?v=Rev2-20261219-IncrementalUpdate-077', './dashboard.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './slots.js?v=Rev2-20261219-IncrementalUpdate-077', './notifications.js?v=Rev2-20261219-IncrementalUpdate-077', './viewer.js?v=Rev2-20261219-IncrementalUpdate-077',
+  './report.js?v=Rev2-20261219-IncrementalUpdate-077', './manifest.json?v=V921',
   './male.png?v=V149', './female.png?v=V149', './win-cup.png?v=V149',
   './welcome-default-myhub.png?v=V149', './welcome-default-round-manager.png?v=V149', './welcome-default-slot-manager.png?v=V149',
   './lock.png?v=V149', './unlock.png?v=V149', './icon-192.png?v=V921',
@@ -119,65 +119,206 @@ const ASSETS = [
   './help_kr.json?v=V149', './help_zh.json?v=V149', './help_vi.json?v=V149'
 ];
 
-// Limit parallel downloads on mobile and retry transient network/CDN errors.
-// A failed download never activates a partial release or touches local data.
+// A required file may be copied from an earlier installation only if its
+// SHA-256 matches this release. Run tools/refresh-release-digests.py from
+// the full repository after editing code or bumping the release.
+// This avoids downloading the whole app again without mixing versions.
+const REQUIRED_DIGESTS = /* RELEASE_DIGESTS_START */ {
+  "HomeScreen.js": "6558bae83e53907b2662ad7f58042605308db4ec8ac375496d7d8439467f6a33",
+  "account-status.js": "8ca194a4d06d4bac00c96f1b1aee234b0e87a80168011441c2464d13384aabf9",
+  "app-update.js": "e34e44c6a3b61632bd99333012da451d2772d2e5ae97d3b8c0ef6b575a18a93e",
+  "app.css": "fe3ed351ca5b2b3662a72e9606aa87bf5b2e9c5b09eacc8b5d52e229cb5f0ca3",
+  "auth.js": "c01ba802dd872fae86a2c5a01cbe1080cf53acc67335621fe4d186ab267e4e7d",
+  "authUI.js": "b9f7aff305333a7eff11a244e5d51e164d693a2ca4e3e9a3d38438317ed38931",
+  "badminton/index.html": "d7f12fe01d9e89b69ca64f8f42cdf28f0810c2a1643197aad761590dc67d9435",
+  "club-sport.js": "e61c2532b5a5f329e5906e63b0f065ccda8dfae0fc545d85f4269f0ffb787abc",
+  "court-center.js": "820d97d32a6060d32ce408dac6103fa4b4ed1c1b61c42c71a5d5a14893c4748e",
+  "dashboard.js": "eb62ecf906b3321bbc9ca5a79337ed049a2098ada837456fa1ce5f02427a8156",
+  "engjap.js": "2410fd5f4a5cccbff078ddb603de869ba1733171915cc8ff6311bdefb5d9fc22",
+  "event-court-pool.js": "23dca822b4ec5cc9789953b71edf51b08b0f34b39dfc48725847a64f9fc3c71d",
+  "full-schedule.js": "a56784f9e299d2d2f32b08e31364c432db57edbec029fa21a037efad576ee1f2",
+  "games.js": "bef0bfa664a89dacac4fdd69c8c2341856a6aafe74a142c07bc0bb3e5a393188",
+  "group-tournament.js": "ec2f61a6b906337b156cd22f66322f94437b60ed9094f99628ae600ce5ffe0b3",
+  "help.js": "07a1a10adc07e00d4b4fcb5b53ff442d16fc4ad073613d03565b57897b37d320",
+  "importPlayers.js": "3448bd9f299a87b21f459f20a2d563ed7a8a2e34bc68affeef96cf1d390d0e66",
+  "index.html": "5661d9204bd75f921c712143c4a83b82d09bac32b82b011b5805c782ef38679b",
+  "knockout-walkthrough.js": "4b2d3491049a3278c5ed95e6cc53ff3de5387abfeb26cea16a0c3996c9a11a21",
+  "main.js": "2a7e4ed412b9f30504c7c145685f7dd21a2dac8e9f9061d0dccfe95953270662",
+  "mbm.js": "df5ad36f41f886795b86bd3c00558ad9ec9d5b950959b46f94365e706b1440dc",
+  "member-home-empty.js": "c08e0a4ec7dd582df105c7dfa3f9d11a79c9e26eacd17e4a8b49ca6ac9bf721c",
+  "notifications.js": "535bd644f8159a074c8000213c84251b3225ab3faff38c522d4d0b2a28ed41c4",
+  "offline-db.js": "bef19bb967ae3b260dc87bcefa951eed4eec3fb24b1712216a0288226f20e70a",
+  "offline-rounds.js": "d0abb6f7530d300d611e4a2210ab97a5b6f97da86509d0f2a1b585d303ee3a15",
+  "pickleball-scoring.js": "744acc7db49fdd98ec334d2491bcbc569de99af74f934f559850261d914f3d72",
+  "pickleball/index.html": "1bbc3c3a5d05cd8b6f94df09f163e4e98ecfc50a922e6d2a97986043d593d18d",
+  "players.js": "15e84f462075c190e953cbce5a228eced20eaa601743c949c3453607b5e75ddc",
+  "profile.js": "7d5733f8b2b7e6450af0de410a00d728c8443ec109c8679bdab9396e68f80a2e",
+  "qrcode-generator.js": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780",
+  "report.js": "360ecb9a341ea49963fce5b54acd17ba5e1277dd4101f5cc39dc4fb62b0a88d8",
+  "role-workspaces.js": "4508880072993ed09c6b66b0df9ce14a1b2d81afe91eaeab69be162441e724f2",
+  "round-assistant.js": "5193b6402fd09a3cbf6766d7967bbbc92b34274df7ffa9e0072a8bf1d47e223e",
+  "round-storage.js": "b5b9973dfdca14c449caedc50d9abb5d5f2f0bcd8b30ddef540519e8500adf0d",
+  "round-walkthrough.js": "0f47f8218580d672b17ec3c5873756018f40ba4ada64c6e6ec657c69799b5101",
+  "rounds.js": "425276eb9c5103efd91e7fa8716c39f2e7829601a0c10739d6e425bf91d0719f",
+  "scoreboard-app.js": "16ccc6087687ff7122b2bf39c2d9b647565077a495b5902ff0b20cf6952ba2e2",
+  "scoreboard-guest.js": "faa21e89442aebb2f1d81b7008467ec7b825703701ee660d80493be6d29178d1",
+  "scoreboard-reference.css": "a80b00b94ee9d40c5ea9d97b5839e55a4893c5effb6618aa520ca83099a54cfe",
+  "scoreboard-walkthrough.js": "4ecde84bd9202f936f3acd84a81d55a5948df77b803bc6d25409721e6e92aae2",
+  "scoreboard/index.html": "91c0ff8dd0df8bf48ebffb3173e901091cc26fc39e2836b3d0c50c70b912bbc1",
+  "scoring.js": "0affe3f71308dea8ac05301987a2517b72f3de9b07ac2d5fd00d1b2bd8b5edc9",
+  "scs-api.js": "b13edaf2c76cd650940078666c98a5c445b6011a7916b9ca47abf777056f180c",
+  "settings.js": "9bee59f224a9f731e4f67404ab18d7ebf8a63aa323ed11e3aafb1b285728b4ae",
+  "shared-court-popup.js": "2a6e063382cd19370cdaff5c95f9e8fbc52a39f6bbb73c78398ef549a2e2b285",
+  "shared-match-center.js": "16a973fab697e64a0fda13bbb29b8090dba63e7fa141a6b6d042ea189412d043",
+  "single-login.js": "8453f6a33d4d48800c000850069d8796039dde6b7e5835a29a589758412429b3",
+  "slot-options.js": "ea729b42bd6089660b7c9815a3bff56739ffdfdbe407af8544d95b2ff3710242",
+  "slots.js": "0caf6a0250dd51bc66095b58e28309bbc67ff910263ae089c366b8b65e501d3e",
+  "snapshot.js": "84010b237e7b3e43bbe8be8119b6fcb21585a10bd11c574cbf24c5f2c28d7837",
+  "sport-context.js": "a002772abfa20cae1f2cdf6687554042601e097f95e0fbe8829cefd039109d4e",
+  "sport-pwa.js": "69ea402061da5de105b0135496b76a47e897f67478e770f07ce3564bd4f39991",
+  "sport-theme.js": "bb804e1a20eccb98a6d513e41f6e7f8a05a5714a314b1134dfa5ff5bca91b636",
+  "standalone-scoring.js": "a41ee5557d6ce4f93396f3920a416734882682b7cc93869b91f24d9b1c70e671",
+  "subscription.js": "3f9d449af7b753f4c9007d04e52014e459bef9efd28948f78496369c0de3b7ca",
+  "summary.js": "e4f1d351f4224d7a70bd3280f69e2b522716f3bd8aca8bebf48be3ebcd049327",
+  "supabase.js": "47e797a4d084b44a1bc52bece09b4965c365522b0f1d9392bf73c3f5d5308d10",
+  "team-tournament.js": "5b87599b60f909bad8bbfac6529355dab93c5e76717b41bc5c2da26ef6473846",
+  "tournament-assignment-order.js": "8d8c25f23b205d3459b30059fb73227ab38ef5a319d3c41c4451c0bb48987171",
+  "tournament-bracket.js": "e958f71c28c111dfebbd80bb18021c342302ac4d7a58e139cb880c8d8fb3d544",
+  "tournament-courts.js": "7c79365e1f2dead1a5bea4b968935098e2f5de09250457948a216d29556b4982",
+  "tournament-drive-backup.js": "7083a3da8e1a8e3c211c6ea4a25301a4198711f248e8b54aeb3b028e5c0bd8f0",
+  "tournament-engine.js": "6532611745977d52dbe7b07189af551f98753498025e6b5ccbfdaef72e107fa6",
+  "tournament-entry.js": "a42ebc8d2a146fab68c3e93bf7954c94474227024991f054fe498b06c64d85b8",
+  "tournament-local.js": "4b73d11ee45d054fa3ad59b1f53f9fa6b89efaad7975d43068a55ee3c746446f",
+  "tournament-player-level.js": "a147dd5d66269251b1a8c93872cd85b98ba061e3c8265df5dcf2ac18e67274cf",
+  "tournament-players-page.js": "dc280b3a701c987cbd2cba8f7211d4971225327ba331703637167da024cdf3d2",
+  "tournament-rev1.css": "d36f90a8938827cc8117124517bb9eaea6df3c6db0326a39e9ac3ec93c489c23",
+  "tournament-score-sync.js": "58dd71d78cf148aeb98b393c5dd43385ca64ce111d2cdca804a254b5eb84fb66",
+  "tournament-team-picker.js": "3836d8020ff5e7a8d68e683f016a2b2fdd3f30fb9f8cb4f110664125a85097f2",
+  "tournaments/index.html": "2097d3f28a9715a1429be2349f59e91b383d8c53c092bac0c834fe6c44f1ed9d",
+  "unfinished-rounds.js": "f9cd3c0a9263d6bec643b76984e89eecd6a0a2d0a017414136a8be0c87307059",
+  "v2-session.js": "ebccd85a04707a88c21ac01cc3bf28ead70efda4b11674689230db83a6bfdd13",
+  "viewer.js": "9999a4bf7cd1d6c52546d6fbfe77bd119f900018bccd8267aeb0ad5e1beb1311",
+  "workspace-bounds.js": "c3a260567b54f85621c69abeecdcac5f840f56822b4869659f3538932d7c053c",
+  "workspace-help.js": "f66dca7edda2e1751d13a9881d05ea38ec15f5467c02480548bf4f2c6959362e"
+} /* RELEASE_DIGESTS_END */;
 const DOWNLOAD_PARALLEL = 6;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const assetAddress = url => new URL(url, APP_BASE).href;
+const assetName = url => url.split('?')[0].replace(/^\.\//, '');
 function isReleaseShell(url) {
   return url.includes('/index.html?');
 }
-async function downloadAsset(cache, url, required) {
+async function validateRequired(response, url) {
+  if (!response || !response.ok) throw Error('HTTP ' + (response?.status || 'unavailable'));
+  const expected = REQUIRED_DIGESTS[assetName(url)];
+  if (!expected) throw Error('Missing release checksum');
+  if (isReleaseShell(url)) {
+    const html = await response.clone().text();
+    if (!html.includes('name="scs-release" content="' + RELEASE + '"')) throw Error('Release not yet available');
+  } else if (/\.(?:js|css)\?/i.test(url) && /text\/html/i.test(response.headers.get('content-type') || '')) {
+    throw Error('Received a page instead of an app file');
+  }
+  const digest = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
+  const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2,'0')).join('');
+  if (actual !== expected) throw Error('Release checksum mismatch');
+}
+async function reuseAsset(cache, previousCaches, url, required) {
+  const address = assetAddress(url);
+  const current = await cache.match(address);
+  if (current) {
+    try { if (required) await validateRequired(current, url); else if (!current.ok) throw Error('Invalid cached file'); return true; }
+    catch (_) { /* Re-download an incomplete or stale cached copy. */ }
+  }
+  // Old HTML shells cannot match the new version. Avoid opening and hashing
+  // them repeatedly; only the exact current-release cache may resume a shell.
+  if (required && isReleaseShell(url)) return false;
+  for (const previous of previousCaches) {
+    try {
+      const response = await previous.match(address, {ignoreSearch:required});
+      if (!response || !response.ok) continue;
+      if (required) await validateRequired(response, url);
+      await cache.put(address, response);
+      return true;
+    } catch (_) { /* Never reuse bytes which cannot be verified and copied. */ }
+  }
+  return false;
+}
+async function downloadAsset(cache, previousCaches, url, required, allowNetwork=true) {
+  try { if (await reuseAsset(cache, previousCaches, url, required)) return 'reused'; }
+  catch (error) { if (!required) return 'deferred'; /* Retry through the network if the cache lookup failed. */ }
+  if (!allowNetwork) return 'deferred';
   const attempts = required ? 3 : 1;
   let lastError;
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt) await sleep(700 * Math.pow(2, attempt - 1));
     const address = new URL(url, APP_BASE);
-    // A retry uses a fresh URL to avoid a stale intermediary response.
     if (attempt) address.searchParams.set('_scs_retry', Date.now() + '-' + attempt);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), required ? 20000 : 8000);
+    const timeout = setTimeout(() => controller.abort(), required ? 25000 : 8000);
     try {
       const response = await fetch(new Request(address.href, {cache:'reload', signal:controller.signal}));
       if (!response.ok) throw Error('HTTP ' + response.status);
-      if (required && isReleaseShell(url)) {
-        const html = await response.clone().text();
-        if (!html.includes('name="scs-release" content="' + RELEASE + '"')) throw Error('Release not yet available');
-      } else if (required && /\.(?:js|css)\?/i.test(url) && /text\/html/i.test(response.headers.get('content-type') || '')) {
-        throw Error('Received a page instead of an app file');
-      }
-      // Cache under the canonical release URL, not the retry URL.
-      await cache.put(url, response);
-      return;
+      if (required) await validateRequired(response, url);
+      await cache.put(assetAddress(url), response);
+      return 'downloaded';
     } catch (error) {
       lastError = error;
       if (attempt + 1 < attempts) console.warn('Retrying SCS app asset:', url, error.message);
     } finally { clearTimeout(timeout); }
   }
-  if (required) throw Error('Required app asset unavailable: ' + url + ' (' + (lastError?.message || 'network error') + ')');
+  if (required) {
+    const error = Error('Required app asset unavailable: ' + url + ' (' + (lastError?.message || 'network error') + ')');
+    error.asset = assetName(url);
+    throw error;
+  }
+  return 'deferred';
 }
-async function downloadBatch(cache, urls, required) {
-  let next = 0, failure;
+async function downloadBatch(cache, previousCaches, urls, required, allowNetwork=true) {
+  let next = 0, failure, counts = {reused:0,downloaded:0,deferred:0};
   await Promise.all(Array.from({length: Math.min(DOWNLOAD_PARALLEL, urls.length)}, async () => {
     while (!failure && next < urls.length) {
       const url = urls[next++];
-      try { await downloadAsset(cache, url, required); }
+      try { counts[await downloadAsset(cache, previousCaches, url, required, allowNetwork)]++; }
       catch (error) { failure = error; }
     }
   }));
   if (failure) throw failure;
+  return counts;
+}
+async function reportUpdateFailure(error) {
+  try {
+    const clients = await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    for (const client of clients) {
+      const address = new URL(client.url);
+      if (address.origin===APP_BASE.origin && address.pathname.startsWith(APP_BASE.pathname)) {
+        client.postMessage({type:'SCS_UPDATE_FAILED',release:RELEASE,asset:error.asset||null});
+      }
+    }
+  } catch (_) {}
 }
 self.addEventListener('install', function(event) {
   event.waitUntil((async function(){
     const cache = await caches.open(CACHE_NAME);
     const required = [...new Set(REQUIRED)];
-    // Confirm all published shells before downloading code. During a Pages
-    // rollout, a stale shell causes a retry rather than a mixed installation.
     try {
-      await downloadBatch(cache, required.filter(isReleaseShell), true);
-      await downloadBatch(cache, required.filter(url => !isReleaseShell(url)), true);
-      await downloadBatch(cache, [...new Set(ASSETS)].filter(url => !required.includes(url)), false);
+      const oldKeys = (await caches.keys()).filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).reverse();
+      // Prefer recent partial downloads and the oldest retained release. A long
+      // history of failed installs must not make each lookup unbounded.
+      const candidates = [...new Set([...oldKeys.slice(0,5), ...oldKeys.slice(-1)])];
+      const previousCaches = (await Promise.all(candidates.map(async key => {
+        try { return await caches.open(key); } catch (_) { return null; }
+      }))).filter(Boolean);
+      // Confirm new HTML first. A CDN serving an older release cannot result
+      // in a mixed install even when old code is available locally.
+      const shells = await downloadBatch(cache, previousCaches, required.filter(isReleaseShell), true);
+      const code = await downloadBatch(cache, previousCaches, required.filter(url => !isReleaseShell(url)), true);
+      // During an update copy existing optional assets, but do not hold a new
+      // release waiting for icons or help files. Missing media load on demand.
+      await downloadBatch(cache, previousCaches, [...new Set(ASSETS)].filter(url => !required.includes(url)), false, !self.registration.active);
+      console.info('SCS app release verified:', RELEASE, {reused:shells.reused+code.reused,downloaded:shells.downloaded+code.downloaded});
     } catch (error) {
       console.error('SCS update incomplete; retaining the active release:', error.message);
+      await reportUpdateFailure(error);
       throw error;
     }
   })());
@@ -213,16 +354,16 @@ self.addEventListener('fetch', function(event) {
     const shell=isNavigation?sportShell(event.request.url):null;
     const code=/\.(?:js|css)$/i.test(address.pathname);
     // Keep the installed shell and its code together until the user accepts an update.
-    if(shell){const saved=await cache.match(shell);if(saved)return saved;}
+    if(shell){const saved=await cache.match(assetAddress(shell));if(saved)return saved;}
     if(code&&address.searchParams.get('v')===RELEASE){const saved=await cache.match(event.request);if(saved)return saved;}
     try {
       const response=await fetch(event.request,{cache:'no-store'});
       if(response&&response.ok&&response.type==='basic'){
-        if(!isNavigation||shell)await cache.put(shell||event.request,response.clone());
+        if(!isNavigation||shell)await cache.put(shell?assetAddress(shell):event.request,response.clone());
       }
       return response;
     } catch(error) {
-      if(isNavigation)return shell?(await cache.match(shell))||Response.error():Response.error();
+      if(isNavigation)return shell?(await cache.match(assetAddress(shell)))||Response.error():Response.error();
       const exact=await cache.match(event.request);if(exact)return exact;
       // Never fall back to a different JS/CSS release. Images and other media can use old query keys.
       return code?Response.error():(await cache.match(event.request,{ignoreSearch:true}))||Response.error();
