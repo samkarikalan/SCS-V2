@@ -18,19 +18,25 @@ const guides={
  round:{title:'Round Manager',steps:['Follow the highlighted controls in Round Manager.','Choose Normal Mode to select registered players, or Quick Mode to enter player counts.','Choose the format and courts, generate if using Quick Mode, then start rounds.','The guide waits for your clicks. Press Escape to stop.'],action:'Start Guide',run:()=>{if(!(frontPage?window.SCSRoundGuide.replay():window.SCSRoundGuide.startFromWorkspace()))window.alert('Finish the current round session before starting the guide.');}},
  register:{title:'Register Players',steps:['Open Players Manager and choose Register / Add Player.','Enter the player details and choose the correct gender.','Save the player, or use the existing import option to register several players.'],action:'Open Players Manager',run:()=>role()==='tournament'?window.scsTournamentManagerPlayers():window.scsRoleMenuNavigate('players')},
  slot:{title:'Slot Manager',steps:['Open Slot Manager and choose Add Slot.','Choose the date, time and courts, then review the player and booking settings.','Save or publish the slot when ready.'],action:'Open Slot Manager',run:()=>window.scsRoleMenuNavigate('slots')},
- knockout:{title:'Knockout Event',steps:['Follow the highlighted controls to choose a tournament and add a Knockout event.','Select players, form teams, confirm the pattern and generate fixtures.','Review the event settings, then start the event. The guide waits for each action.'],action:'Start Guide',run:()=>window.SCSKnockoutGuide?.start()},
- group:{title:'Group Stage + Knockout Event',steps:['Open My Tournaments and create or open a tournament.','Add an event and choose Group Stage + Knockout.','Select players and teams, set the number of groups, then review the calculated teams per group.','Assign teams to groups and confirm the setup.','Review sets, points and courts under Event, then start. Use Group and Knockout under Draw & Results to follow progress.'],action:'Open My Tournaments',run:()=>window.scsTournamentManagerMyTournaments()}
+ create:{title:'Create Tournament & Assist',workflow:[
+ {title:'Create Tournament',text:'Enter the tournament name, courts and manager PIN.'},
+ {title:'Tournament Manager',text:'Add an event, complete Assist and publish.'},
+ {title:'Event Manager',text:'Select the published event and start live.'}
+ ],action:'Create Tournament',run:()=>window.scsTournamentManagerStart(),secondaryAction:'Open My Tournaments',secondaryRun:()=>window.scsTournamentManagerMyTournaments()}
 };
-const catalog={member:['join','round','scoreboard','slotPayment'],manager:['register','round','slot','slotPayment'],tournament:['register','knockout','group']};
+const catalog={member:['join','round','scoreboard','slotPayment'],manager:['register','round','slot','slotPayment'],tournament:['register','create']};
 let dialog,content,back,launcher,frontPage=false;
 function role(){return window.SCSRoleWorkspaces?.current?.()||document.body.dataset.scsRoleWorkspace||'member';}
 function close(){dialog?.close();if(launcher?.isConnected)launcher.focus();}
 function el(tag,text){const node=document.createElement(tag);if(text)node.textContent=text;return node;}
 function list(){back.hidden=true;content.replaceChildren();for(const id of (frontPage?['round']:(catalog[role()]||catalog.member))){const button=el('button',guides[id].title+'  ›');button.type='button';button.className='scs-help-row';button.onclick=()=>detail(id);content.append(button);}content.querySelector('button')?.focus();}
 function detail(id){const guide=guides[id];back.hidden=false;content.replaceChildren();content.append(el('h3',guide.title));const steps=el('ol');
-if(guide.flow){steps.className='scs-help-flow';steps.setAttribute('aria-label','Slot posting to payment confirmation');guide.flow.forEach((step,index)=>{const item=el('li');const expand=el('details');const summary=el('summary');summary.append(el('span',String(index+1)),el('strong',step.title));expand.append(summary,el('small',step.who),el('p',step.text));item.append(expand);steps.append(item);});}
+if(guide.workflow){steps.className='scs-help-workflow';steps.setAttribute('aria-label','Three steps to start a tournament event');guide.workflow.forEach((step,index)=>{const item=el('li');const number=el('span',String(index+1));number.className='scs-help-step-number';number.setAttribute('aria-hidden','true');const copy=el('div');copy.append(el('strong',step.title),el('p',step.text));item.append(number,copy);steps.append(item);});}
+else if(guide.flow){steps.className='scs-help-flow';steps.setAttribute('aria-label','Slot posting to payment confirmation');guide.flow.forEach((step,index)=>{const item=el('li');const expand=el('details');const summary=el('summary');summary.append(el('span',String(index+1)),el('strong',step.title));expand.append(summary,el('small',step.who),el('p',step.text));item.append(expand);steps.append(item);});}
 else guide.steps.forEach(text=>steps.append(el('li',text)));
-content.append(steps);const action=el('button',guide.action);action.type='button';action.className='scs-help-action';action.onclick=()=>{close();document.querySelectorAll('#scsPracticeSharedHeader details[open]').forEach(e=>e.open=false);guide.run();};content.append(action);action.focus();}
+content.append(steps);
+function actionButton(label,run,secondary=false){const action=el('button',label);action.type='button';action.className=secondary?'scs-help-action scs-help-secondary':'scs-help-action';action.onclick=()=>{close();document.querySelectorAll('#scsPracticeSharedHeader details[open]').forEach(e=>e.open=false);run();};content.append(action);return action;}
+const action=actionButton(guide.action,guide.run);if(guide.secondaryAction)actionButton(guide.secondaryAction,guide.secondaryRun,true);action.focus();}
 function init(){
  const style=el('style');style.textContent=`
  .scs-workspace-help{flex:0 0 44px!important;width:44px!important;min-width:44px!important;min-height:44px;border:0!important;background:transparent!important;color:#86e2e7!important;font:700 22px/1 system-ui!important;border-radius:50%!important;padding:0!important;cursor:pointer}
@@ -44,9 +50,18 @@ function init(){
  #scsWorkspaceHelp .scs-help-row{display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-bottom:1px solid #34455c;border-radius:0;padding:18px 0;font:600 16px/1.5 system-ui;cursor:pointer}
  #scsWorkspaceHelp ol{padding-left:22px}#scsWorkspaceHelp li{margin-bottom:14px;color:#c5d2e5}
  #scsWorkspaceHelp .scs-help-action{width:100%;padding:14px;border:1px solid #4e9cfa;border-radius:10px;background:#2067c4;color:white;font:600 16px system-ui;cursor:pointer}
+ #scsWorkspaceHelp .scs-help-workflow{list-style:none;display:grid;gap:10px;margin:0 0 18px;padding:0}
+ #scsWorkspaceHelp .scs-help-workflow li{display:flex;align-items:flex-start;gap:12px;margin:0;padding:14px;border:1px solid #39546f;border-radius:13px;background:#112d4a;color:#eef5ff}
+ #scsWorkspaceHelp .scs-help-workflow li:nth-child(2){background:#11453f;border-color:#3a7169}
+ #scsWorkspaceHelp .scs-help-workflow li:nth-child(3){background:#253554;border-color:#4a6085}
+ #scsWorkspaceHelp .scs-help-step-number{flex:0 0 34px;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:#ffffff18;border:1px solid #ffffff35;color:#fff;font-weight:750}
+ #scsWorkspaceHelp .scs-help-workflow strong{display:block;font-size:16px;line-height:1.3}
+ #scsWorkspaceHelp .scs-help-workflow p{margin:5px 0 0;font-size:14px;line-height:1.4;color:#cfdeeb}
+ #scsWorkspaceHelp .scs-help-secondary{margin-top:8px;background:transparent;border-color:#53779b;color:#a8d6ff}
  @media(max-width:380px){#scsTournamentPersistentHeader>span{gap:2px!important}#scsTournamentPersistentHeader .scs-workspace-help{flex-basis:36px!important;width:36px!important;min-width:36px!important}}
  `;document.head.append(style);
  dialog=el('dialog');dialog.id='scsWorkspaceHelp';dialog.setAttribute('aria-labelledby','scsWorkspaceHelpTitle');const head=el('header');back=el('button','‹');back.type='button';back.setAttribute('aria-label','Back to guides');back.onclick=list;const title=el('h2','Help');title.id='scsWorkspaceHelpTitle';const done=el('button','×');done.type='button';done.setAttribute('aria-label','Close Help');done.onclick=close;head.append(back,title,done);content=el('div');dialog.append(head,content);document.body.append(dialog);dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});
 }
-window.SCSWorkspaceHelp=Object.freeze({openGuide(id,button){if(!guides[id])return;if(!dialog)init();launcher=button;frontPage=false;window.SCSRoundGuide?.stop();window.SCSScoreboardGuide?.stop();window.SCSKnockoutGuide?.stop();if(!dialog.open)dialog.showModal();detail(id);},open(button){if(!dialog)init();launcher=button;frontPage=button?.id==='scsRoundGuideInfo';window.SCSRoundGuide?.stop();window.SCSScoreboardGuide?.stop();window.SCSKnockoutGuide?.stop();if(!dialog.open)dialog.showModal();list();},close});
+window.SCSWorkspaceHelp=Object.freeze({openGuide(id,button){if(id==='knockout'||id==='group')id='create';if(!guides[id])return;if(!dialog)init();launcher=button;frontPage=false;window.SCSRoundGuide?.stop();window.SCSScoreboardGuide?.stop();window.SCSKnockoutGuide?.stop();if(!dialog.open)dialog.showModal();detail(id);},open(button){if(!dialog)init();launcher=button;frontPage=button?.id==='scsRoundGuideInfo';window.SCSRoundGuide?.stop();window.SCSScoreboardGuide?.stop();window.SCSKnockoutGuide?.stop();if(!dialog.open)dialog.showModal();list();},close});
 })();
+
