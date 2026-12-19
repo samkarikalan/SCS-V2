@@ -105,27 +105,17 @@ api.events.eventManagerReady=function(state,format){
  if(format==='team')return Array.isArray(state.encounters)&&state.encounters.length>0;
  return false;
 };
-// The first incomplete step is the only new step that can be opened.
-api.events.assistSequence=function(ids,isComplete,published=false){
- let prefix=true;const progress=new Map();
- for(const id of ids){
-  const available=prefix,done=available&&(published||!!isComplete(id));
-  progress.set(id,{available,done});prefix=done;
- }
- return progress;
-};
 api.events.assist=function({title,steps,closeAction,statusId='',className='',intro='Complete each step to unlock the next.'}){
- return '<section class="scs-shared-assist '+esc(className)+'"><header><h2>'+esc(title)+'</h2><button type="button" data-assist-index-exit '+closeAction+'>Close</button></header>'+(intro?'<p>'+esc(intro)+'</p>':'')+(statusId?'<span id="'+esc(statusId)+'" role="status"></span>':'')+'<div class="scs-shared-assist-steps">'+steps.map((step,i)=>'<button type="button" class="scs-shared-assist-step" style="--assist-accent:'+step.color+'" '+step.action+' '+(step.available?'':'disabled')+'><strong class="scs-assist-number" aria-label="Step '+(i+1)+(step.done?', complete':'')+'">'+(step.done?'✓':i+1)+'</strong><span class="scs-assist-copy"><b>'+esc(step.name)+'</b><small>'+(step.done?'Completed':step.available?'Open step':'Complete the previous step')+'</small></span><span aria-hidden="true">'+(step.available?'›':'🔒')+'</span></button>').join('')+'</div></section>';
+ return '<section class="scs-shared-assist '+esc(className)+'"><header><h2>'+esc(title)+'</h2><button type="button" '+closeAction+'>Close</button></header>'+(intro?'<p>'+esc(intro)+'</p>':'')+(statusId?'<span id="'+esc(statusId)+'" role="status"></span>':'')+'<div class="scs-shared-assist-steps">'+steps.map((step,i)=>'<button type="button" class="scs-shared-assist-step" style="--assist-accent:'+step.color+'" '+step.action+' '+(step.available?'':'disabled')+'><strong class="scs-assist-number" aria-label="Step '+(i+1)+(step.done?', complete':'')+'">'+(step.done?'✓':i+1)+'</strong><span class="scs-assist-copy"><b>'+esc(step.name)+'</b><small>'+(step.done?'Completed':step.available?'Open step':'Complete the previous step')+'</small></span><span aria-hidden="true">'+(step.available?'›':'🔒')+'</span></button>').join('')+'</div></section>';
 };
-// Publication ends setup, not the event-manager access check. Done returns
-// to the existing role guide; starting still requires normal manager entry.
+// Publication ends setup, not the event-manager access check. Done retains
+// its original parent navigation; starting requires the normal manager entry.
 api.events.publishedHandover=function({eventName='',started=false,closeAction}){
  const event=esc(String(eventName||'').trim()||'your event');
- if(window.SCSTournamentEntry?.active?.()?.destination==='overview')closeAction='onclick="SCSTournamentEntry.exit()"';
  return '<section data-published-handover aria-label="Event published" style="box-sizing:border-box;margin:16px 0 4px;padding:16px;border:1px solid var(--scs-ui-border,var(--border,#477174));border-radius:15px;background:var(--scs-ui-surface,var(--surface,#143c3b));color:var(--scs-ui-text,var(--text,#fff));overflow-wrap:anywhere">'+
  '<div role="status" style="display:flex;gap:12px;align-items:center;text-align:left"><span aria-hidden="true" style="display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:50%;background:#15803d;color:#fff;font-size:25px;font-weight:800">✓</span><div style="min-width:0"><strong style="display:block;font-size:19px;line-height:1.3">Event published successfully</strong></div></div>'+
  '<p style="margin:14px 0 16px;text-align:left;font-size:16px;line-height:1.45">Access <b>'+event+'</b> from <b>Event Manager</b>'+(started?'.':' and start live.')+'</p>'+
- '<button type="button" data-assist-index-exit class="scs-gt-primary" style="display:block;width:100%;min-height:48px;margin:0;box-sizing:border-box" '+closeAction+'>Done</button></section>';
+ '<button type="button" class="scs-gt-primary" style="display:block;width:100%;min-height:48px;margin:0;box-sizing:border-box" '+closeAction+'>Done</button></section>';
 };
 api.events.revealPublishedHandover=function(root){
  // Run after the existing viewport restore, for a newly confirmed publication
@@ -426,25 +416,6 @@ api.eventIdentity=(()=>{
   const parent=root._scsSwipeContext?.parent;
   return !!(entry?.exit&&parent&&entry.forParent?.(parent));
  }
- // Resolve the same visible workspace for the header and its back action.
- function activeTournamentRoot(){let active=null;for(const id of ['scsGroupTournament','scsTeamTournament','scsTournamentOverlay']){const root=document.getElementById(id);if(root&&!root.hidden&&getComputedStyle(root).display!=='none')active=root;}return active;}
- function assistIndexExit(root){return root?.dataset.assistOnly==='true'?root.querySelector('[data-assist-index-exit]'):null;}
- function goBack(){
-  const root=activeTournamentRoot();if(!root)return;
-  if(root.dataset.assistOnly==='true'){
-   // On the Assist index, Back is equivalent to Done (including the
-   // published handover to the manager guide). Never reopen the same index.
-   const exit=assistIndexExit(root);
-   if(exit){if(!exit.disabled&&!exit.closest('[inert]'))exit.click();return;}
-   if(root.id==='scsGroupTournament')window.SCSGroupTournament?.assistHome?.();
-   else if(root.id==='scsTournamentOverlay')window.SCSTournament?.assistBack?.();
-   else if(root.id==='scsTeamTournament')window.SCSTeamTournament?.close?.();
-   return;
-  }
-  if(entryBackAvailable(root)){window.SCSTournamentEntry.exit();return;}
-  const action=root.querySelector('[data-event-return-home]')||root.querySelector('.scs-rev1-back');
-  if(action){if(eventReturnLocation)eventReturnLocation.pending=true;const end=api.loading?.indicator?.('Loading organizer…')||(()=>{});try{action.click();}finally{requestAnimationFrame(()=>requestAnimationFrame(end));}}
- }
  function updateHeaderNavigation(header,active){
   if(!header)return;
   const preview=active?.querySelector('.scs-tournament-home-tabs:not([hidden])');
@@ -458,14 +429,14 @@ api.eventIdentity=(()=>{
   const returnToEntry=entryBackAvailable(active);
   const hideMenu=returnToEntry||isEvent||!isHome;if(menu&&menu.hidden!==hideMenu)menu.hidden=hideMenu;
   let back=header.querySelector('[data-tournament-home-back]');
-  if(!back){back=document.createElement('button');back.type='button';back.dataset.tournamentHomeBack='';back.textContent='‹';back.setAttribute('aria-label','Back to Tournament');back.onclick=goBack;header.insertBefore(back,header.querySelector('strong'));}
+  if(!back){back=document.createElement('button');back.type='button';back.dataset.tournamentHomeBack='';back.textContent='‹';back.setAttribute('aria-label','Back to Tournament');back.onclick=()=>{for(const id of ['scsGroupTournament','scsTeamTournament','scsTournamentOverlay']){const root=document.getElementById(id);if(root&&!root.hidden&&getComputedStyle(root).display!=='none'){if(root.dataset.assistOnly==='true'){if(root.id==='scsGroupTournament')window.SCSGroupTournament?.assistHome?.();else if(root.id==='scsTournamentOverlay')window.SCSTournament?.assistBack?.();else if(root.id==='scsTeamTournament')window.SCSTeamTournament?.close?.();return;}if(entryBackAvailable(root)){window.SCSTournamentEntry.exit();return;}const action=root.querySelector('[data-event-return-home]')||root.querySelector('.scs-rev1-back');if(action){if(eventReturnLocation)eventReturnLocation.pending=true;const end=api.loading?.indicator?.('Loading organizer…')||(()=>{});try{action.click();}finally{requestAnimationFrame(()=>requestAnimationFrame(end));}break;}}}};header.insertBefore(back,header.querySelector('strong'));}
   const hideBack=!(returnToEntry||isEvent||preview);if(back.hidden!==hideBack)back.hidden=hideBack;
  }
  function managerTitle(root){
   if(!root||root.dataset.assistOnly==='true'||root.classList.contains('scs-api-home-host'))return '';
   return root.dataset.eventIdentity||root.dataset.eventManagerPage==='true'?'Event Manager':'';
  }
- function refreshHeader(){const active=activeTournamentRoot();const header=document.getElementById('scsTournamentPersistentHeader'),title=document.getElementById('scsTournamentDynamicTitle');updateHeaderNavigation(header,active);const assisting=active?.dataset.assistOnly==='true';if(header){header.dataset.eventManagerPage=String(active?.dataset.eventManagerPage==='true'&&!assisting);const mode=String(assisting);if(header.dataset.assistMode!==mode)header.dataset.assistMode=mode;const back=header.querySelector('[data-tournament-home-back]');if(back&&assisting){back.hidden=false;back.setAttribute('aria-label',assistIndexExit(active)?'Leave Assist':'Back to Assist');}else if(back)back.setAttribute('aria-label',entryBackAvailable(active)?'Back to tournament selection':'Back to Tournament');}if(header){if(active?.dataset.scsEventThemeKey)header.dataset.scsEventThemeKey=active.dataset.scsEventThemeKey;else delete header.dataset.scsEventThemeKey;api.tournamentTheme.attach(header,active?.dataset.eventIdentity?'event':'organizer');}if(active?.dataset.eventName||managerTitle(active)){const caption=assisting?'Assist':managerTitle(active)||active.dataset.eventName;if(title&&title.textContent!==caption)title.textContent=caption;if(header){header.dataset.eventIdentity=active.dataset.eventIdentity;const bg=active.style.getPropertyValue('--scs-event-bg');if(header.style.getPropertyValue('--scs-event-bg')!==bg)header.style.setProperty('--scs-event-bg',bg);}}else if(header){delete header.dataset.eventIdentity;header.style.removeProperty('--scs-event-bg');if(assisting&&title&&title.textContent!=='Assist')title.textContent='Assist';}if(assisting&&title&&title.textContent!=='Assist')title.textContent='Assist';}
+ function refreshHeader(){let active=null;for(const id of ['scsGroupTournament','scsTeamTournament','scsTournamentOverlay']){const root=document.getElementById(id);if(root&&!root.hidden&&getComputedStyle(root).display!=='none')active=root;}const header=document.getElementById('scsTournamentPersistentHeader'),title=document.getElementById('scsTournamentDynamicTitle');updateHeaderNavigation(header,active);const assisting=active?.dataset.assistOnly==='true';if(header){header.dataset.eventManagerPage=String(active?.dataset.eventManagerPage==='true'&&!assisting);const mode=String(assisting);if(header.dataset.assistMode!==mode)header.dataset.assistMode=mode;const back=header.querySelector('[data-tournament-home-back]');if(back&&assisting){back.hidden=false;back.setAttribute('aria-label','Back to Assist');}else if(back)back.setAttribute('aria-label',entryBackAvailable(active)?'Back to tournament selection':'Back to Tournament');}if(header){if(active?.dataset.scsEventThemeKey)header.dataset.scsEventThemeKey=active.dataset.scsEventThemeKey;else delete header.dataset.scsEventThemeKey;api.tournamentTheme.attach(header,active?.dataset.eventIdentity?'event':'organizer');}if(active?.dataset.eventName||managerTitle(active)){const caption=assisting?'Assist':managerTitle(active)||active.dataset.eventName;if(title&&title.textContent!==caption)title.textContent=caption;if(header){header.dataset.eventIdentity=active.dataset.eventIdentity;const bg=active.style.getPropertyValue('--scs-event-bg');if(header.style.getPropertyValue('--scs-event-bg')!==bg)header.style.setProperty('--scs-event-bg',bg);}}else if(header){delete header.dataset.eventIdentity;header.style.removeProperty('--scs-event-bg');if(assisting&&title&&title.textContent!=='Assist')title.textContent='Assist';}if(assisting&&title&&title.textContent!=='Assist')title.textContent='Assist';}
  return {palette,paint,label,apply,clear,refreshHeader,managerTitle};
 })();
 api.events.groupComplete=function(id,state){

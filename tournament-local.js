@@ -917,134 +917,6 @@ async function smartSync(options={}){
  })().catch(error=>{report.busy=false;report.summary='Sync could not finish. Your local work is safe.';for(const step of Object.values(report.steps))if(step.status==='running'){step.status='waiting';step.detail=syncIssue(error.message);}emit();return clone(report);}).finally(()=>{smartFlight=null;notify();});
  smartFlight={key:reportKey,promise:task};return task;
 }
-// Remove only the selected account/club's local tournament family. Do not
-// call deleteResource, enqueue a deletion, or manufacture a server tombstone.
-function localRemovalPlan(s,id,allRecords,allLegacy,allActions){
- const scoped=allRecords.filter(r=>r.scope===s.key),tournaments=scoped.filter(r=>r.table==='tournaments');
- const main=tournaments.find(r=>String(r.row.id)===String(id)&&r.row.state?._scsMainTournament&&!r.deleted&&!r.serverDeleted&&!r.retired&&!r.supersededBy);
- if(!main)throw Error('Select a saved tournament from this club.');
- const strings=values=>values.filter(v=>v!=null&&String(v)!=='').map(String);
- const aliases=(st,rowId)=>strings([rowId,st?.id,st?._scsCloudTournamentId,st?._scsClientTournamentId]);
- const links=st=>strings([st?._scsParentTournamentId,st?._scsKoMainId,st?._scsTeamMainId]);
- const logical=st=>strings([st?._scsCourtPoolEventId,st?._scsGroupEventId,st?._scsKoEventId,st?._scsClientTournamentId]);
- const rootIds=new Set(aliases(main.row.state,main.row.id));
- const otherParents=tournaments.filter(r=>r!==main&&r.row.state?._scsMainTournament&&!r.deleted&&!r.serverDeleted&&!r.retired&&!r.supersededBy);
- if(otherParents.some(r=>aliases(r.row.state,r.row.id).some(x=>rootIds.has(x))))throw Error('Tournament identity is ambiguous. Scan iFix before removing.');
- const eventIds=new Set(strings((main.row.state.events||[]).map(e=>e.id)));
- const foreignEvents=new Set(otherParents.flatMap(r=>strings((r.row.state.events||[]).map(e=>e.id))));
- const childOfMain=(st,rowId)=>{
-  if(!st||st._scsMainTournament)return false;
-  const parents=links(st);
-  if(parents.length)return parents.every(x=>rootIds.has(x));
-  const refs=logical(st).concat(aliases(st,rowId));return refs.some(x=>eventIds.has(x)&&!foreignEvents.has(x));
- };
- const family=tournaments.filter(r=>r===main||(!r.row.state?._scsMainTournament&&childOfMain(r.row.state,r.row.id))||
-  (r.row.state?._scsMainTournament&&(r.deleted||r.retired||r.supersededBy)&&aliases(r.row.state,r.row.id).some(x=>rootIds.has(x))));
- const ids=new Set(family.map(r=>String(r.row.id))),allIds=new Set([...rootIds,...ids,...[...eventIds].filter(x=>!foreignEvents.has(x))]);
- for(const r of family)for(const x of aliases(r.row.state,r.row.id).concat(logical(r.row.state)))if(!foreignEvents.has(x))allIds.add(x);
- const ownsState=st=>!!st&&(st._scsMainTournament?aliases(st).some(x=>rootIds.has(x)):links(st).length?childOfMain(st):aliases(st).some(x=>ids.has(x))||childOfMain(st));
- const ownsSessionRound=round=>ownsState(round?.tournament);
- const ownsMatch=row=>strings([row?.tournamentId,row?.tournament_id,row?.publication?.tournamentId,row?.matchRef?.tournamentId,row?.matchRef?.tournament_id]).some(x=>ids.has(x));
- const rows=family.slice();
- for(const r of scoped){
-  if(r.table==='sessions'&&Array.isArray(r.row.rounds_data)){
-   const rounds=r.row.rounds_data,owned=rounds.filter(ownsSessionRound);
-   if(owned.length&&owned.length!==rounds.length)throw Error('This tournament shares a local court session with another tournament. Close or resolve that session first; no data removed.');
-   if(owned.length)rows.push(r);
-  }else if(matchTables.has(r.table)&&ownsMatch(r.row))rows.push(r);
- }
- const mirrors=[];
- for(const item of allLegacy){
-  if(item.scope!==s.key||!managed(item.name))continue;
-  const parsed=legacySnapshot(item.name,item.value);
-  if(parsed?.state&&ownsState(parsed.state))mirrors.push(item);
-  else if(parsed?.session){
-   const rounds=parsed.session.rounds_data||[],owned=rounds.filter(ownsSessionRound);
-   if(owned.length&&owned.length!==rounds.length)throw Error('A shared local court session must be resolved first. No data removed.');
-   if(owned.length)mirrors.push(item);
-  }else if(/^scs_tournament_cloud_id_/.test(item.name)&&allIds.has(String(item.value)))mirrors.push(item);
- }
- const courtActions=allActions.filter(a=>a.scope===s.key&&rootIds.has(String(a.payload?.parentId||'')));
- // Live writes cannot safely be discarded from a device that may still have
- // court or scoring work in progress. Setup drafts/unsent setup edits may be
- // explicitly discarded by the user once no requests are in flight.
- if(courtActions.length||rows.some(r=>r.pending&&(r.table==='match_scores'||r.table==='match_actions'||r.table==='sessions')))throw Error('This tournament has unsent court or score changes. Finish syncing those changes before removing local data.');
- const fingerprint=JSON.stringify([
-  rows.map(r=>[r.key,repairSnapshot(r)]).sort((a,b)=>a[0].localeCompare(b[0])),
-  mirrors.map(r=>[r.key,r.value]).sort((a,b)=>a[0].localeCompare(b[0])),
-  courtActions.map(a=>[a.key,a.revision]).sort((a,b)=>a[0].localeCompare(b[0]))
- ]);
- return {main,rows,mirrors,courtActions,ids,allIds,fingerprint,unpublished:family.some(r=>!r.canonical&&!r.base&&!r.server&&!r.deleted),unsent:rows.some(r=>r.pending||r.localError||r.reviewRequired)};
-}
-function localRemovalViewOpen(){
- return ['scsGroupTournament','scsTeamTournament','scsTournamentOverlay','scsCourtCenterOverlay','scsScoringOverlay','scsTournamentAccessChoice'].some(id=>{const node=document.getElementById(id);return node&&!node.hidden&&getComputedStyle(node).display!=='none';});
-}
-function localRemovalBusy(s){
- return recoveryLock||repairBusy||repairSyncBusy()||backupBusy||activeCourtActions.size||editorMasterFlights.size||clubHomeFlights.has(s.key)||(typeof scsTournamentDataFlights!=='undefined'&&scsTournamentDataFlights.has(s.key));
-}
-function localRemovalMemoryPlan(s,id){
- const snapshots=[...legacy].filter(([k])=>k.startsWith(s.key+'|')).map(([key,value])=>({key,scope:s.key,name:key.slice(s.key.length+1),value}));
- return localRemovalPlan(s,id,[...records.values()],snapshots,[...actions.values()]);
-}
-function refreshAfterLocalRemoval(s,plan){
- if(scope()?.key!==s.key)return;
- const match=row=>plan.allIds.has(String(row.id||''))||plan.allIds.has(String(row.state?._scsCloudTournamentId||''))||plan.allIds.has(String(row.state?._scsClientTournamentId||''));
- if(typeof scsMyTournamentRows!=='undefined'&&typeof scsRenderMyTournamentRows==='function'){
-  scsMyTournamentRows=scsMyTournamentRows.filter(row=>!match(row));scsRenderMyTournamentRows();
- }
- if(typeof scsTournamentHomeSnapshots!=='undefined'){
-  const rows=scsTournamentHomeSnapshots.get(s.key);
-  if(rows){const kept=rows.filter(row=>!match(row));scsTournamentHomeSnapshots.set(s.key,kept);if(typeof scsRefreshHomeLiveTournaments==='function')scsRefreshHomeLiveTournaments(kept);}
- }
-}
-async function removeLocalTournament(id){
- const s=scope();if(!s)throw Error('Sign in and select a club first.');
- await ready(s);assertScope(s);
- if(localRemovalViewOpen())throw Error('Close the tournament and return to My Tournaments before removing local data.');
- if(localRemovalBusy(s))throw Error('A save or download is running. Try again after it finishes.');
- const plan=localRemovalMemoryPlan(s,id);
- const title=plan.main.row.title||plan.main.row.state?.title||'Tournament';
- let prompt='Remove local data for "'+title+'" and its events from this device only? Server data and recovery backups will not be deleted.';
- if(plan.unpublished||plan.unsent)prompt+=' Unpublished drafts and unsent setup changes will be lost from the active local data.';
- else prompt+=' Published data can be downloaded again using Refresh.';
- if(!confirm(prompt))return null;
- assertScope(s);if(localRemovalViewOpen()||localRemovalBusy(s)||localRemovalMemoryPlan(s,id).fingerprint!==plan.fingerprint)throw Error('Local data changed. Retry removal.');
- // Lock persistence briefly and re-check the durable data in the same IDB
- // transaction. Another tab changing this tournament invalidates the plan.
- recoveryLock=true;clearTimeout(timer);
- const endRemoving=window.ScsApi?.loading?.indicator?.('Removing local data…')||(()=>{});
- try{
-  await transaction(['records','jobs','legacy','actions'],tx=>{
-   const requests=['records','legacy','actions','jobs'].map(name=>tx.objectStore(name).getAll());
-   let remaining=requests.length;
-   const check=()=>{if(--remaining)return;try{
-    assertScope(s);
-    if(localRemovalViewOpen()||repairSyncBusy()||activeCourtActions.size||editorMasterFlights.size||clubHomeFlights.has(s.key))throw Error('Another operation started.');
-    const durable=localRemovalPlan(s,id,requests[0].result,requests[1].result,requests[2].result);
-    if(durable.fingerprint!==plan.fingerprint)throw Error('Local data changed.');
-    const keys=new Set(durable.rows.map(r=>r.key));
-    for(const r of durable.rows)tx.objectStore('records').delete(r.key);
-    for(const job of requests[3].result){
-     if(job.scope===s.key&&keys.has(job.key))tx.objectStore('jobs').delete(job.key);
-    }
-    for(const item of durable.mirrors)tx.objectStore('legacy').delete(item.key);
-    for(const action of durable.courtActions)tx.objectStore('actions').delete(action.key);
-   }catch(_){tx.abort();}};
-   for(const request of requests)request.onsuccess=check;
-  }).catch(()=>{throw Error('Local data changed or could not be removed. Nothing was deleted. Retry after saving finishes.');});
-  for(const r of plan.rows){records.delete(r.key);masterViews.delete(r.key);}
-  for(const item of plan.mirrors){
-   legacy.delete(item.key);
-   if(scope()?.key===s.key&&nativeGet(item.name)===item.value)try{storage.remove.call(localStorage,item.name);}catch(_){}
-  }
-  for(const action of plan.courtActions)actions.delete(action.key);
-  if(plan.allIds.has(String(activeTournamentId)))activeTournamentId=null;
-  if(backupClock?.owner===s.key&&plan.allIds.has(String(backupClock.id)))backupClock=null;
-  notify();try{refreshAfterLocalRemoval(s,plan);}catch(error){console.warn('Local tournament removed; reopen My Tournaments to refresh the list.',error);}
-  return {title,removed:plan.rows.length,unpublished:plan.unpublished};
- }finally{endRemoving();recoveryLock=false;retryPendingChanges();}
-}
-
 async function openPanel(autoStart=false){
  await ready();if(autoStart&&!canSaveOpenedTournament())return false;const home=document.getElementById('scsTournamentManager'),clubHome=!!home&&!home.hidden&&!autoStart;const s=scope(),id=clubHome?null:activeTournamentId;if(!s){alert('Sign in and select a club first.');return;}const panelTarget=redirectedRecord(s,'tournaments',id),readOnly=clubHome||!!(window.SCSEventEditor&&await SCSEventEditor.enabled()&&(!panelTarget||!SCSEventEditor.proofFor(panelTarget.row.state)));window.scsTournamentMenuToggle?.(false);document.getElementById('scsLocalDataPanel')?.remove();
  const overlay=document.createElement('div');overlay.id='scsLocalDataPanel';overlay.className='scs-court-popup-overlay';
@@ -1054,8 +926,8 @@ async function openPanel(autoStart=false){
  const info=document.createElement('p');info.setAttribute('role','status');info.setAttribute('aria-live','polite');const hint=document.createElement('p');hint.className='scs-smart-sync-hint';hint.textContent='Your changes are saved only when the server confirms them.';
  const button=document.createElement('button');button.type='button';button.className='scs-smart-sync-primary';button.textContent='Sync';
  const list=document.createElement('div');list.className='scs-smart-sync-results';const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Support details';const technical=document.createElement('div');details.append(summary,technical);modal.append(head,info,hint,button,list,details);overlay.append(modal);
- let busy=false,removingLocal=false;const reportKey=s.key+'|'+(id||'');const repairBox=document.createElement('div');repairBox.className='scs-smart-sync-results';repairBox.style.cssText='display:grid;gap:12px;min-height:0;margin-top:16px';const repairHeading=document.createElement('h4');repairHeading.textContent='iFix – Tournament Repair';const repairSelect=document.createElement('select');function refreshRepairChoices(){const previous=repairSelect.value;repairSelect.replaceChildren();const choices=[...records.values()].filter(r=>r.scope===s.key&&r.table==='tournaments'&&!r.deleted&&!r.serverDeleted&&!r.retired&&!r.supersededBy&&r.row.state?._scsMainTournament);const shown=id&&localRemovalViewOpen()?choices.filter(r=>tournamentFamily(s,id).includes(r)):choices;for(const r of shown){const op=document.createElement('option');op.value=r.row.id;op.textContent=r.row.title||r.row.state?.title||'Tournament';repairSelect.append(op);}if(shown.some(r=>String(r.row.id)===previous))repairSelect.value=previous;if(!shown.length){const op=document.createElement('option');op.value='';op.textContent='No local tournaments';repairSelect.append(op);}repairSelect.disabled=!shown.length;};refreshRepairChoices();const scan=document.createElement('button'),repair=document.createElement('button'),remove=document.createElement('button'),repairResult=document.createElement('div');scan.type=repair.type=remove.type='button';scan.className='scs-smart-sync-primary';repair.className='scs-smart-sync-primary';repairSelect.style.cssText='width:100%;min-height:44px;padding:10px;border-radius:10px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor';repairHeading.style.margin='0';scan.textContent='Scan Tournament';repair.textContent='Repair Data';repair.disabled=true;scan.disabled=!repairSelect.value;repairResult.setAttribute('role','status');remove.className='scs-smart-sync-primary';remove.textContent='Remove Local Data';remove.style.cssText='background:#a62b37!important;border-color:#d5727c!important;color:#fff!important;margin-top:8px';const removalHint=document.createElement('small');removalHint.textContent='Selected tournament · this device only';repairBox.append(repairHeading,repairSelect,scan,repair,repairResult,remove,removalHint);modal.append(repairBox);let repairPlan=null;function updateRemove(){remove.disabled=removingLocal||busy||repairBusy||scan.disabled&&!!repairSelect.value||!repairSelect.value||localRemovalViewOpen();if(localRemovalViewOpen())removalHint.textContent='Close the tournament before removing local data.';else removalHint.textContent='Selected tournament · this device only';}updateRemove();remove.onclick=async()=>{if(remove.disabled||removingLocal)return;const selected=repairSelect.value;removingLocal=true;remove.disabled=scan.disabled=repair.disabled=repairSelect.disabled=button.disabled=true;try{const result=await removeLocalTournament(selected);if(result){repairPlan=null;refreshRepairChoices();repairResult.textContent='Local data removed: '+result.title+'. Server data unchanged.';}}catch(e){repairResult.textContent=e.message||'Local data was not removed.';}finally{removingLocal=false;repairSelect.disabled=!repairSelect.value;button.disabled=busy;scan.disabled=!repairSelect.value;repair.disabled=!repairPlan||!repairPlan.items.some(x=>x.kind==='repair'||x.kind==='archive'||x.kind==='draft-repair');updateRemove();}};function showRepair(plan){repairPlan=plan;repairResult.replaceChildren();const counts=document.createElement('p');counts.textContent=plan.items.length+' checked · '+plan.items.filter(x=>x.kind==='repair'||x.kind==='draft-repair').length+' repairable · '+plan.items.filter(x=>x.kind==='archive').length+' to archive · '+plan.items.filter(x=>x.kind==='review').length+' need review · '+plan.items.filter(x=>x.kind==='draft').length+' drafts preserved';repairResult.append(counts);for(const x of plan.items.filter(x=>x.kind!=='ok'&&x.kind!=='draft'||x.issues.length)){const p=document.createElement('p');p.textContent=x.label+' · '+x.issues.join('; ');repairResult.append(p);if(x.confirmSetting){const save=document.createElement('button');save.type='button';save.className='scs-smart-sync-primary';save.textContent='Confirm & Save · '+x.label;save.onclick=async()=>{if(busy||repairBusy||!confirm('Save iAssign '+(x.local.state.assistMode?'ON':'OFF')+' for '+x.label+' to the server? The previous server record will be backed up locally. Other fields and scores will not be changed.'))return;save.disabled=scan.disabled=repair.disabled=remove.disabled=repairSelect.disabled=true;try{await saveConfirmedSetting(plan,x);showRepair(await iFix.scanTournament(plan.id));const note=document.createElement('p');note.textContent='iAssign setting saved and verified on server.';repairResult.prepend(note);}catch(e){const note=document.createElement('p');note.textContent=e.message;repairResult.prepend(note);save.disabled=false;}finally{scan.disabled=!repairSelect.value;repairSelect.disabled=!repairSelect.value;updateRemove();}};repairResult.append(save);}}repair.disabled=!plan.items.some(x=>x.kind==='repair'||x.kind==='archive'||x.kind==='draft-repair');}repairSelect.onchange=()=>{repairPlan=null;repair.disabled=true;repairResult.replaceChildren();updateRemove();};scan.onclick=async()=>{if(busy||repairBusy||removingLocal||!repairSelect.value)return;scan.disabled=repair.disabled=remove.disabled=repairSelect.disabled=true;repairResult.textContent='Checking…';try{showRepair(await iFix.scanTournament(repairSelect.value));}catch(e){repairResult.textContent=e.message;}finally{scan.disabled=!repairSelect.value;repairSelect.disabled=!repairSelect.value;updateRemove();}};repair.onclick=async()=>{if(busy||repairBusy||removingLocal||!repairPlan||!confirm('Back up local copies, restore verified server data and archive confirmed obsolete records listed by iFix? Unverified records and authorized pending edits remain for review.'))return;scan.disabled=repair.disabled=remove.disabled=repairSelect.disabled=true;repairResult.textContent='Repairing…';try{const result=await iFix.repairTournament(repairSelect.value);showRepair(result.report);const p=document.createElement('p');p.textContent=result.repaired+' local records repaired · '+(result.archived||0)+' obsolete records archived. Server data unchanged.';repairResult.prepend(p);}catch(e){repairResult.textContent=e.message;}finally{scan.disabled=!repairSelect.value;repairSelect.disabled=!repairSelect.value;updateRemove();}};
- function paint(report){if(!overlay.isConnected)return;const steps=report?.steps||syncOverview(s,id);busy=!!report?.busy;button.disabled=busy||removingLocal;updateRemove();button.textContent=busy?'Syncing…':'Sync';modal.setAttribute('aria-busy',String(busy));info.textContent=report?.summary||(Object.values(steps).some(step=>step.status==='waiting')?'Some changes are saved on this device.':'Ready to sync');list.replaceChildren();
+ let busy=false;const reportKey=s.key+'|'+(id||'');const repairBox=document.createElement('div');repairBox.className='scs-smart-sync-results';repairBox.style.cssText='display:grid;gap:12px;min-height:0;margin-top:16px';const repairHeading=document.createElement('h4');repairHeading.textContent='iFix – Tournament Repair';const repairSelect=document.createElement('select');const choices=[...records.values()].filter(r=>r.scope===s.key&&r.table==='tournaments'&&!r.deleted&&!r.serverDeleted&&!r.supersededBy&&r.row.state?._scsMainTournament);if(id){const family=tournamentFamily(s,id),parent=family.find(r=>r.row.state?._scsMainTournament)||family[0];if(parent){const op=document.createElement('option');op.value=parent.row.id;op.textContent=parent.row.title||'Selected tournament';repairSelect.append(op);}}else for(const r of choices){const op=document.createElement('option');op.value=r.row.id;op.textContent=r.row.title||'Tournament';repairSelect.append(op);}const scan=document.createElement('button'),repair=document.createElement('button'),repairResult=document.createElement('div');scan.type=repair.type='button';scan.className='scs-smart-sync-primary';repair.className='scs-smart-sync-primary';repairSelect.style.cssText='width:100%;min-height:44px;padding:10px;border-radius:10px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor';repairHeading.style.margin='0';scan.textContent='Scan Tournament';repair.textContent='Repair Data';repair.disabled=true;repairResult.setAttribute('role','status');repairBox.append(repairHeading,repairSelect,scan,repair,repairResult);modal.append(repairBox);let repairPlan=null;function showRepair(plan){repairPlan=plan;repairResult.replaceChildren();const counts=document.createElement('p');counts.textContent=plan.items.length+' checked · '+plan.items.filter(x=>x.kind==='repair'||x.kind==='draft-repair').length+' repairable · '+plan.items.filter(x=>x.kind==='archive').length+' to archive · '+plan.items.filter(x=>x.kind==='review').length+' need review · '+plan.items.filter(x=>x.kind==='draft').length+' drafts preserved';repairResult.append(counts);for(const x of plan.items.filter(x=>x.kind!=='ok'&&x.kind!=='draft'||x.issues.length)){const p=document.createElement('p');p.textContent=x.label+' · '+x.issues.join('; ');repairResult.append(p);if(x.confirmSetting){const save=document.createElement('button');save.type='button';save.className='scs-smart-sync-primary';save.textContent='Confirm & Save · '+x.label;save.onclick=async()=>{if(busy||repairBusy||!confirm('Save iAssign '+(x.local.state.assistMode?'ON':'OFF')+' for '+x.label+' to the server? The previous server record will be backed up locally. Other fields and scores will not be changed.'))return;save.disabled=scan.disabled=repair.disabled=true;try{await saveConfirmedSetting(plan,x);showRepair(await iFix.scanTournament(plan.id));const note=document.createElement('p');note.textContent='iAssign setting saved and verified on server.';repairResult.prepend(note);}catch(e){const note=document.createElement('p');note.textContent=e.message;repairResult.prepend(note);save.disabled=false;}finally{scan.disabled=false;}};repairResult.append(save);}}repair.disabled=!plan.items.some(x=>x.kind==='repair'||x.kind==='archive'||x.kind==='draft-repair');}repairSelect.onchange=()=>{repairPlan=null;repair.disabled=true;repairResult.replaceChildren();};scan.onclick=async()=>{if(busy||repairBusy)return;scan.disabled=repair.disabled=true;repairResult.textContent='Checking…';try{showRepair(await iFix.scanTournament(repairSelect.value));}catch(e){repairResult.textContent=e.message;}finally{scan.disabled=false;}};repair.onclick=async()=>{if(busy||repairBusy||!repairPlan||!confirm('Back up local copies, restore verified server data and archive confirmed obsolete records listed by iFix? Unverified records and authorized pending edits remain for review.'))return;scan.disabled=repair.disabled=true;repairResult.textContent='Repairing…';try{const result=await iFix.repairTournament(repairSelect.value);showRepair(result.report);const p=document.createElement('p');p.textContent=result.repaired+' local records repaired · '+(result.archived||0)+' obsolete records archived. Server data unchanged.';repairResult.prepend(p);}catch(e){repairResult.textContent=e.message;}finally{scan.disabled=false;}};
+ function paint(report){if(!overlay.isConnected)return;const steps=report?.steps||syncOverview(s,id);busy=!!report?.busy;button.disabled=busy;button.textContent=busy?'Syncing…':'Sync';modal.setAttribute('aria-busy',String(busy));info.textContent=report?.summary||(Object.values(steps).some(step=>step.status==='waiting')?'Some changes are saved on this device.':'Ready to sync');list.replaceChildren();
   const work=openedRecords(s,id),courts=openedCourtActions(s,id),active=work.filter(r=>r.pending||r.draft||r.localError),archived=work.filter(r=>r.reviewRequired),failed=active.some(r=>r.error||r.blocked||r.localError)||courts.some(a=>a.error||a.blocked),waiting=active.length||courts.length,serverChecked=steps.server?.status==='done',checkFailed=Object.values(steps).some(step=>step.status==='waiting'&&(step.issues?.length||!waiting));
   if(report?.readOnly||readOnly){info.textContent=busy?'Refreshing…':report?.summary||'Viewing only. Refresh to load the latest server data.';button.textContent='Refresh';hint.textContent='Viewing only. Refresh downloads server data; it does not save changes.';technical.replaceChildren();return;}
   info.textContent=busy?'Saving…':dbError||active.some(r=>r.localError)?'Couldn’t save on this device. Keep the app open and retry.':failed||checkFailed?'Couldn’t save. Your changes are safe. Tap Retry.':waiting?'Your changes are waiting to save. Tap Retry.':!serverChecked?'Check the latest tournament and save your changes.':'Latest tournament loaded. No changes waiting to save.';
@@ -1065,7 +937,7 @@ async function openPanel(autoStart=false){
   for(const r of openedRecords(s,id)){if(r.reviewRequired){const keep=document.createElement('button');keep.type='button';keep.textContent='Keep server version · '+(r.row.title||'Tournament');keep.disabled=busy;keep.onclick=async()=>{await keepServerVersion(r.key);paint();};technical.append(keep);}if(!r.pending||r.table!=='tournaments'||!r.base||r.deleted||!/(removed|missing).*server/i.test(r.error||''))continue;const restore=document.createElement('button');restore.type='button';restore.textContent='Review missing tournament';restore.disabled=busy;restore.onclick=async()=>{if(busy||!confirm('Restore the saved local copy of "'+(r.row.title||'Tournament')+'" to the server using the same ID?'))return;restore.disabled=true;try{await restoreLocalTournament(r.key);await run();}catch(error){info.textContent=syncIssue(error.message);restore.disabled=false;}};technical.append(restore);}
   const backup=document.createElement('button');backup.type='button';backup.textContent='Download local backup';backup.disabled=busy;backup.onclick=()=>exportBackup().catch(e=>{info.textContent=e.message;});technical.append(backup);
  }
- async function run(){if(busy||removingLocal)return;busy=true;updateRemove();button.disabled=true;try{if(clubHome){const ok=await window.scsLoadClubTournamentData(true);paint({readOnly:true,busy:false,summary:ok?'Latest server data loaded.':'Refresh incomplete. See Tournament Manager status.'});return;}const report=await smartSync({id});paint(report);}catch(e){busy=false;button.disabled=false;info.textContent='Couldn’t save. Your changes are safe. Tap Retry.';button.textContent='Retry';}}
+ async function run(){if(busy)return;busy=true;button.disabled=true;try{if(clubHome){const ok=await window.scsLoadClubTournamentData(true);paint({readOnly:true,busy:false,summary:ok?'Latest server data loaded.':'Refresh incomplete. See Tournament Manager status.'});return;}const report=await smartSync({id});paint(report);}catch(e){busy=false;button.disabled=false;info.textContent='Couldn’t save. Your changes are safe. Tap Retry.';button.textContent='Retry';}}
  function onProgress(event){if(!overlay.isConnected){window.removeEventListener('scs-smart-sync-progress',onProgress);return;}if(event.detail?.key===reportKey)paint(syncReports.get(reportKey));}
  window.addEventListener('scs-smart-sync-progress',onProgress);button.onclick=run;overlay.onclick=e=>{if(e.target===overlay)dismiss();};overlay.onkeydown=e=>{if(e.key==='Escape')dismiss();};document.body.append(overlay);paint(syncReports.get(reportKey)?.busy?syncReports.get(reportKey):null);button.focus();if(autoStart===true)run();
 }
@@ -1562,21 +1434,6 @@ async function tournamentNames(){
  assertScope(s);
  return rows.filter(r=>r.state?._scsMainTournament);
 }
-// Read the already cached canonical publication receipts without adopting
-// another event, starting a sync, or changing the current editing session.
-function eventSetupProgress(parent){
- const s=scope(),events=parent?.events||[];
- const refs=parent?._scsClientTournamentId||parent?.id||parent?._scsCloudTournamentId||'';
- const scoped=s?[...records.values()].filter(r=>r.scope===s.key&&r.table==='tournaments'):[];
- return events.map(event=>{
-  const format=event.format||parent._scsTournamentFormat||'knockout';
-  const identity=draftEventIdentity(parent,event,format,refs,scoped);
-  const matches=scoped.filter(r=>r.row?.format===format&&r.canonical&&!r.deleted&&!r.serverDeleted&&!r.retired&&!r.supersededBy&&r.server?.state&&identity.matches(r.server.state,r.row.id,true));
-  const record=matches.length===1?matches[0]:null;
-  const state=record?{...record.server.state,_scsCloudTournamentId:record.row.id}:null;
-  return {id:String(event.id),ready:!!(state&&window.ScsApi?.events?.eventManagerReady?.(state,format)),started:!!(state&&(state.started||state.startedAt||state.status==='completed'))};
- });
-}
 function indexedEventNames(parent){
  const s=scope(),ids=new Set([parent?.id,parent?._scsClientTournamentId,parent?._scsCloudTournamentId].filter(Boolean)),names=[];
  if(!s||!ids.size)return names;
@@ -1589,7 +1446,7 @@ function indexedEventNames(parent){
  }
  return names;
 }
-window.SCSTournamentLocal=Object.freeze({tournamentNames,removeLocalTournament,eventSetupProgress,indexedEventNames,openBackups,changeDraftEventFormat,confirmedGroupKnockoutPublication,confirmedGroupKnockoutLayout,resetUnpublishedGroupKnockout,canSaveOpenedTournament,automaticEventContext,assignAutomatically,deleteResource,editorSaveStatus,editorSaveMessage,editorHome,editorLoadMaster,editorApplyMaster,editorFreshStart,editorView,editorViewById,editorPending,refreshClubHome,playerEditorState,isLocalDraft,isPublishedEvent,isPublishedTournament,isRegisteredEvent,canPlanEventCourts,keepServerVersion,cacheServerState,activateView,pullShared,adoptView,ensureEvent,smartSync,openedTournamentId:()=>activeTournamentId,publishTournament,saveOpenedTournament,refreshFromServer,deltaChanges,restoreLocalTournament,manageLiveMatch,syncMatches,saveMatchPassword,ingestLiveMatches,saveLiveScore,approveLiveMatch,readRemoteScores,readServerRows,confirmRecord,ready,settled,prepareAppReload,verifyCreatedDraft,saveTournament,sync,importLegacy,status,describe,merge,openPanel,exportBackup,recordCourtAction,cacheCourtReceipt,cacheLegacyState,finishCourtAction,failCourtAction,saveSession:async row=>{const s=scope();if(!s)throw Error('Select a club before saving.');await ready(s,true);return enqueue(s,'sessions',row);},listSessions:async()=>{await ready();const s=scope();return s?rowsFor(s,'sessions'):[];},isTournamentSession:isSession});
+window.SCSTournamentLocal=Object.freeze({tournamentNames,indexedEventNames,openBackups,changeDraftEventFormat,confirmedGroupKnockoutPublication,confirmedGroupKnockoutLayout,resetUnpublishedGroupKnockout,canSaveOpenedTournament,automaticEventContext,assignAutomatically,deleteResource,editorSaveStatus,editorSaveMessage,editorHome,editorLoadMaster,editorApplyMaster,editorFreshStart,editorView,editorViewById,editorPending,refreshClubHome,playerEditorState,isLocalDraft,isPublishedEvent,isPublishedTournament,isRegisteredEvent,canPlanEventCourts,keepServerVersion,cacheServerState,activateView,pullShared,adoptView,ensureEvent,smartSync,openedTournamentId:()=>activeTournamentId,publishTournament,saveOpenedTournament,refreshFromServer,deltaChanges,restoreLocalTournament,manageLiveMatch,syncMatches,saveMatchPassword,ingestLiveMatches,saveLiveScore,approveLiveMatch,readRemoteScores,readServerRows,confirmRecord,ready,settled,prepareAppReload,verifyCreatedDraft,saveTournament,sync,importLegacy,status,describe,merge,openPanel,exportBackup,recordCourtAction,cacheCourtReceipt,cacheLegacyState,finishCourtAction,failCourtAction,saveSession:async row=>{const s=scope();if(!s)throw Error('Select a club before saving.');await ready(s,true);return enqueue(s,'sessions',row);},listSessions:async()=>{await ready();const s=scope();return s?rowsFor(s,'sessions'):[];},isTournamentSession:isSession});
 window.addEventListener('online',()=>{automaticMaster();sync().catch(()=>{});});window.addEventListener('focus',automaticMaster);document.addEventListener('focusout',()=>setTimeout(flushMasterViews,0));window.addEventListener('storage',()=>ready().then(notify).catch(()=>{}));document.addEventListener('visibilitychange',()=>{if(!document.hidden){automaticMaster();}if(!document.hidden)ready().then(()=>sync({background:true})).catch(()=>{});});
 document.addEventListener('click',event=>{if(!event.target.closest?.('#scsTournamentManager,#scsTournamentContinue,#scsTournamentOverlay,#scsGroupTournament,#scsTeamTournament'))return;const s=scope();if(!s||hydrated.has(s.key))return;event.preventDefault();event.stopImmediatePropagation();const target=event.target;ready().then(()=>{if(target.isConnected)target.click();}).catch(e=>alert(e.message));},true);
 function init(){
