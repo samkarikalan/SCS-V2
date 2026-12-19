@@ -1,20 +1,8 @@
 /* One scoped password grants editor access; viewers remain read-only. */
 (function(){'use strict';
-// Safe to retry a partial download after cold-start recovery, without
-// registering duplicate editor timers or replacing active access grants.
-if(typeof window.SCSEventEditor?.enterOverview==='function'&&typeof window.SCSEventEditor?.openSelectedEvent==='function')return;
 const preparedEvents=new Map();
-function accessDevice(){
- let id;try{id=localStorage.getItem('scs_editor_access_device_v1');}catch(_){}
- if(id)return id;
- // Older WebKit can supply secure random bytes without randomUUID.
- if(typeof crypto.randomUUID==='function')id=crypto.randomUUID();
- else{const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const hex=Array.from(b,n=>n.toString(16).padStart(2,'0')).join('');id=hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);}
- try{localStorage.setItem('scs_editor_access_device_v1',id);}catch(_){}
- return id;
-}
-function accessDevicePrefix(){try{return typeof getDeviceId==='function'?getDeviceId():'browser';}catch(_){return 'browser';}}
-const entries=new Map(),device=accessDevicePrefix()+':'+accessDevice();
+function accessDevice(){try{let id=localStorage.getItem('scs_editor_access_device_v1');if(!id){id=crypto.randomUUID();localStorage.setItem('scs_editor_access_device_v1',id);}return id;}catch(_){return crypto.randomUUID();}}
+const entries=new Map(),device=(typeof getDeviceId==='function'?getDeviceId():'browser')+':'+accessDevice();
 let assignmentFeature=false,assignmentContext=null,iAssignFeature=false,eventIAssignFeature=false;let passwords=false;const accessGrants=new Map(),viewerChoices=new Set();let accessDialog=null;
 let capability=null,capFlight=null,capError='',current=null,homePage=null,painting=false;const disabled=new Map();
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
@@ -185,8 +173,6 @@ window.SCSEventEditor=Object.freeze({hasEditorAccessForRoot:root=>passwordEditor
 /* Durable, account/club-scoped tournament journal. A save receipt means the
    IndexedDB transaction committed; only the sync worker can mark it synced. */
 (function(){'use strict';
-// A retry after the editor was initialized must not replace the live journal.
-if(typeof window.SCSTournamentLocal?.ready==='function'&&typeof window.SCSTournamentLocal?.ensureEvent==='function')return;
 const DB='scs-tournament-local-v1', OWNER='scs_tournament_local_owner_v1';
 const raw={get:sbGet,post:sbPost,patch:sbPatch,del:sbDelete};
 const storage={get:Storage.prototype.getItem,set:Storage.prototype.setItem,remove:Storage.prototype.removeItem,key:Storage.prototype.key,length:Object.getOwnPropertyDescriptor(Storage.prototype,'length').get};
