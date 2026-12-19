@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readSnapshot} from './snapshot-store.mjs';
+const identity={clubId:'11111111-1111-4111-8111-111111111111',tournamentId:'22222222-2222-4222-8222-222222222222',actorId:'33333333-3333-4333-8333-333333333333'};
+const env={TOURNAMENT_DB_URL:'https://example.supabase.co',TOURNAMENT_DB_SERVICE_ROLE_KEY:'mock'};
+const snapshot={schemaVersion:2,clubId:identity.clubId,tournamentId:identity.tournamentId,rows:[{id:identity.tournamentId,club_id:identity.clubId,format:'group',state:{_scsMainTournament:true}}],liveMatches:[]};
+const call=(changes={})=>readSnapshot({identity,env,authorize:async()=>true,fetcher:async()=>Response.json(snapshot),...changes});
+test('authorized snapshot',async()=>assert.deepEqual(await call(),snapshot));
+test('denied before query',async()=>{let sent=false;await assert.rejects(call({authorize:async()=>false,fetcher:async()=>{sent=true;}}),/authorization/);assert.equal(sent,false);});
+test('cross club response rejected',async()=>assert.rejects(call({fetcher:async()=>Response.json({...snapshot,clubId:'other'})}),/mismatch/));
+test('unrelated live match rejected',async()=>assert.rejects(call({fetcher:async()=>Response.json({...snapshot,liveMatches:[{club_id:identity.clubId,tournament_id:'other'}]})}),/family mismatch/));
+test('authorization checked after snapshot',async()=>{let calls=0;await assert.rejects(call({authorize:async()=>++calls===1}),/expired/);});
