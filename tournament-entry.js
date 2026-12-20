@@ -38,43 +38,11 @@
   schedule.querySelector('small').textContent='Follow upcoming matches, live scores and results.';
   schedule.querySelector('.scs-soft-action').firstChild.nodeValue='View schedule ';
   form.querySelector('[data-entry-card="event"]').after(schedule);
-  // Keep Overview available, but outside the three-step setup flow.
-  const created=form.querySelector('[data-entry-card="overview"]');
-  created.dataset.entryCard='created';
-  created.innerHTML='<div class="scs-entry-heading scs-guide-created"><span class="scs-guide-marker is-done" aria-label="Step 1 completed">✓</span><span class="scs-entry-copy"><strong>Create Tournament</strong><small>Tournament created</small></span></div>';
-  const overview=document.createElement('button');overview.type='button';overview.dataset.entryOverview='';overview.className='scs-guide-overview';overview.textContent='View tournament overview →';
-  form.querySelector('[data-entry-status]').after(overview);
-  form.querySelector(':scope > small')?.remove();
-  // Reuse the existing expand/collapse and PIN actions, rather than adding
-  // a second setup wizard or granting event-manager access automatically.
+  // Ordinary access choices, not a sequential creation wizard.
   const events=parent.events||[],progress=window.SCSTournamentLocal?.eventSetupProgress?.(parent)||[];
-  const readyCount=progress.filter(item=>item.ready).length,allReady=events.length>0&&readyCount===events.length;
-  const readyToStart=progress.some(item=>item.ready&&!item.started);
-  const adminCard=form.querySelector('[data-entry-card="admin"]'),eventCard=form.querySelector('[data-entry-card="event"]');
-  function guideStep(card,number,done,description,action){
-   const heading=card.querySelector('.scs-entry-heading'),marker=document.createElement('span');
-   marker.className='scs-guide-marker'+(done?' is-done':'');marker.textContent=done?'✓':String(number);marker.setAttribute('aria-label','Step '+number+(done?' completed':''));
-   heading.querySelector('.scs-entry-icon').replaceWith(marker);
-   heading.querySelector('small').textContent=description;
-   heading.querySelector('.scs-soft-action').firstChild.nodeValue=action+' ';
-  }
-  guideStep(adminCard,2,allReady,'Tournament Manager · Set up and publish events.',allReady?'Setup completed':readyCount?readyCount+' of '+events.length+' events published':'Set up events');
-  guideStep(eventCard,3,false,'Event Manager · Start and conduct events.',readyToStart?'Ready to start':readyCount?'Open event':events.length?'Choose event':'Publish an event first');
-  if(!events.length){eventCard.querySelector('[data-entry-event]').disabled=true;eventCard.querySelector('[data-entry-event]').setAttribute('aria-disabled','true');}
-  const style=document.createElement('style');style.textContent=`
-html body #scsTournamentAccessChoice.scs-guide-entry{background:#091b2f!important}
-html body #scsTournamentAccessChoice.scs-guide-entry form>.scs-entry-card[data-entry-card]{background:#112d4a!important;border:1px solid #39546f!important;border-radius:16px!important;box-shadow:none!important;margin-bottom:12px!important;filter:none!important}
-html body #scsTournamentAccessChoice.scs-guide-entry form>.scs-entry-card[data-entry-card=admin]{background:#11453f!important;--ink:#9be7d2}
-html body #scsTournamentAccessChoice.scs-guide-entry form>.scs-entry-card[data-entry-card=event]{background:#253554!important;--ink:#c2d8fb}
-html body #scsTournamentAccessChoice.scs-guide-entry .scs-entry-heading{display:flex;align-items:center;gap:14px;padding:16px!important;min-height:88px;background:transparent!important;justify-content:flex-start}
-html body #scsTournamentAccessChoice.scs-guide-entry .scs-guide-marker{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;background:#ffffff14;border:1px solid #ffffff35;border-radius:50%;color:#fff;font-size:20px;font-weight:750}
-html body #scsTournamentAccessChoice.scs-guide-entry .scs-guide-marker.is-done{background:#16803d;border-color:#16803d}
-html body #scsTournamentAccessChoice.scs-guide-entry .scs-entry-heading small{font-size:.9rem;line-height:1.4;margin:5px 0 8px}
-html body #scsTournamentAccessChoice.scs-guide-entry .scs-guide-created small{margin-bottom:0}
-html body #scsTournamentAccessChoice.scs-guide-entry .scs-guide-overview{width:100%;min-height:44px;margin-top:6px;border:0;box-shadow:none;background:transparent;color:#9ccafa;font:600 .94rem system-ui;text-align:center}
-html body #scsTournamentAccessChoice.scs-guide-entry .scs-entry-heading:disabled{opacity:.65}
-`;
-  overlay.classList.add('scs-guide-entry');overlay.append(style);
+  form.querySelector('[data-entry-card="admin"] strong').textContent='Tournament Manager';
+  form.querySelector('[data-entry-card="event"] strong').textContent='Event Manager';
+  form.querySelector('[data-entry-event]').disabled=!events.length;
 
   scheduleButton.onclick=()=>{if(!busy)window.SCSTournamentCourts.openSchedule(overlay,form,parent,scheduleButton);};
   form.querySelector('[data-entry-title]').textContent=parent.title||row.title||'Tournament';const select=form.querySelector('[data-entry-event-select]');for(const e of parent.events||[])select.append(new Option(e.title||e.name||'Event',String(e.id)));
