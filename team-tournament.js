@@ -125,7 +125,7 @@ async function submitEvent(){if(viewOnly||eventCreating)return false;
    if(state._scsClientTournamentId===eventId){state._scsCloudTournamentId=id;saveEventIndex()}
   }).catch(e=>console.warn('New event save:',e));
  }
- mainMode=true;render();ScsApi.events.swipeViews.openFromHome(root(),state._scsClientTournamentId);
+ mainMode=true;render();
 }
 async function openEvent(id){if(viewOnly)return false;const navigation=ScsApi.events.navigationVersion?.();
  const event=main?.events.find(e=>e.id===id);if(!event)return;
