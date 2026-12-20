@@ -100,11 +100,21 @@ function noticeRun(c){if(!c.active||!c.root.isConnected)return;let n=c.root.quer
  });
  renderCourtOverview(c);readCourtSessions(c);
  window.SCSTournamentCourts?.compactEventControls?.(c.root);
- n.textContent=c.error||(!c.ready?'Loading tournament court allocation…':c.numbers.length?c.numbers.length+' courts available to this event':'No courts allocated. Use + to add a free tournament court.');
+ n.textContent=c.error||(!c.ready?'Loading tournament court allocation…':c.numbers.length?c.numbers.length+' courts available to this event':courtExplanation(c));
  if(c.error){const retry=document.createElement('button');retry.type='button';retry.textContent='Retry courts';retry.disabled=c.busy;retry.onclick=()=>update(c,'get',c.numbers.length);n.append(' ',retry);}
 }
 async function update(c,action,count){if(!current(c)||c.busy)return;const currentParent=c.options.parent?.();c.parentRef=currentParent?._scsCloudTournamentId||currentParent?._scsClientTournamentId||currentParent?.id||c.parentRef;c.busy=true;c.action=action;c.error='';try{notice(c);let data;try{data=await call({parentId:c.parentRef,eventId:c.event,action,count});}catch(error){if(error.status!==404||action==='get')throw error;if(!current(c))return;const parent=c.options.parent();await SCSTournamentStore.save(c.options.format||'group',parent);c.parentRef=parent._scsCloudTournamentId||c.parentRef;data=await call({parentId:c.parentRef,eventId:c.event,action,count});}if(!current(c))return;if(!data||!data.allocations||typeof data.allocations!=='object'||Array.isArray(data.allocations)||!Array.isArray(data.courtNumbers)||new Set(data.courtNumbers).size!==data.courtNumbers.length||!Number.isInteger(data.total)||data.courtNumbers.some(n=>!Number.isInteger(n)||n<1||n>data.total))throw Error('Court service returned an invalid allocation. Update the Worker and retry.');const changed=!c.ready||JSON.stringify(c.numbers)!==JSON.stringify(data.courtNumbers);c.numbers=data.courtNumbers;c.ready=true;const parent=c.options.parent();if(action==='get')window.SCSTournamentLocal?.cacheCourtReceipt?.(parent,c.event,data);applyAllocation(parent,c.event,data,action==='get');if(action!=='get'&&Array.isArray(parent.events)&&!window.SCSTournamentLocal?.isPublishedTournament?.(parent))SCSTournamentStore.queue(c.options.format||'group',parent);if(changed||action!=='get')await c.options.onChange(c.numbers,{...data,readOnly:action==='get'});notice(c);if(changed)window.dispatchEvent(new CustomEvent('scs-court-allocation-confirmed'));}catch(error){if(c.active){c.ready=false;c.error=error.message||String(error);notice(c);}}finally{c.busy=false;notice(c);if(c.requestedCount!==null&&!c.resizeFlight)c.flushResize();}}
-async function ensure(c){const parent=c.options.parent?.(),known=Object.prototype.hasOwnProperty.call(parent?.courtAllocations||{},c.event);await update(c,known?'get':'ensure',Math.max(0,Number(c.options.state()?.courtCount??c.options.state()?.numCourts)||0));}
+async function ensure(c){
+ const parent=c.options.parent?.(),state=c.options.state?.(),known=Object.prototype.hasOwnProperty.call(parent?.courtAllocations||{},c.event);
+ const prestart=window.SCSTournamentEntry?.forParent?.(parent)?.role==='event'&&!state?.started&&!state?.live&&state?.status!=='completed'&&!!c.root.querySelector('[data-start],[data-event-start],.scs-tm-start-live');
+ if(!prestart||c.defaultCourtsDone){await update(c,known?'get':'ensure',Math.max(0,Number(state?.courtCount??state?.numCourts)||0));return;}
+ await update(c,'get',0);
+ if(!current(c)||!c.ready||c.error)return;
+ const other=new Set(Object.entries(parent.courtAllocations||{}).filter(([id])=>id!==c.event).flatMap(([,numbers])=>numbers));
+ const target=Math.min(2,Math.max(0,Number(parent.courtCount)-other.size));
+ if(target>c.numbers.length)await update(c,'resize',target);
+ if(c.ready&&!c.error)c.defaultCourtsDone=true;
+}
 function ready(root){const c=root?._scsEventCourtPool;if(!c)return true;if(c.error||!c.ready||c.requestedCount!==null||c.busy&&c.action!=='get'||!c.numbers.length){alert(courtExplanation(c));return false;}return true;}
 async function setTotal(parent,count){const ref=parent._scsCloudTournamentId||parent._scsClientTournamentId||parent.id;const data=await call({parentId:ref,action:'set-total',count},parent);for(const [event,numbers] of Object.entries(data.allocations||{}))applyAllocation(parent,event,{...data,courtNumbers:numbers});return data;}
 setInterval(()=>{for(const c of contexts){if(!c.active||!c.root.isConnected){contexts.delete(c);continue;}if(c.ready&&!c.busy&&!c.root.hidden&&!document.hidden)update(c,'get',c.numbers.length);}},300000);
