@@ -38,11 +38,24 @@
   schedule.querySelector('small').textContent='Follow upcoming matches, live scores and results.';
   schedule.querySelector('.scs-soft-action').firstChild.nodeValue='View schedule ';
   form.querySelector('[data-entry-card="event"]').after(schedule);
+  // Navigation and palette controls are independent sibling buttons.
+  for(const key of ['admin','event']){
+   const heading=form.querySelector('[data-entry-'+key+']');
+   const action=heading.querySelector('.scs-soft-action');
+   action.firstChild.nodeValue=key==='admin'?'Open module →':'Choose event →';
+   action.querySelector('svg')?.remove();heading.removeAttribute('aria-expanded');
+   const toggle=document.createElement('button');toggle.type='button';toggle.dataset.entryPalette=key;toggle.setAttribute('aria-expanded','false');toggle.className='scs-soft-action';toggle.style.cssText='width:100%;padding:12px 18px;background:transparent;border:0;border-top:1px solid #ffffff20;text-align:left;justify-content:space-between';toggle.innerHTML='<span>Colour palette</span><span aria-hidden="true">⌄</span>';heading.after(toggle);
+  }
+  const adminOpen=form.querySelector('[data-entry-admin-open]');adminOpen.hidden=true;adminOpen.style.setProperty('display','none','important');
+  form.querySelector('[data-entry-admin-fields] .scs-entry-hint').remove();
+  const eventFields=form.querySelector('[data-entry-event-fields]');
+  const eventChoice=document.createElement('div');eventChoice.className='scs-entry-body';eventChoice.hidden=true;eventChoice.dataset.entryChoice='';const hiddenStyle=document.createElement('style');hiddenStyle.textContent='#scsTournamentAccessChoice [data-entry-choice][hidden],#scsTournamentAccessChoice [data-entry-admin-fields][hidden],#scsTournamentAccessChoice [data-entry-event-fields][hidden]{display:none!important}';form.append(hiddenStyle);eventFields.before(eventChoice);
+  for(const selector of ['.scs-entry-event-label','[data-entry-event-open]','[data-entry-event-password]'])eventChoice.append(eventFields.querySelector(selector));
   // Ordinary access choices, not a sequential creation wizard.
   const events=parent.events||[],progress=window.SCSTournamentLocal?.eventSetupProgress?.(parent)||[];
   form.querySelector('[data-entry-card="admin"] strong').textContent='Tournament Manager';
   form.querySelector('[data-entry-card="event"] strong').textContent='Event Manager';
-  form.querySelector('[data-entry-event]').disabled=!events.length;
+  form.querySelector('[data-entry-event]').disabled=!events.length;form.querySelector('[data-entry-palette="event"]').disabled=!events.length;
 
   scheduleButton.onclick=()=>{if(!busy)window.SCSTournamentCourts.openSchedule(overlay,form,parent,scheduleButton);};
   form.querySelector('[data-entry-title]').textContent=parent.title||row.title||'Tournament';const select=form.querySelector('[data-entry-event-select]');for(const e of parent.events||[])select.append(new Option(e.title||e.name||'Event',String(e.id)));
@@ -50,26 +63,27 @@
   const managerColour=form.querySelector('[data-entry-manager-colour]'),eventColour=form.querySelector('[data-entry-event-colour]');
   let busy=false,expanded=null;const finish=(ok)=>{overlay.remove();resolve(ok);},status=form.querySelector('[data-entry-status]');
   function updateColours(){const event=(parent.events||[]).find(e=>String(e.id)===select.value);managerColour.value=theme?.get().organizer||'#184c87';managerColour.disabled=busy||!theme;eventColour.disabled=busy||!event||!theme;eventColour.value=event?theme?.eventColor(event,parent)||'#087f75':'#087f75';form.querySelector('[data-entry-event-open]').disabled=busy||!event;form.querySelector('[data-entry-event-password]').textContent=event?(event.title||event.name||'Event')+' event password required.':'Your event password is required.';eventColour.setAttribute('aria-label',event?(event.title||event.name||'Event')+' colour':'Selected event colour');syncManagerPalette?.();syncEventPalette?.();}
-  function expand(role){if(busy)return;expanded=expanded===role?null:role;for(const key of ['admin','event']){const on=expanded===key;form.querySelector('[data-entry-'+key+']').setAttribute('aria-expanded',String(on));form.querySelector('[data-entry-'+key+'-fields]').hidden=!on;form.querySelector('[data-entry-card="'+key+'"]').classList.toggle('is-expanded',on);}status.textContent='';updateColours();}
+  function expand(role){if(busy)return;if(role==='event'&&!select.value){if(events.length===1)select.value=String(events[0].id);else{eventChoice.hidden=false;status.textContent='Choose an event to change its colour.';select.focus();return;}}expanded=expanded===role?null:role;for(const key of ['admin','event']){const on=expanded===key;form.querySelector('[data-entry-palette="'+key+'"]').setAttribute('aria-expanded',String(on));form.querySelector('[data-entry-'+key+'-fields]').hidden=!on;form.querySelector('[data-entry-card="'+key+'"]').classList.toggle('is-expanded',on);}status.textContent='';updateColours();}
   form.querySelector('[data-entry-cancel]').onclick=()=>{if(busy)return;selection=null;finish(false);};
-  form.querySelector('[data-entry-admin]').onclick=()=>expand('admin');form.querySelector('[data-entry-event]').onclick=()=>{if(events.length)expand('event');};select.onchange=()=>{status.textContent='';updateColours();};
+  function chooseEvent(){if(busy||!events.length)return;eventChoice.hidden=false;if(events.length===1){select.value=String(events[0].id);updateColours();void open('event');}else if(select.value){void open('event');}else select.focus();}
+  form.querySelector('[data-entry-admin]').onclick=()=>open('admin','overview');form.querySelector('[data-entry-event]').onclick=chooseEvent;for(const key of ['admin','event'])form.querySelector('[data-entry-palette="'+key+'"]').onclick=()=>expand(key);select.onchange=()=>{status.textContent='';updateColours();};
   managerColour.oninput=()=>{try{theme.set('organizer',managerColour.value);status.textContent='Tournament manager colour updated on this device.';}catch(error){status.textContent=error.message;}};
   eventColour.oninput=()=>{const event=(parent.events||[]).find(e=>String(e.id)===select.value);if(!event||busy)return;try{theme.setEvent(theme.eventKey(parent,event.id),eventColour.value);status.textContent=(event.title||event.name||'Event')+' colour updated on this device.';}catch(error){status.textContent=error.message;}};
-  const syncManagerPalette=theme?.colourPicker?.(managerColour,{icons:true}),syncEventPalette=theme?.colourPicker?.(eventColour,{icons:true});eventColour.closest('.scs-entry-colour-row')?.style.setProperty('display','none','important');
+  const syncManagerPalette=theme?.colourPicker?.(managerColour,{icons:true}),syncEventPalette=theme?.colourPicker?.(eventColour,{icons:true});
   updateColours();
   async function open(role,destination=role==='admin'?'overview':null){if(busy)return;const event=role==='event'?(parent.events||[]).find(e=>String(e.id)===select.value):null;if(role==='event'&&!event){status.textContent='Choose your event first.';return;}busy=true;form.querySelectorAll('button,select,input').forEach(n=>n.disabled=true);syncManagerPalette?.();syncEventPalette?.();selection={role,destination,initialView:role==='admin'&&destination==='overview'&&entryTarget==='schedule'?'courts':null,initialViewOpened:false,eventId:event?String(event.id):null,aliases:aliases(parent),owner:owner(),opened:false};
-   try{let allowed;if(role==='admin')allowed=await window.SCSEventEditor.enterOverview(parent);else{const state=await window.SCSTournamentLocal.ensureEvent(parent,event,{entry:true});if(!state)throw Error('This event is not available yet. Ask the tournament admin to publish it.');allowed=await window.SCSEventEditor.openSelectedEvent(state);}if(!allowed){selection=previous;status.textContent='Access was not confirmed. Choose how to enter.';return;}finish(true);}catch(error){selection=previous;status.textContent=error.message||'Could not open this access mode.';}finally{busy=false;if(form.isConnected){form.querySelectorAll('button,select,input').forEach(n=>n.disabled=false);form.querySelector('[data-entry-event]').disabled=!events.length;updateColours();}}
+   try{let allowed;if(role==='admin')allowed=await window.SCSEventEditor.enterOverview(parent);else{const state=await window.SCSTournamentLocal.ensureEvent(parent,event,{entry:true});if(!state)throw Error('This event is not available yet. Ask the tournament admin to publish it.');allowed=await window.SCSEventEditor.openSelectedEvent(state);}if(!allowed){selection=previous;status.textContent='Access was not confirmed. Choose how to enter.';return;}finish(true);}catch(error){selection=previous;status.textContent=error.message||'Could not open this access mode.';}finally{busy=false;if(form.isConnected){form.querySelectorAll('button,select,input').forEach(n=>n.disabled=false);form.querySelector('[data-entry-event]').disabled=!events.length;form.querySelector('[data-entry-palette="event"]').disabled=!events.length;updateColours();}}
   }
-  form.querySelector('[data-entry-overview]').onclick=()=>open('admin','landing');form.querySelector('[data-entry-admin-open]').onclick=()=>open('admin','overview');form.onsubmit=e=>{e.preventDefault();if(expanded)open(expanded);};overlay.append(form);document.body.append(overlay);if(entryTarget==='schedule'){expand('admin');status.textContent='Enter Tournament Manager to publish the player schedule.';}
-  else if(entryTarget==='create-event'){expand('admin');void open('admin','overview');}
+  form.querySelector('[data-entry-overview]').onclick=()=>open('admin','landing');form.querySelector('[data-entry-admin-open]').onclick=()=>open('admin','overview');form.onsubmit=e=>{e.preventDefault();if(!eventChoice.hidden)open('event');};overlay.append(form);document.body.append(overlay);if(entryTarget==='schedule'){status.textContent='Open Tournament Manager to publish the player schedule.';}
+  else if(entryTarget==='create-event'){void open('admin','overview');}
   else if(entryTarget==='start-event'){
    if(!events.length){status.textContent='Create and publish an event first.';}
-   else{expand('event');const ready=progress.find(item=>item.ready&&!item.started)||progress.find(item=>item.ready);if(ready){select.value=ready.id;updateColours();}else status.textContent='Select a published event. If needed, complete Create Event first.';}
+   else{eventChoice.hidden=false;const ready=progress.find(item=>item.ready&&!item.started)||progress.find(item=>item.ready);if(ready){select.value=ready.id;updateColours();}else status.textContent='Select a published event. If needed, complete Create Event first.';}
   }
   if(resume?.kind==='tournament'&&resume.id===String(row.id||parent._scsCloudTournamentId||'')){
    // Reuse the ordinary entry path, including any password dialog. No saved access proof is used.
-   if(resume.role==='event'&&(parent.events||[]).some(e=>String(e.id)===resume.eventId)){expand('event');select.value=resume.eventId;updateColours();void open('event');}
-   else if(resume.role==='admin'){expand('admin');void open('admin',resume.destination==='landing'?'landing':'overview');}
+   if(resume.role==='event'&&(parent.events||[]).some(e=>String(e.id)===resume.eventId)){select.value=resume.eventId;updateColours();void open('event');}
+   else if(resume.role==='admin'){void open('admin',resume.destination==='landing'?'landing':'overview');}
   }
  });}
  async function enterSaved(format,entryTarget=null){const state=savedParent(format);return state?enter({format,state,title:state.title},entryTarget):true;}
