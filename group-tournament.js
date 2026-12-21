@@ -530,21 +530,24 @@ let eventPanel='setup',eventSetupExpanded=true,eventRulesExpanded=true,eventRule
 const eventWorkspaceSelection=new Map();
 let eventHomePage=false;
 let completionReview=null,completionDialog=null,completionProceedBusy=false;
+const dismissedCompletionDialogs=new Set();
+function completionDialogKey(){return JSON.stringify([groupMain?._scsCloudTournamentId||groupMain?.id||null,groupEventId]);}
 function knockoutFormed(stage){const d=knockoutLayoutSaved(stage);return !!(d&&!d.groupKnockoutResetPending&&d.entries?.length&&d.matches?.length&&d.knockoutFixturesGenerated);}
 function completionPending(){return !viewOnly&&!groupHome&&!!groupEventId&&groupKnockoutReady({started,matches})&&Number(config.knockouts)>0&&!Array.from({length:Number(config.knockouts)},(_,stage)=>stage).every(knockoutFormed);}
 function closeCompletionReview(){if(completionProceedBusy)return;completionReview=null;showEventHome();}
 function openEventCompletionReview(kind){completionReview={id:groupEventId,kind};eventHomePage=false;groupHome=false;setStageScope('group');eventWorkspaceSelection.set(String(groupEventId),'group');if(kind==='group'){assistMode=false;assistFromEvent=false;assistStep=0;tab='main';resultsPage='group';render();}else if(!openKnockoutChart(0,closeCompletionReview)){closeCompletionReview();}requestAnimationFrame(()=>{if(completionReview?.kind===kind){const pane=el()?.querySelector('[data-scs-workspace-content]');if(pane)pane.scrollTop=0;}});}
 function showCompletionDialog(){
- if(!completionPending()||completionReview||completionProceedBusy||el()?.hidden||completionDialog?.isConnected)return;
+ if(!completionPending()){dismissedCompletionDialogs.delete(completionDialogKey());return;}
+ if(dismissedCompletionDialogs.has(completionDialogKey())||completionReview||completionProceedBusy||el()?.hidden||completionDialog?.isConnected)return;
  const root=el(),id=groupEventId,panel=document.createElement('dialog');completionDialog=panel;
  panel.classList.add('scs-group-completion-dialog');
  const backdropStyle=document.createElement('style');backdropStyle.textContent='.scs-group-completion-dialog::backdrop{background:rgba(0,0,0,.78);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);}';
  panel.style.cssText='width:min(90vw,440px);max-width:90vw;box-sizing:border-box;padding:20px;border-radius:16px;border:1px solid var(--scs-ui-border);background:var(--scs-ui-raised);color:inherit;';
  const theme=getComputedStyle(root);for(const k of ['--scs-ui-border','--scs-ui-raised','--scs-ui-accent','--scs-ui-on-accent'])panel.style.setProperty(k,theme.getPropertyValue(k));panel.style.color=theme.color;
- panel.setAttribute('aria-label','Group Stage Completed');panel.innerHTML='<h2 style="margin:0 0 12px">Group Stage Completed</h2><p>All '+matches.length+' group matches approved.</p><button type="button" data-completion-review="group">Group Review ›</button><button type="button" data-completion-review="knockout">Knockout Review ›</button>';
+ panel.setAttribute('aria-label','Group Stage Completed');panel.innerHTML='<h2 style="margin:0 0 12px">Group Stage Completed</h2><p>All '+matches.length+' group matches approved.</p><button type="button" data-completion-review="group">Group Review ›</button><button type="button" data-completion-review="knockout">Knockout Review ›</button><button type="button" data-completion-cancel>Cancel</button>';
  panel.append(backdropStyle);
- const remove=()=>{panel.remove();if(completionDialog===panel)completionDialog=null;};panel.addEventListener('cancel',e=>e.preventDefault());
- panel.querySelectorAll('button').forEach(b=>{b.style.cssText='display:block;width:100%;min-height:48px;margin:10px 0;padding:12px;border:0;border-radius:10px;background:var(--scs-ui-accent);color:var(--scs-ui-on-accent,#171717);font:inherit;font-weight:600;';b.onclick=()=>{if(groupEventId!==id||!completionPending()){remove();return;}remove();openEventCompletionReview(b.dataset.completionReview);};});
+ const remove=()=>{panel.remove();if(completionDialog===panel)completionDialog=null;};const cancel=()=>{if(groupEventId!==id){remove();return;}dismissedCompletionDialogs.add(completionDialogKey());remove();showEventHome();};panel.addEventListener('cancel',e=>{e.preventDefault();cancel();});
+ panel.querySelectorAll('button').forEach(b=>{b.style.cssText='display:block;width:100%;min-height:48px;margin:10px 0;padding:12px;border:0;border-radius:10px;background:var(--scs-ui-accent);color:var(--scs-ui-on-accent,#171717);font:inherit;font-weight:600;';b.onclick=()=>{if(b.hasAttribute('data-completion-cancel')){cancel();return;}if(groupEventId!==id||!completionPending()){remove();return;}remove();openEventCompletionReview(b.dataset.completionReview);};});
  root.append(panel);try{panel.showModal();}catch(error){remove();console.error(error);}
 }
 function showEventHome(){if(!groupEventId||!el())return false;completionReview=null;chartReturn=null;eventHomePage=true;groupHome=false;assistMode=false;assistFromEvent=false;assistStep=0;tab="event";el().hidden=false;render();return true;}
