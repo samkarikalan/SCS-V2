@@ -650,9 +650,10 @@ api.players.pickRegisteredRoster=pickRegisteredRoster;
 
 // One tournament-wide player selector. Competition modules own pair/group rules.
 api.players.select=async function({selected=[],onDone,onCancel,host:requestedHost,editorState}={}){
+ const label=editorState?._scsEventFormat==='team'?'Sub-club':'Sub-event';
  const selectedMap=new Map((selected||[]).filter(p=>p&&p.player).map(p=>[String(p.subClubId||p.subClub||'')+'|'+String(p.playerId||p.player).toLowerCase(),p]));
  const modal=document.createElement('section');modal.className='scs-tm-entry-modal scs-api-player-selector';modal.dataset.playerSelectorBuild='Full-53';modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');
- modal.innerHTML='<div class="scs-tm-entry-editor scs-team-club-editor"><div class="scs-team-club-scroll"><div class="scs-team-editor-head"><h3>Tournament Players Manager</h3><p>Select players from the selected main club and its sub-clubs</p></div><label>Club filter<select data-subclub><option value="">All — main club and sub-clubs</option></select></label><p data-status role="status">Loading sub-clubs…</p><div data-players></div><h4 data-count>Selected players ('+selectedMap.size+')</h4></div><div class="scs-tm-import-actions"><button type="button" data-cancel>'+esc(tx('scsTournamentCancel','Cancel'))+'</button><button type="button" class="scs-tm-primary" data-done data-player-done>'+esc(tx('scsTournamentDone','Done'))+'</button></div></div>';
+ modal.innerHTML='<div class="scs-tm-entry-editor scs-team-club-editor"><div class="scs-team-club-scroll"><div class="scs-team-editor-head"><h3>Tournament Players Manager</h3><p>Select players from an existing '+label.toLowerCase()+'</p></div><label>'+label+'<select data-subclub><option value="">Select '+label.toLowerCase()+'</option></select></label><p data-status role="status">Loading sub-clubs…</p><div data-players></div><h4 data-count>Selected players ('+selectedMap.size+')</h4></div><div class="scs-tm-import-actions"><button type="button" data-cancel>'+esc(tx('scsTournamentCancel','Cancel'))+'</button><button type="button" class="scs-tm-primary" data-done data-player-done>'+esc(tx('scsTournamentDone','Done'))+'</button></div></div>';
  const buildLabel=document.createElement('small');buildLabel.textContent='Full-53';buildLabel.style.cssText='display:block;text-align:right;opacity:.65;font-size:11px;margin-top:6px';modal.querySelector('.scs-team-editor-head').append(buildLabel);
  // Mount inside the invoking tournament overlay so its existing modal CSS and
  // stacking context apply. In particular, Team Tournament has a high-z-index
@@ -682,7 +683,7 @@ api.players.select=async function({selected=[],onDone,onCancel,host:requestedHos
  if(window.SCSSportContext?.appModule==='tournaments')status.before(manage);
  manage.onclick=()=>{
   const scroll=modal.querySelector('.scs-team-club-scroll'),top=scroll.scrollTop;
-  window.scsTournamentManagerPlayers({clubId:sel.value,onReturn:async()=>{
+  window.scsTournamentManagerPlayers({clubId:sel.value,rosterLabel:label,onReturn:async()=>{
    if(!modal.isConnected)return;
    manage.focus({preventScroll:true});
    await refreshClubs();
@@ -697,10 +698,10 @@ api.players.select=async function({selected=[],onDone,onCancel,host:requestedHos
    mainClub=await timed(()=>scsResolveOrganizerClub());
    clubs=await timed(()=>dbGetSubClubs(mainClub.id));
    sel.options.length=1;
-   for(const c of [mainClub,...clubs])sel.add(new Option(c.name,c.id));
-   sel.value=[...sel.options].some(o=>o.value===current)?current:'';
+   for(const c of clubs)sel.add(new Option(c.name,c.id));
+   sel.value=[...sel.options].some(o=>o.value===current)&&current?current:(clubs.length===1?String(clubs[0].id):'');
    await loadSelection();
-  }catch(e){status.textContent='Could not load sub-clubs: '+(e.message||e)}
+  }catch(e){status.textContent='Could not load '+label.toLowerCase()+'s: '+(e.message||e)}
   finally{manage.disabled=false;}
  }
  await refreshClubs();
@@ -709,7 +710,8 @@ api.players.select=async function({selected=[],onDone,onCancel,host:requestedHos
   list.innerHTML='';status.textContent=(typeof t === 'function' ? t('scsLoadingPlayers') : 'Loading players…');
   try{
    if(!mainClub)throw Error('Main club is not available');
-   const sources=chosen?[mainClub,...clubs].filter(c=>String(c.id)===String(chosen)):[mainClub,...clubs];
+   if(!chosen||!clubs.some(c=>String(c.id)===chosen)){status.textContent='Select or create a '+label.toLowerCase()+' first.';return;}
+   const sources=clubs.filter(c=>String(c.id)===chosen);
    const roster=window.scsTournamentRosterV2?(await timed(()=>window.scsTournamentRosterV2('players',{parentId:mainClub.id,clubId:chosen||null}))).rows:null;
    const groups=roster?sources.map(club=>({club,rows:roster.filter(r=>r.club_id===club.id)})):await Promise.all(sources.map(async c=>({club:c,rows:await timed(()=>sbGet('memberships','club_id=eq.'+encodeURIComponent(c.id)+'&select=nickname,player_id'))})));
    if(request!==generation||sel.value!==chosen)return;
@@ -740,7 +742,7 @@ api.players.select=async function({selected=[],onDone,onCancel,host:requestedHos
   }catch(e){status.textContent='Could not load players: '+(e.message||e)}
  }
  sel.onchange=loadSelection;
- modal.querySelector('[data-done]').onclick=()=>finish([...selectedMap.values()]);
+ modal.querySelector('[data-done]').onclick=()=>{if(!sel.value||!clubs.some(c=>String(c.id)===sel.value)){status.textContent='Select a '+label.toLowerCase()+' first.';return;}finish([...selectedMap.values()]);};
  return modal;
 };
 

@@ -61,7 +61,7 @@ async function loadDirectory(){
 }
 async function loadRoster(clubId){
  const {parent,clubs}=await loadDirectory();
- const directory=[parent,...clubs],target=directory.find(c=>String(c.id)===String(clubId));
+ const directory=clubs,target=directory.find(c=>String(c.id)===String(clubId));
  if(!target)throw Error('Selected club is no longer available. Reopen Bulk Registration.');
  const data=await window.scsTournamentRosterV2('players',{parentId:parent.id,clubId:String(target.id)});
  if(!Array.isArray(data.rows))throw Error('Could not verify the registered roster.');
@@ -73,11 +73,12 @@ async function loadRoster(clubId){
  });
  return {parent,clubs,roster,target};
 }
-function clubOptions(parent,clubs){
- return '<option value="">Select club / sub-club</option><option value="'+esc(parent.id)+'">'+esc(parent.name)+' (direct players only)</option>'+clubs.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'<option value="'+CREATE_CLUB+'">+ Create New Sub-club</option>';
+function clubOptions(parent,clubs,label){
+ return '<option value="">Select '+label.toLowerCase()+'</option>'+clubs.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('');
 }
-function card(){
- return '<section class="scs-tm-pool scs-bulk-doubles" style="margin-bottom:12px"><button type="button" data-bulk-open class="scs-tm-primary" style="width:100%;text-align:left;padding:14px;border-radius:12px" aria-expanded="false"><strong>Bulk Doubles Registration</strong><br><small>Paste pairs, register &amp; form teams</small></button><div data-bulk-panel hidden style="padding:12px 0 0"><label style="display:block;margin-bottom:12px">Player club<select data-bulk-club style="display:block;width:100%;margin-top:6px"><option value="">Select club / sub-club</option></select><small style="display:block;margin-top:4px">Use existing players in this club only. New players can be registered in sub-clubs.</small></label><div data-bulk-create-panel hidden style="margin:0 0 12px;padding:12px;border:1px solid currentColor;border-radius:10px"><strong>Create New Sub-club</strong><small data-bulk-create-parent style="display:block;margin:4px 0 10px"></small><label style="display:block;margin-bottom:8px">Sub-club name<input data-bulk-create-name type="text" maxlength="100" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><label style="display:block;margin-bottom:10px">Main club administrator password<input data-bulk-create-password type="password" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><div style="display:grid;gap:8px"><button type="button" data-bulk-create-confirm class="scs-tm-primary">Create &amp; Select</button><button type="button" data-bulk-create-cancel>Cancel</button></div><p data-bulk-create-status role="status" aria-live="polite"></p></div><label style="display:block">One team per line · Player 1 / Player 2<textarea data-bulk-text rows="7" style="display:block;width:100%;box-sizing:border-box;margin:8px 0;font:inherit;padding:10px;border-radius:8px;background:transparent;color:inherit;border:1px solid currentColor" placeholder="Ajit / Govind&#10;Mohan R / Praneeth B"></textarea></label><button type="button" data-bulk-preview class="scs-tm-primary">Preview Teams</button><div data-bulk-results></div><p data-bulk-status role="status" aria-live="polite"></p></div></section>';
+function card(format){
+ const label=format==='team'?'Sub-club':'Sub-event';
+ return '<section class="scs-tm-pool scs-bulk-doubles" style="margin-bottom:12px"><button type="button" data-bulk-open style="width:100%;text-align:left;padding:8px 0;background:transparent;color:inherit;border:0;font:inherit" aria-expanded="false"><strong>Bulk Doubles Registration</strong></button><div data-bulk-panel hidden style="padding:12px 0 0"><div style="margin-bottom:12px"><label for="scsBulkClub">'+label+'</label><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><select id="scsBulkClub" data-bulk-club style="flex:1;min-width:0"><option value="">Select '+label.toLowerCase()+'</option></select><button type="button" data-bulk-new>+ New</button></div><small data-bulk-target style="display:block;margin-top:6px"></small></div><div data-bulk-create-panel hidden style="margin:0 0 12px;padding:12px;border:1px solid currentColor;border-radius:10px"><strong>Create New '+label+'</strong><small data-bulk-create-parent style="display:block;margin:4px 0 10px"></small><label style="display:block;margin-bottom:8px">'+label+' name<input data-bulk-create-name type="text" maxlength="100" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><label style="display:block;margin-bottom:10px">Main club administrator password<input data-bulk-create-password type="password" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><div style="display:grid;gap:8px"><button type="button" data-bulk-create-confirm class="scs-tm-primary">Create &amp; Select</button><button type="button" data-bulk-create-cancel>Cancel</button></div><p data-bulk-create-status role="status" aria-live="polite"></p></div><label style="display:block"><strong>Enter player pairs</strong><br><small>One team per line · Separate names with /</small><textarea data-bulk-text rows="6" style="display:block;width:100%;box-sizing:border-box;margin:8px 0;font:inherit;padding:10px;border-radius:8px;background:transparent;color:inherit;border:1px solid currentColor" placeholder="Ajit / Govind&#10;Mohan R / Praneeth B"></textarea></label><div style="display:flex;justify-content:space-between;margin-bottom:10px"><small data-bulk-count>0 teams entered</small><button type="button" data-bulk-clear>Clear</button></div><button type="button" data-bulk-preview class="scs-tm-primary" style="width:100%" disabled>Preview Teams</button><div data-bulk-results></div><p data-bulk-status role="status" aria-live="polite"></p></div></section>';
 }
 function bind(host,options){
  const box=host?.querySelector('[data-bulk-open]')?.closest('.scs-bulk-doubles');if(!box)return;
@@ -85,66 +86,67 @@ function bind(host,options){
  const open=q('[data-bulk-open]'),preview=q('[data-bulk-preview]'),clubSelect=q('[data-bulk-club]');
  const grant=window.SCSEventEditor?.bindPlayerSelector?.(box,host,options.state);
  const createPanel=q('[data-bulk-create-panel]'),createName=q('[data-bulk-create-name]'),createPassword=q('[data-bulk-create-password]'),createStatus=q('[data-bulk-create-status]'),createParent=q('[data-bulk-create-parent]');
+ const label=options.state?._scsEventFormat==='team'?'Sub-club':'Sub-event';
+ let creating=false;
  let busy=false,ready=null,directoryReady=false,directoryParent='',directoryName='',previousClub='';
  const allowed=()=>box.isConnected&&options.isCurrent()&&host.dataset.tournamentMode!=='viewer'&&!!grant&&grant();
  const check=()=>{if(!allowed())throw Error('This event is no longer editable. Reopen Players and Teams.');};
- const freeze=on=>{busy=on;box.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=on;});if(!on)preview.disabled=clubSelect.value===CREATE_CLUB;};
+ const freeze=on=>{busy=on;box.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=on;});if(!on){preview.disabled=creating||!clubSelect.value; q('[data-bulk-new]').disabled=!directoryReady;}};
  const invalidate=()=>{ready=null;results.replaceChildren();};
  open.onclick=async()=>{
   if(busy)return;
   if(!allowed()){panel.hidden=false;status.textContent='Editing access is required.';return;}
   panel.hidden=!panel.hidden;open.setAttribute('aria-expanded',String(!panel.hidden));
-  if(panel.hidden){if(clubSelect.value===CREATE_CLUB)closeCreate(previousClub);return;}
+  if(panel.hidden){if(creating)closeCreate(previousClub);return;}
   if(directoryReady)return;
   freeze(true);status.textContent='Loading clubs…';
   try{check();const {parent,clubs}=await loadDirectory();check();directoryParent=String(parent.id);directoryName=parent.name;
-   clubSelect.innerHTML=clubOptions(parent,clubs);
-   if(clubs.length===1)clubSelect.value=String(clubs[0].id);else if(!clubs.length)clubSelect.value=String(parent.id);
-   previousClub=clubSelect.value;directoryReady=true;status.textContent='';
+   clubSelect.innerHTML=clubOptions(parent,clubs,label);
+   if(clubs.length===1)clubSelect.value=String(clubs[0].id);
+   previousClub=clubSelect.value;directoryReady=true;status.textContent='';updateTarget();
   }catch(e){status.textContent=e.message||String(e);}finally{freeze(false);}
  };
  function closeCreate(selection){
-  createPanel.hidden=true;createName.value='';createPassword.value='';createStatus.textContent='';
-  clubSelect.value=selection||'';previousClub=clubSelect.value;preview.disabled=false;
+  creating=false;createPanel.hidden=true;createName.value='';createPassword.value='';createStatus.textContent='';
+  clubSelect.value=selection||'';previousClub=clubSelect.value;preview.disabled=!clubSelect.value;updateTarget();
  }
- clubSelect.onchange=()=>{
-  if(busy)return;invalidate();status.textContent='';
-  if(clubSelect.value===CREATE_CLUB){createParent.textContent='Under '+directoryName;createStatus.textContent='';createPanel.hidden=false;preview.disabled=true;createName.focus();}
-  else closeCreate(clubSelect.value);
- };
+ function updateTarget(){q('[data-bulk-target]').textContent=clubSelect.value?'Register players under '+clubSelect.selectedOptions[0].textContent:'Select or create a '+label.toLowerCase()+' first.';}
+ clubSelect.onchange=()=>{if(busy)return;invalidate();status.textContent='';closeCreate(clubSelect.value);};
+ q('[data-bulk-new]').onclick=()=>{if(busy||!directoryReady)return;invalidate();creating=true;previousClub=clubSelect.value;createParent.textContent='Under '+directoryName;createStatus.textContent='';createPanel.hidden=false;preview.disabled=true;createName.focus();};
  q('[data-bulk-create-cancel]').onclick=()=>{if(!busy)closeCreate(previousClub);};
  q('[data-bulk-create-confirm]').onclick=async()=>{
-  if(busy||clubSelect.value!==CREATE_CLUB)return;
+  if(busy||!creating)return;
   const name=createName.value.trim(),password=createPassword.value;
-  if(!name||name.length>100||!password||password.length>256){createStatus.textContent='Enter a sub-club name and main club administrator password.';return;}
-  freeze(true);createStatus.textContent='Creating sub-club…';let created=null;
+  if(!name||name.length>100||!password||password.length>256){createStatus.textContent='Enter a '+label.toLowerCase()+' name and main club administrator password.';return;}
+  freeze(true);createStatus.textContent='Creating '+label.toLowerCase()+'…';let created=null;
   try{
    check();const before=await loadDirectory();check();
    if(String(before.parent.id)!==directoryParent)throw Error('Main club changed. Reopen Bulk Registration.');
-   if(before.clubs.some(c=>key(c.name)===key(name)))throw Error('Sub-club already exists. Select it from the club list.');
+   if(before.clubs.some(c=>key(c.name)===key(name)))throw Error(label+' already exists. Select it from the list.');
    const response=await window.scsTournamentRosterV2('create',{parentId:directoryParent,name,password});
    if(!response?.id||String(response.parent_club_id)!==directoryParent)throw Error('Could not confirm sub-club creation. Refresh the club list before retrying.');
    created=response;check();
    // The verified create response is sufficient to select the new club even if a fresh list request fails.
    // Preview performs a fresh scoped roster lookup before any player registration.
    const clubs=[...before.clubs,created].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
-   clubSelect.innerHTML=clubOptions(before.parent,clubs);closeCreate(String(created.id));
+   clubSelect.innerHTML=clubOptions(before.parent,clubs,label);closeCreate(String(created.id));
    status.textContent=created.name+' created and selected. Preview Teams to continue.';
   }catch(e){
-   if(created){directoryReady=false;closeCreate('');status.textContent='Sub-club created. Reopen Bulk Registration to refresh clubs.';}
+   if(created){directoryReady=false;closeCreate('');status.textContent=label+' created. Reopen Bulk Registration to refresh the list.';}
    else {createStatus.textContent=e.message||String(e);directoryReady=false;}
   }finally{createPassword.value='';freeze(false);}
  };
- input.oninput=()=>{invalidate();status.textContent='';};
+ input.oninput=()=>{invalidate();status.textContent='';q('[data-bulk-count]').textContent=input.value.split(/\r?\n/).filter(line=>{const p=line.split(/[/／]/);return p.length===2&&p.every(n=>n.trim());}).length+' teams entered';};
+ q('[data-bulk-clear]').onclick=()=>{input.value='';input.oninput();};
  preview.onclick=async()=>{
   if(busy)return;invalidate();const clubId=clubSelect.value;
-  if(!clubId||clubId===CREATE_CLUB){status.textContent='Select or create a club / sub-club first.';return;}
+  if(!clubId||creating){status.textContent='Select or create a '+label.toLowerCase()+' first.';return;}
   freeze(true);status.textContent='Checking registered players in selected club…';
   try{
    check();const pairs=parse(input.value),directory=await loadRoster(clubId);check();
    if(String(directory.parent.id)!==directoryParent)throw Error('Club changed. Reopen Bulk Registration.');
    const teams=options.teams(),p=plan(pairs,teams,directory.roster,clubId);mergeDetails(options.selected(),p.records);
-   if(p.missing.length&&String(directory.parent.id)===clubId)throw Error('Some players are not directly registered in this parent club. Select a sub-club to register missing players.');
+   if(!directory.clubs.some(c=>String(c.id)===clubId))throw Error('Select a '+label.toLowerCase()+' first.');
    ready={pairs,directory,p,clubId,signature:JSON.stringify(teams)};
    results.innerHTML='<div style="margin:12px 0"><strong>'+pairs.length+' teams · '+(pairs.length*2)+' players</strong><p>'+p.records.length+' existing players to add · '+p.missing.length+' new registrations<br>'+p.additions.length+' teams to add · '+p.skipped.length+' already in event</p></div>'+
     p.additions.map((pair,i)=>'<div style="padding:8px 0;border-bottom:1px solid currentColor"><small>Team '+(teams.length+i+1)+'</small><div>'+pair.map(n=>esc(n)+(p.missing.some(m=>key(m)===key(n))?' <small>· New</small>':' <small>· Existing</small>')).join('<br>')+'</div></div>').join('')+

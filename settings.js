@@ -1298,15 +1298,16 @@ function scsTournamentRegEsc(v){
 }
 async function scsTournamentRegisterLoadClubs(){
  if(!window.__scsTournamentRegistration)return;
+ const label=window.__scsTournamentRosterLabel||'Sub-club';
  const root=document.getElementById('scsTournamentRegisterClubs');
  if(!root)return;
- root.textContent='Loading sub-clubs…';
+ root.textContent='Loading '+label.toLowerCase()+'s…';
  window.__scsTournamentRegistrationClub=null;
  try{
   const parent=await scsResolveOrganizerClub();
   const rows=await dbGetSubClubs(parent.id);
   if(!root.isConnected||!window.__scsTournamentRegistration)return;
-  root.innerHTML='<strong>Main club: '+scsTournamentRegEsc(parent.name)+'</strong><label>Sub-club<select id="scsTournamentRegClubChoice"><option value="">Select a sub-club</option></select></label><div class="scs-tr-create"><input id="scsTournamentRegNewSub" placeholder="New sub-club name"><button type="button" onclick="scsTournamentRegisterCreateSub()">+ Add Sub-club</button></div><small id="scsTournamentRegMessage"></small>';
+  root.innerHTML='<strong>Main club: '+scsTournamentRegEsc(parent.name)+'</strong><label>'+label+'<select id="scsTournamentRegClubChoice"><option value="">Select a '+label.toLowerCase()+'</option></select></label><div class="scs-tr-create"><input id="scsTournamentRegNewSub" placeholder="New '+label.toLowerCase()+' name"><button type="button" onclick="scsTournamentRegisterCreateSub()">+ Add '+label+'</button></div><small id="scsTournamentRegMessage"></small>';
   const select=root.querySelector('select');
   rows.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;select.appendChild(o)});
   const preferred=window.__scsTournamentPreferredSubclub;
@@ -1316,21 +1317,22 @@ async function scsTournamentRegisterLoadClubs(){
    window.__scsTournamentRegistrationClub=c?{id:c.id,name:c.name}:null;
    window.__scsTournamentPreferredSubclub=c?.id||null;
    const label=document.getElementById('scsTournamentRegisterTargetLabel');
-   if(label)label.textContent=c?.name||'Select a sub-club above';
-   root.querySelector('#scsTournamentRegMessage').textContent=c?'Registering to '+c.name:rows.length?'Select a sub-club before registering.':'No sub-clubs yet. Create one above.';
+   if(label)label.textContent=c?.name||'Select a '+label.toLowerCase()+' above';
+   root.querySelector('#scsTournamentRegMessage').textContent=c?'Registering to '+c.name:rows.length?'Select a '+label.toLowerCase()+' before registering.':'No '+label.toLowerCase()+'s yet. Create one above.';
   };
   select.onchange=sync;sync();
- }catch(e){root.textContent='Could not load sub-clubs: '+(e.message||e)}
+ }catch(e){root.textContent='Could not load '+label.toLowerCase()+'s: '+(e.message||e)}
 }
 async function scsTournamentRegisterCreateSub(){
+ const label=window.__scsTournamentRosterLabel||'Sub-club';
  const field=document.getElementById('scsTournamentRegNewSub');
  const msg=document.getElementById('scsTournamentRegMessage');
  const name=field?.value.trim();
- if(!name){if(msg)msg.textContent='Enter a sub-club name.';return}
+ if(!name){if(msg)msg.textContent='Enter a '+label.toLowerCase()+' name.';return}
  try{
   if(msg)msg.textContent='Creating…';
   const parent=await scsResolveOrganizerClub();
-  const password=window.prompt('Enter the main club administrator password to create a sub-club:');
+  const password=window.prompt('Enter the main club administrator password to create a '+label.toLowerCase()+':');
   if(password===null){if(msg)msg.textContent='Creation cancelled.';return}
   const child=await dbAddSubClub(parent.id,name,password);
   window.__scsTournamentPreferredSubclub=child.id;
@@ -2229,9 +2231,9 @@ async function scsTournamentPlayersListOpen(refresh,initialClub){
     _scsTournamentClubs=await dbGetSubClubs(parent.id);
     const previous=initialClub??(refresh?'':choice.value||'');
     choice.replaceChildren();
-    const all=document.createElement('option');all.value='';all.textContent='All';choice.appendChild(all);
+    const all=document.createElement('option');all.value='';all.textContent=window.__scsTournamentRosterLabel?'Select '+window.__scsTournamentRosterLabel.toLowerCase():'All';choice.appendChild(all);
     // The parent is included in All, but is not itself a sub-club filter.
-    const main=document.createElement('option');main.value=String(parent.id);main.textContent=parent.name;main.hidden=true;choice.appendChild(main);
+    const main=document.createElement('option');main.value=String(parent.id);main.textContent=parent.name;main.hidden=true;if(!window.__scsTournamentRosterLabel)choice.appendChild(main);
     _scsTournamentClubs.forEach(c=>{const o=document.createElement('option');o.value=String(c.id);o.textContent=c.name;choice.appendChild(o)});
     if(Array.from(choice.options).some(o=>o.value===previous))choice.value=previous;
     scsTournamentPlayersRenderFilters();
@@ -2242,7 +2244,8 @@ async function scsTournamentPlayersListLoad(){
   const list=document.getElementById('scsTPlayersList');if(!list)return;
   list.textContent='Loading players…';
   const selected=document.getElementById('scsTPlayersSubclub')?.value||'';
-  const allClubs=[_scsTournamentMainClub,..._scsTournamentClubs].filter(c=>c?.id);
+  const allClubs=(window.__scsTournamentRosterLabel?_scsTournamentClubs:[_scsTournamentMainClub,..._scsTournamentClubs]).filter(c=>c?.id);
+  if(window.__scsTournamentRosterLabel&&!allClubs.some(c=>String(c.id)===selected)){_scsTournamentRoster=[];scsTournamentPlayersListFilter();list.textContent='Select or create a '+window.__scsTournamentRosterLabel.toLowerCase()+' first.';return;}
   const clubs=selected?allClubs.filter(c=>String(c.id)===String(selected)):allClubs;
   try{
     const roster=window.scsTournamentRosterV2?(await window.scsTournamentRosterV2('players',{parentId:_scsTournamentMainClub.id,clubId:selected||null})).rows:null;
