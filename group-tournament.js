@@ -976,7 +976,8 @@ function knockoutOptionsView(){
  '<div class="scs-ko-summary"><h4>Qualification summary</h4><p data-knockout-option-status role="status" aria-live="polite"></p><div class="scs-ko-progress" data-knockout-progress aria-hidden="true"><span></span></div><p data-knockout-total></p></div>'+
  '<button type="button" class="scs-gt-primary" data-apply-knockout-options'+disabled+'>Preview '+(info.two?'both charts':'knockout chart')+'</button></section>';
 }
-function knockoutEditorActive(root=el()){return !!root?.querySelector('[data-knockout-options]')&&((assistMode&&assistStep===7)||(!assistMode&&tab==='event'&&eventPanel==='knockout'&&!!root.querySelector('[data-event-panel-content="knockout"]')));}
+// Event Manager renders the bracket without tournament-level options.
+function knockoutEditorActive(root=el()){return !!root?.querySelector('[data-layout-stage]')&&((assistMode&&assistStep===7)||(!assistMode&&tab==='event'&&eventPanel==='knockout'&&!!root.querySelector('[data-event-panel-content="knockout"]')));}
 async function applyKnockoutOptions(){
  const root=el(),button=root?.querySelector('[data-apply-knockout-options]'),status=root?.querySelector('[data-knockout-option-status]'),eventId=groupEventId;
  if(!button||button.disabled||knockoutOptionsBusy)return;knockoutOptionsBusy=true;const next={...config};root.querySelectorAll('[data-knockout-option]').forEach(input=>next[input.dataset.knockoutOption]=input.dataset.knockoutOption==='qualificationMode'?input.value:Number(input.value));button.disabled=true;
