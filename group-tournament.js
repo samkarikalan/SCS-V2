@@ -544,6 +544,32 @@ function eventStageRulesSummary(knockout=false){
  return '<h4>'+(knockout?'Knockout':'Group')+'</h4>'+row('Format',rules.matchSets===1?'1 set':'Best of 3')+row('Points',rules.setRules.slice(0,rules.matchSets).map(r=>r.win).join(' / '))+row('Maximum',rules.setRules.slice(0,rules.matchSets).map(r=>r.max).join(' / '));
 }
 function eventRuleLine(){const brief=rules=>(rules.matchSets===1?'1 set':'Best of 3')+' · '+rules.setRules.slice(0,rules.matchSets).map(r=>r.win).join('/')+' pts';return 'Group: '+brief(groupEventRules())+(Number(config.knockouts)>0?' | Knockout: '+brief(groupKnockoutRules()):'');}
+function knockoutResultCard(stage,draw){
+ const fixtures=draw.matches.filter(m=>!m.third);
+ const final=fixtures.find(m=>m.final)||fixtures.at(-1),result=draw.results?.[final?.id];
+ if(!result?.winner)return '';
+ const name=v=>Array.isArray(v)?v.join(' / '):String(v||'');
+ const key=v=>name(v).split(' / ').map(x=>x.trim()).sort().join(' / ');
+ const champion=name(result.winner),runner=name(result.loser||draw.runnerUp);
+ const id=draw._scsCloudTournamentId;
+ const live=id&&window.SCSLiveMatches?.values?.().find(r=>!r.deleted&&r.status==='approved'&&r.tournament_id===id&&String(r.match_key)===String(final.id));
+ const game=id&&window.SCSCourtCenter?.tournamentGame?.(final.id,draw);
+ let scores=['',''];
+ for(const score of [live?.data?.score,result.score,draw.matchScores?.[final.id],final.scoreboard,game?.score]){
+  if(!Array.isArray(score?.completedSets)||!score.completedSets.length||!Array.isArray(score.names)||score.names.length!==4)continue;
+  const sides=[score.names.slice(0,2),score.names.slice(2)];
+  const win=sides.findIndex(side=>key(side)===key(champion));
+  if(win<0||runner&&key(sides[1-win])!==key(runner))continue;
+  const sets=score.completedSets.map(set=>set?.score??[set?.a,set?.b]);
+  if(!sets.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(n=>/^\d+$/.test(String(n)))))continue;
+  scores=[win,1-win].map(index=>sets.map(pair=>'<span>'+Number(pair[index])+'</span>').join('<i>|</i>'));
+  break;
+ }
+ const row=(cls,label,team,score)=>'<div class="scs-ko-final-team scs-ko-final-'+cls+'"><div class="scs-ko-final-detail"><small>'+label+'</small><strong>'+escapeHTML(team)+'</strong></div><div class="scs-ko-final-scores">'+score+'</div></div>';
+ return '<section class="scs-em-card scs-em-progress"><div><h3>'+escapeHTML(stage.label)+'</h3><span class="scs-em-status is-live is-complete">Completed</span></div><article>'+
+ row('winner','🏆 CHAMPION',champion,scores[0])+row('runner','🥈 RUNNER-UP',runner||'—',scores[1])+
+ '</article><p class="scs-em-rule-line">'+stage.teamCount+' teams · '+stage.approved+' / '+stage.total+' approved</p><button type="button" class="scs-em-link" data-event-stage-enter="'+stage.stage+'">View '+escapeHTML(stage.label)+' Results <span>›</span></button></section>';
+}
 function groupEventView(parentOnly=false){
  const teams=(Object.keys(assignments).length?Object.values(assignments):teamDrafts).filter(t=>Array.isArray(t)&&t.length===2&&t.every(Boolean)),players=new Set(teams.flat()).size,assigned=Object.values(assignments).filter(t=>Array.isArray(t)&&t.length===2&&t.every(Boolean)).length;
  const groupApproved=matches.filter(m=>m.status==='approved').length,groupDone=groupKnockoutReady({started,matches}),koCount=Number(config.knockouts)||0;
@@ -567,7 +593,7 @@ function groupEventView(parentOnly=false){
  const koAction=d=>d.active?'<button type="button" class="scs-em-link" data-event-stage-enter="'+d.stage+'">Continue '+escapeHTML(d.label)+' <span>›</span></button>':'<button type="button" class="scs-em-link" data-event-workspace-enter="'+d.stage+'">Review '+escapeHTML(d.label)+' <span>›</span></button>'+(window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(knockoutLayoutSaved(d.stage))?'<p>Published · Ready to start</p><button type="button" class="scs-em-link" data-group-knockout-start="'+d.stage+'">Start '+escapeHTML(d.label)+' <span>›</span></button>':'<p>Waiting for Tournament Manager to publish</p>');
  const summary='<section class="scs-em-card scs-em-summary"><div class="scs-em-summary-head"><div><h2>'+escapeHTML(title)+'</h2><p>Group Stage'+(koCount===2?' + 2 Knockouts':koCount===1?' + Knockout':'')+'</p></div><span class="scs-em-status '+(status==='Completed'?'is-complete':'')+'">'+status+'</span></div><div class="scs-em-metrics"><span>'+teams.length+' teams</span><span>'+players+' players</span><span data-event-summary-courts>'+courtCount+' courts</span></div></section>';
  const overallProgress=window.SCSTournamentCourts?.eventProgressMarkup({...groupSchedulingState(),config},groupEventId,stages.filter(d=>d.formed||d.active).map(d=>knockoutLayoutSaved(d.stage)),'event')||'';
- return '<section class="scs-event-overview scs-em-overview">'+groupEventStartControls()+summary+overallProgress+progressCard('Group',groupDone?'Completed':started?'In progress':'Not started',groupApproved,matches.length,config.groups+' groups · '+teams.length+' teams',groupEventRules(),groupAction)+assistAction+stages.filter(d=>d.formed||d.active).map(d=>progressCard(d.label,d.status,d.approved,d.total,d.teamCount+' teams',knockoutLayoutSaved(d.stage)?.scoringRules||groupKnockoutRules(),koAction(d))).join('')+'</section>';
+ return '<section class="scs-event-overview scs-em-overview">'+groupEventStartControls()+summary+overallProgress+progressCard('Group',groupDone?'Completed':started?'In progress':'Not started',groupApproved,matches.length,config.groups+' groups · '+teams.length+' teams',groupEventRules(),groupAction)+assistAction+stages.filter(d=>d.formed||d.active).map(d=>(d.done&&knockoutResultCard(d,knockoutLayoutSaved(d.stage)))||progressCard(d.label,d.status,d.approved,d.total,d.teamCount+' teams',knockoutLayoutSaved(d.stage)?.scoringRules||groupKnockoutRules(),koAction(d))).join('')+'</section>';
  }
  const sharedProgress=isGroup&&window.SCSTournamentCourts?.eventProgressMarkup({...groupSchedulingState(),config},groupEventId,[],'group')||progressCards;
  const groupResultsLink=groupDone?'<button type="button" class="scs-em-link" data-group-progress-results>View Group Results <span>›</span></button>':'';
