@@ -177,9 +177,9 @@ api.events.overview=function({name='Event',parent='',format='',sport='',rules=''
   const summary=kind=>form.querySelector('[data-create-kind="'+kind+'"] [data-create-summary]');
   const update=()=>{const n=Number(courts.value);summary('courts').textContent=Number.isSafeInteger(n)&&n>=1?n+' court'+(n===1?'':'s'):'Enter court count';summary('password').textContent=/^[0-9]{4}$/.test(pin.value)&&pin.value===confirm.value?'PIN configured':'Administrator PIN required';};
   for(const input of [courts,pin,confirm])input.addEventListener('input',update);update();
-  // Reuse the authenticated club Scoreboard PIN manager; no PIN is saved in the tournament draft.
+  // Reuse the existing club-wide Scoreboard PIN manager and authorized creation session.
   form.querySelector('[data-main-scoreboard-code]').addEventListener('click',async()=>{
-   try{if(typeof window.SCSGuest?.manage!=='function')throw Error('Scoreboard code settings are unavailable. Refresh the app.');await window.SCSGuest.manage();}
+   try{if(typeof window.SCSGuest?.manage!=='function')throw Error('Scoreboard code settings are unavailable. Refresh the app.');await window.SCSGuest.manage({creation:true});}
    catch(error){alert(error?.message||'Could not open Scoreboard code settings.');}
   });
  };
