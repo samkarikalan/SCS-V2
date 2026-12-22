@@ -1834,3 +1834,17 @@ html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-prestart-actions [
 html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-prestart-actions [data-start-court-picker]>b {min-width:32px;text-align:center;font-size:1.3rem;font-variant-numeric:tabular-nums}
 .scs-start-court-row>.scs-court-guidance {flex:1 0 100%;min-width:0}
 .scs-prestart-actions [data-event-start-status]:empty {display:none!important}
+
+/* Rev2-121: native page-level tournament summary, separate from the event cards.
+   Keep the shared summary markup, progress, status and existing filter controls. */
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-rev1-landing>.scs-manager-card.scs-manager-tournament{
+ background:transparent!important;
+ border:0!important;border-radius:0!important;box-shadow:none!important;
+ padding:4px 0 2px!important;
+}
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-rev1-landing>.scs-manager-card.scs-manager-tournament>[data-rev1-open="overview"]>.scs-manager-eyebrow{display:none!important;}
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-rev1-landing>.scs-manager-card.scs-manager-tournament [data-manager-tournament-data]>.scs-manager-stats{
+ background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+ margin:10px 0 16px!important;padding:8px 0!important;
+}
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-rev1-landing>.scs-manager-card.scs-manager-tournament [data-manager-tournament-data]>.scs-manager-stats>span+span{border-inline-start:0!important;border-left:0!important;}
