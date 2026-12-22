@@ -1626,7 +1626,7 @@ html body :is(#scsGroupTournament#scsGroupTournament#scsGroupTournament,#scsTour
  color:var(--scs-ui-text,#fff)!important; background:var(--scs-ui-raised,#244063)!important;
  border:1px solid var(--scs-ui-border,#65839a)!important;
 }
-html body :is(#scsGroupTournament#scsGroupTournament#scsGroupTournament,#scsTournamentOverlay#scsTournamentOverlay#scsTournamentOverlay) .scs-event-overview > .scs-prestart-actions > button:first-child {
+html body :is(#scsGroupTournament#scsGroupTournament#scsGroupTournament,#scsTournamentOverlay#scsTournamentOverlay#scsTournamentOverlay) .scs-event-overview > .scs-prestart-actions > :is(button[data-start],button[data-event-start]) {
  background:var(--scs-ui-accent,#91e5d0)!important; color:var(--scs-ui-on-accent,#071622)!important; border-color:transparent!important;
 }
 .scs-prestart-actions > button:disabled {opacity:.55}
@@ -1819,3 +1819,18 @@ html body #scsGroupTournament .scs-ko-compact .scs-ko-progress{height:7px;border
 html body #scsGroupTournament .scs-ko-compact .scs-ko-progress span{height:100%;display:block;background:var(--scs-ui-accent,#308556);border-radius:inherit}
 html body #scsGroupTournament .scs-ko-compact [data-knockout-total]{font-size:.9rem;color:var(--scs-ui-muted,inherit);line-height:1.4}
 html body #scsGroupTournament .scs-ko-compact [hidden]{display:none!important}
+
+/* Start Event: select the existing event allocation without changing pages. */
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-prestart-actions .scs-start-court-row {
+ display:flex!important;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;
+ min-width:0;width:100%;box-sizing:border-box;padding:2px 0;
+}
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-prestart-actions .scs-start-court-row>strong {font-size:.95rem;font-weight:650;color:var(--scs-ui-text,inherit)}
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-prestart-actions [data-start-court-picker] {display:flex!important;align-items:center;gap:10px;flex:0 0 auto}
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-prestart-actions [data-start-court-picker]>button {
+ width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;padding:0!important;margin:0!important;
+ border-radius:10px!important;background:var(--scs-ui-button,var(--scs-ui-raised))!important;color:var(--scs-ui-buttonText,var(--scs-ui-text))!important;border:1px solid var(--scs-ui-border)!important;font-size:24px!important
+}
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-prestart-actions [data-start-court-picker]>b {min-width:32px;text-align:center;font-size:1.3rem;font-variant-numeric:tabular-nums}
+.scs-start-court-row>.scs-court-guidance {flex:1 0 100%;min-width:0}
+.scs-prestart-actions [data-event-start-status]:empty {display:none!important}

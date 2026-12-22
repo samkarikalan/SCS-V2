@@ -79,7 +79,7 @@ function connect(root,options){const parent=options.parent?.(),event=String(opti
  c={owner:allocationOwner(),root,key,parentRef:ref,event,options,active:true,ready:false,busy:false,numbers:ids(options.state()),error:''};root._scsEventCourtPool=c;contexts.add(c);
  c.requestedCount=null;c.resizeFlight=false;c.resizeTimer=null;
  c.flushResize=async()=>{if(!current(c)||c.busy||c.resizeFlight||c.requestedCount===null)return;if(!c.ready){c.resizeFlight=true;try{await ensure(c);}finally{c.resizeFlight=false;}if(!c.ready){c.requestedCount=null;notice(c);return;}return c.flushResize();}const target=c.requestedCount;if(target===c.numbers.length){c.requestedCount=null;notice(c);return;}c.resizeFlight=true;try{await update(c,'resize',target);}finally{c.resizeFlight=false;if(c.requestedCount===target)c.requestedCount=null;notice(c);if(c.requestedCount!==null)c.flushResize();}};
- c.resize=delta=>{const parent=c.options.parent(),other=new Set(Object.entries(parent.courtAllocations||{}).filter(([id])=>id!==c.event).flatMap(([,numbers])=>numbers)),maximum=Number(parent.courtCount)>0?Number(parent.courtCount)-other.size:64,currentTarget=c.requestedCount??c.numbers.length;c.requestedCount=Math.max(0,Math.min(Math.max(c.numbers.length,maximum),currentTarget+Number(delta)));c.error='';notice(c);clearTimeout(c.resizeTimer);c.resizeTimer=setTimeout(c.flushResize,120);};
+ c.resize=delta=>{if(c.root.querySelector('[data-start][aria-busy=true],[data-event-start][aria-busy=true]'))return;const startStatus=c.root.querySelector('.scs-prestart-actions [data-event-start-status]');if(startStatus)startStatus.textContent='';const parent=c.options.parent(),other=new Set(Object.entries(parent.courtAllocations||{}).filter(([id])=>id!==c.event).flatMap(([,numbers])=>numbers)),maximum=Number(parent.courtCount)>0?Number(parent.courtCount)-other.size:64,currentTarget=c.requestedCount??c.numbers.length;c.requestedCount=Math.max(0,Math.min(Math.max(c.numbers.length,maximum),currentTarget+Number(delta)));c.error='';notice(c);clearTimeout(c.resizeTimer);c.resizeTimer=setTimeout(c.flushResize,120);};
  if(!root._scsEventCourtCapture){root._scsEventCourtCapture=true;root.addEventListener('click',e=>{const current=root._scsEventCourtPool;if(!current?.active)return;const b=e.target.closest('button');if(!b)return;let delta;
   if(b.hasAttribute('data-courts'))delta=b.dataset.courts;
   else if(b.hasAttribute('data-event-courts'))delta=b.dataset.eventCourts;
@@ -88,26 +88,47 @@ function connect(root,options){const parent=options.parent?.(),event=String(opti
  },true);}
  c.loading=ensure(c).catch(error=>{c.ready=false;c.error=error.message||String(error);notice(c);});
 }
+function startPicker(count){
+ return '<div class="scs-start-court-row"><strong>Number of courts</strong><div class="scs-tm-court-picker" data-event-court-picker data-start-court-picker><button type="button" data-event-courts="-1" aria-label="Fewer courts" disabled>−</button><b aria-live="polite">'+Math.max(0,Number(count)||0)+'</b><button type="button" data-event-courts="1" aria-label="More courts" disabled>+</button></div></div>';
+}
+function refreshControls(root){const c=root?._scsEventCourtPool;if(c&&current(c))notice(c);}
+async function prepareStart(root){
+ const c=root?._scsEventCourtPool;
+ if(!c||!current(c)){
+  if(root?.querySelector('[data-start-court-picker]'))throw Error('Court allocation is not loaded. Refresh the event and retry.');
+  return;
+ }
+ // A quick tap on Start after +/- must wait for the existing allocation write.
+ clearTimeout(c.resizeTimer);const deadline=Date.now()+40000;
+ while(current(c)&&!root.hidden){
+  if(Date.now()>deadline)throw Error('Still waiting for court allocation. Retry when the court count is confirmed.');
+  if(c.busy||c.resizeFlight){await new Promise(resolve=>setTimeout(resolve,50));continue;}
+  if(c.requestedCount!==null){await c.flushResize();continue;}
+  if(c.error||!c.ready||!c.numbers.length)throw Error(courtExplanation(c));
+  return c.numbers.slice();
+ }
+ throw Error('The event changed before court allocation was confirmed.');
+}
 function courtExplanation(c){
  const parent=c.options.parent?.(),total=Number(parent?.courtCount)||0,other=new Set(Object.entries(parent?.courtAllocations||{}).filter(([id])=>id!==c.event).flatMap(([,numbers])=>numbers)),maximum=total?Math.max(0,total-other.size):64;
  if(c.error||!c.ready)return c.error?'Court allocation could not be loaded: '+c.error+' Use Retry courts below.':'Loading court allocation. Please wait before assigning matches.';
  if(c.requestedCount!==null||c.busy&&c.action!=='get')return 'Saving court allocation. Wait for confirmation before assigning matches.';
- if(!c.numbers.length)return maximum<1?'No free tournament courts are available. In Home → Tournament Manager → Settings, increase Tournament courts or release courts from another event.':'This event has no courts. Use + to allocate a court before assigning matches.';
+ if(!c.numbers.length)return maximum<1?'No free tournament courts are available. In Home → Tournament Manager → Settings, increase Tournament courts or release courts from another event.':'This event has no courts. Use + to allocate at least one court.';
  return c.numbers.length+' court'+(c.numbers.length===1?' is':'s are')+' ready for this event.'+(c.numbers.length>=maximum?' Tournament limit: '+total+' courts'+(other.size?' · '+other.size+' allocated to other events':'')+'. To add more, open Home → Tournament Manager → Settings.':' '+Math.max(0,maximum-c.numbers.length)+' more available from the tournament.');
 }
 function notice(c){try{noticeRun(c);}catch(error){c.error=error.message||String(error);const n=c.root.querySelector('[data-event-court-pool-status]');if(n){n.hidden=false;n.textContent="Court data unavailable: "+c.error;}}}
 function noticeRun(c){if(!c.active||!c.root.isConnected)return;let n=c.root.querySelector('[data-event-court-pool-status]');if(!n){n=document.createElement('p');n.dataset.eventCourtPoolStatus='';n.setAttribute('role','status');n.className='scs-event-court-pool-status';const host=c.root.querySelector('[data-scs-workspace-content]')||c.root.querySelector('.scs-gt-sheet')||c.root;host.prepend(n);}
- n.hidden=!!(c.ready&&!c.error&&c.numbers.length);
+ n.hidden=!!c.root.querySelector('.scs-prestart-actions [data-start-court-picker]')||!!(c.ready&&!c.error&&c.numbers.length);
  const requested=c.requestedCount,displayCount=requested??c.numbers.length;
  c.root.querySelectorAll('.scs-tm-court-picker b,[data-event-court-count]').forEach(counter=>{if(counter.textContent!==String(displayCount))counter.textContent=displayCount;counter.classList.toggle('scs-court-count-pending',requested!==null);counter.setAttribute('aria-label',displayCount+' courts'+(requested!==null?', awaiting confirmation':''));});
  const parent=c.options.parent?.(),other=new Set(Object.entries(parent?.courtAllocations||{}).filter(([id])=>id!==c.event).flatMap(([,numbers])=>numbers)),maximum=Number(parent?.courtCount)>0?Math.max(0,Number(parent.courtCount)-other.size):64;
  c.root.querySelectorAll('.scs-tm-court-picker,[data-event-court-picker]').forEach((picker,index)=>{
   let guide=picker.nextElementSibling;if(!guide?.hasAttribute('data-court-guidance')){guide=document.createElement('div');guide.dataset.courtGuidance='';guide.className='scs-court-guidance';guide.id=(c.root.id||'event')+'-court-guidance-'+index;guide.setAttribute('role','status');picker.after(guide);}
-  guide.hidden=!!(c.ready&&!c.error);
+  guide.hidden=!!(c.ready&&!c.error&&(!picker.hasAttribute('data-start-court-picker')||displayCount>0&&requested===null&&!c.busy));
   const text=courtExplanation(c);let message=guide.querySelector('p');if(!message){message=document.createElement('p');guide.append(message);}if(message.textContent!==text){const height=guide.getBoundingClientRect().height;if(height)guide.style.minHeight=Math.max(height,parseFloat(guide.style.minHeight)||0)+'px';message.textContent=text;}
   let retry=guide.querySelector('button');if(c.error&&!retry){retry=document.createElement('button');retry.type='button';retry.textContent='Retry courts';retry.onclick=()=>ensure(c);guide.append(retry);}if(retry){retry.hidden=!c.error;retry.disabled=c.busy;}
-  picker.querySelectorAll('button').forEach(button=>{const raw=button.dataset.eventCourts??button.dataset.courts??button.getAttribute('onclick')?.match(/(?:setTournamentCourts|changeLiveCourts)\(\s*(-?\d+)/)?.[1],delta=Number(raw);if(!Number.isFinite(delta))return;button.disabled=delta>0?displayCount>=Math.max(c.numbers.length,maximum):displayCount<=0;button.title=delta>0&&button.disabled?'Tournament court limit reached. Increase Tournament courts in Settings.':delta>0?'Add a free tournament court':'Release one event court';});
-  c.root.querySelectorAll('[data-start],[data-event-start],.scs-tm-start-live').forEach(button=>button.setAttribute('aria-describedby',guide.id));
+  picker.querySelectorAll('button').forEach(button=>{const raw=button.dataset.eventCourts??button.dataset.courts??button.getAttribute('onclick')?.match(/(?:setTournamentCourts|changeLiveCourts)\(\s*(-?\d+)/)?.[1],delta=Number(raw);if(!Number.isFinite(delta))return;button.disabled=(picker.hasAttribute('data-start-court-picker')&&(!c.ready||!!c.error||!!c.root.querySelector('[data-start][aria-busy=true],[data-event-start][aria-busy=true]')))||(delta>0?displayCount>=Math.max(c.numbers.length,maximum):displayCount<=0);button.title=delta>0&&button.disabled?'Tournament court limit reached. Increase Tournament courts in Settings.':delta>0?'Add a free tournament court':'Release one event court';});
+  if(picker.hasAttribute('data-start-court-picker')||!c.root.querySelector('[data-start-court-picker]'))c.root.querySelectorAll('[data-start],[data-event-start],.scs-tm-start-live').forEach(button=>button.setAttribute('aria-describedby',guide.id));
  });
  renderCourtOverview(c);readCourtSessions(c);
  window.SCSTournamentCourts?.compactEventControls?.(c.root);
@@ -138,5 +159,5 @@ async function whenReady(root){
  return c.numbers.slice();
 }
 window.addEventListener('scs-live-match-state',()=>{for(const c of contexts)if(c.active&&c.owner===allocationOwner()&&current(c)&&c.root.isConnected&&!c.root.hidden)renderCourtOverview(c);});
-window.SCSEventCourtPool={activate(root,parentState){const c=root?._scsEventCourtPool;if(c&&c.owner===allocationOwner()){if(parentState)c.options={...c.options,parent:()=>parentState};c.active=true;contexts.add(c);}},pause(root){const c=root?._scsEventCourtPool;if(c){c.active=false;contexts.delete(c);}},async resume(root,parentState){const c=root?._scsEventCourtPool;if(c&&c.owner===allocationOwner()){if(parentState)c.options={...c.options,parent:()=>parentState};c.active=true;contexts.add(c);const parent=c.options.parent?.(),numbers=parent?.courtAllocations?.[c.event];if(Array.isArray(numbers)&&JSON.stringify(numbers)!==JSON.stringify(c.numbers)){c.numbers=numbers.slice();c.ready=true;await c.options.onChange(c.numbers,{readOnly:true});}if(c.ready)notice(c);}},schedulingOptions,verifyAssignment,explain(root){const c=root?._scsEventCourtPool;return c?courtExplanation(c):'';},connect,dispose,ids,ready,setTotal,whenReady,resizeEvent,reconcile,async refresh(root){const c=root?._scsEventCourtPool;if(c&&current(c)){if(!c.busy)await update(c,'get',c.numbers.length);await readCourtSessions(c,true);if(c.error)throw Error(c.error);}},refreshView(root){const c=root?._scsEventCourtPool;if(c&&current(c))renderCourtOverview(c);}};
+window.SCSEventCourtPool={startPicker,prepareStart,refreshControls,activate(root,parentState){const c=root?._scsEventCourtPool;if(c&&c.owner===allocationOwner()){if(parentState)c.options={...c.options,parent:()=>parentState};c.active=true;contexts.add(c);}},pause(root){const c=root?._scsEventCourtPool;if(c){c.active=false;contexts.delete(c);}},async resume(root,parentState){const c=root?._scsEventCourtPool;if(c&&c.owner===allocationOwner()){if(parentState)c.options={...c.options,parent:()=>parentState};c.active=true;contexts.add(c);const parent=c.options.parent?.(),numbers=parent?.courtAllocations?.[c.event];if(Array.isArray(numbers)&&JSON.stringify(numbers)!==JSON.stringify(c.numbers)){c.numbers=numbers.slice();c.ready=true;await c.options.onChange(c.numbers,{readOnly:true});}if(c.ready)notice(c);}},schedulingOptions,verifyAssignment,explain(root){const c=root?._scsEventCourtPool;return c?courtExplanation(c):'';},connect,dispose,ids,ready,setTotal,whenReady,resizeEvent,reconcile,async refresh(root){const c=root?._scsEventCourtPool;if(c&&current(c)){if(!c.busy)await update(c,'get',c.numbers.length);await readCourtSessions(c,true);if(c.error)throw Error(c.error);}},refreshView(root){const c=root?._scsEventCourtPool;if(c&&current(c))renderCourtOverview(c);}};
 })();

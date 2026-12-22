@@ -1064,12 +1064,12 @@ function prioritizeEventActions(overview,schedule,settings){
  edit.onclick=()=>{
   if(eventStarting||readonly||tournamentStarted())return;
   if(koAssistAvailable(koActiveId))return koOpenSavedAssist(koActiveId);
-  const target=settings||schedule;
+  const target=settings||bar;
   if(settings)settings.open=true;
   (target.querySelector('summary,button')||target).focus({preventScroll:true});
   target.scrollIntoView({block:'center'});
  };
- bar.append(start);if(window.SCSTournamentEntry?.active?.()?.role!=='event')bar.append(edit);
+ bar.insertAdjacentHTML('beforeend',SCSEventCourtPool.startPicker(SCSEventCourtPool.ids(draw).length));bar.append(start);if(window.SCSTournamentEntry?.active?.()?.role!=='event')bar.append(edit);schedule.remove();
  overview.prepend(bar);
 }
 function eventScheduleControls(){
@@ -1098,14 +1098,14 @@ function setTournamentCourts(delta){if(readonly)return false;if(root?._scsEventC
 }
 var eventStarting=false;
 function knockoutStartStatus(text){var node=root&&root.querySelector('[data-event-start-status]');if(!node&&root){node=document.createElement('p');node.dataset.eventStartStatus='';node.setAttribute('role','status');root.querySelector('[data-event-start]')?.after(node);}if(node)node.textContent=text;}
-async function startSavedTournament(){if(window.SCSTournamentEntry?.forParent?.(koMain)?.role==='admin')return false;if(eventStarting)return false;if(!SCSEventCourtPool.ready(root)){knockoutStartStatus('Court allocation is not ready. Check Sync or refresh courts, then retry.');return false;}var issues=knockoutEventSetupIssues();if(issues.length){knockoutStartStatus('Complete Event setup: '+issues.join(' '));return false;}eventStarting=true;var button=root&&root.querySelector('[data-event-start]'),caption=button?.textContent;if(button){button.disabled=true;button.textContent='Starting event…';button.setAttribute('aria-busy','true');}knockoutStartStatus('Preparing event courts… Your saved setup is retained.');try{return await startSavedTournamentRun()}catch(error){knockoutStartStatus(error.message||'Could not start this event. Retry.');return false;}finally{eventStarting=false;if(button&&button.isConnected){button.disabled=false;button.textContent=caption;button.removeAttribute('aria-busy');}}}
+async function startSavedTournament(){if(readonly||!draw)return false;if(window.SCSTournamentEntry?.forParent?.(koMain)?.role==='admin')return false;if(eventStarting)return false;var issues=knockoutEventSetupIssues();if(issues.length){knockoutStartStatus('Complete Event setup: '+issues.join(' '));return false;}eventStarting=true;var button=root&&root.querySelector('[data-event-start]'),caption=button?.textContent;if(button){button.disabled=true;button.textContent='Starting event…';button.setAttribute('aria-busy','true');}knockoutStartStatus('Confirming courts…');SCSEventCourtPool.refreshControls(root);try{var allocated=await SCSEventCourtPool.prepareStart(root);if(allocated){draw.courtNumbers=allocated;draw.numCourts=allocated.length;}knockoutStartStatus('Preparing event courts… Your saved setup is retained.');return await startSavedTournamentRun()}catch(error){knockoutStartStatus(error.message||'Could not start this event. Retry.');return false;}finally{eventStarting=false;if(button&&button.isConnected){button.disabled=false;button.textContent=caption;button.removeAttribute('aria-busy');}SCSEventCourtPool.refreshControls(root);}}
 async function startSavedTournamentRun(){if(readonly)return false;
  if(tournamentStarted()){render();return}
  if(!koFixturesReady()){alert('Generate fixtures before starting the tournament.');return}
  if(!window.SCSCourtCenter||typeof SCSCourtCenter.startTournament!=='function'){alert('Court Center is still loading. Please try again.');return}
  var previousLive=draw.live,previousLivePage=draw.livePage,previousStartedAt=draw.startedAt;
  try{
-  draw.numCourts=Math.max(1,Math.min(20,Number(draw.numCourts)||2));
+  draw.numCourts=Array.isArray(draw.courtNumbers)&&draw.courtNumbers.length?draw.courtNumbers.length:Math.max(1,Math.min(20,Number(draw.numCourts)||2));
   // Start the Court Center first. Only a successful start marks this event live.
   await SCSCourtCenter.startTournament(draw,draw.numCourts);
  }catch(e){draw.live=previousLive;draw.livePage=previousLivePage;knockoutStartStatus(e.message||'Could not start the live tournament. Retry.');return false}
@@ -1376,6 +1376,7 @@ return empty}()]);
  refreshKnockoutEventGate();
  if(!root._scsEventGateBound){root._scsEventGateBound=true;var refresh=function(event){if(event.target.closest?.('.scs-event-scoring-settings'))ScsApi.events.keepEditorPosition(root,'#scsEventMatchSets',refreshKnockoutEventGate);else queueMicrotask(refreshKnockoutEventGate)};root.addEventListener('input',refresh);root.addEventListener('change',refresh);}
  switchTournamentTab(tournamentActiveTab,true);
+ SCSEventCourtPool.refreshControls(root);
 }
 
 var ASSIST_DRAFT_KEY='scs-knockout-assist-draft-v1';

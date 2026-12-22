@@ -456,6 +456,7 @@ function groupEventStartControls(){
  const operations=window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event';const ready=created&&assistComplete(2)&&assistComplete(3);
  if(started)return '';
  return '<section class="scs-prestart-actions" aria-label="Event actions">'+
+ SCSEventCourtPool.startPicker(courtCount)+
  '<button type="button" class="scs-gt-primary" data-start '+(ready?'':'disabled')+'>▶ Start Event</button>'+
  (operations?'':'<button type="button" data-open-group-assist>'+(created?'Edit event setup':'Complete event setup')+'</button>')+
  (!ready?'<div class="scs-event-start-guidance" role="status"><strong>Before you can start</strong><p>'+escapeHTML(groupEventSetupIssues(false).join(' ')||'Review and confirm the teams and group setup.')+'</p></div>':'')+'</section>';
@@ -673,18 +674,17 @@ async function startTournament(){
  if(viewOnly){groupStartStatus('Organiser access is required to start this event.');return false;}
  if(started){groupStartStatus('This event is already started. Open Assign & Approve.');return false;}
  if(startingEvent)return false;
- if(!SCSEventCourtPool.ready(el()))return false;
   const issues=groupEventSetupIssues();if(issues.length){groupStartStatus('Complete Event setup: '+issues.join(' '));return false;}
- startingEvent=true;const button=el()?.querySelector('[data-start]'),caption=button?.innerHTML;if(button){button.disabled=true;button.textContent='Starting event…';button.setAttribute('aria-busy','true');}groupStartStatus('Creating fixtures… Your saved setup is retained.');
- try{const result=await startGroupEventRun();if(!result)groupStartStatus('Event was not started. Review the message or confirm Start Event, then retry.');return result;}
+ startingEvent=true;const button=el()?.querySelector('[data-start]'),caption=button?.innerHTML;if(button){button.disabled=true;button.textContent='Starting event…';button.setAttribute('aria-busy','true');}groupStartStatus('Confirming courts…');SCSEventCourtPool.refreshControls(el());
+ try{await SCSEventCourtPool.prepareStart(el());groupStartStatus('Creating fixtures… Your saved setup is retained.');const result=await startGroupEventRun();if(!result)groupStartStatus('Event was not started. Review the message or confirm Start Event, then retry.');return result;}
  catch(error){groupStartStatus(error.message||'Could not start this event. Your saved setup is retained. Retry.');return false;}
- finally{startingEvent=false;if(button?.isConnected){button.disabled=false;button.innerHTML=caption;button.removeAttribute('aria-busy');}}
+ finally{startingEvent=false;if(button?.isConnected){button.disabled=false;button.innerHTML=caption;button.removeAttribute('aria-busy');}SCSEventCourtPool.refreshControls(el());}
 }
 async function startGroupEventRun(){if(viewOnly)return false;
  if(!created||!assistComplete(2)||!assistComplete(3)){alert('Complete and confirm event setup first.');return false}
  if(started)return;
  for(let g=0;g<config.groups;g++)for(let t=0;t<groupSizes()[g];t++)if(!Array.isArray(assignments[g+':'+t])||assignments[g+':'+t].length!==2){alert('Assign all teams before starting the tournament.');tab='groups';render();return}
- if(!confirm('Start Group Stage + Knockout and create all round-robin matches?'))return;
+ if(!confirm('Start '+(Number(config.knockouts)>0?'Group Stage + Knockout':'Group Stage')+' with '+courtCount+' court'+(courtCount===1?'':'s')+' and create the group matches?'))return;
  try{
   if(!window.SCSTournamentEngine)throw Error('Tournament engine is unavailable.');
   const generated=await SCSTournamentEngine.run('group-fixtures',{config,assignments});
