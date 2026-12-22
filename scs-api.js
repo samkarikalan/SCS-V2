@@ -166,7 +166,7 @@ api.events.overview=function({name='Event',parent='',format='',sport='',rules=''
  }
  api.events.createForm=function(format='knockout'){
   const courts='<label>Total tournament courts<input data-main-courts type="number" inputmode="numeric" min="1" step="1" required value="2" /></label>';
-  const pins='<label>Tournament Manager PIN<input data-main-password type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" placeholder="4-digit PIN" /></label><label>Confirm admin PIN<input data-main-password-confirm type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" placeholder="4-digit PIN" /></label><label data-main-remember-label><input type="checkbox" data-main-remember />Remember on this device</label>';
+  const pins='<label>Tournament Manager PIN<input data-main-password type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" placeholder="4-digit PIN" /></label><label>Confirm admin PIN<input data-main-password-confirm type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" placeholder="4-digit PIN" /></label><label data-main-remember-label><input type="checkbox" data-main-remember />Remember on this device</label><div class="scs-create-scoreboard"><strong>Scoreboard App Code</strong><small>6 digits · Shared club code</small><button type="button" data-main-scoreboard-code>Set / Change Code</button></div>';
   return '<section class="scs-gt-card scs-team-main-create" data-main-compact><label for="scs-main-name">'+esc(tx('scsCreateMainName','Tournament Name'))+'</label><input id="scs-main-name" data-main-name type="text" maxlength="100" autocomplete="off" placeholder="'+esc(tx('scsCreateMainPlaceholder','e.g. Spring Tournament 2027'))+'" /><div class="scs-create-type" data-create-type="'+(format==='team'?'team':'standard')+'">'+(format==='team'?'Team Tournament':'Tournament')+'</div>'+creationSetting('courts','Courts','2 courts',courts)+creationSetting('password','Passwords','Administrator PIN required',pins,true)+'<small data-main-error role="status" hidden>'+esc(tx('scsCreateMainError','Please enter a tournament name.'))+'</small><div class="scs-team-main-actions"><button type="button" data-main-cancel>'+esc(tx('scsTournamentCancel','Cancel'))+'</button><button type="button" class="scs-gt-primary" data-main-create>'+esc(tx('scsCreateMainButton','Create Tournament'))+' →</button></div></section>';
  };
  // Hydrate only the existing controls; no new tournament persistence or server calls.
@@ -177,6 +177,11 @@ api.events.overview=function({name='Event',parent='',format='',sport='',rules=''
   const summary=kind=>form.querySelector('[data-create-kind="'+kind+'"] [data-create-summary]');
   const update=()=>{const n=Number(courts.value);summary('courts').textContent=Number.isSafeInteger(n)&&n>=1?n+' court'+(n===1?'':'s'):'Enter court count';summary('password').textContent=/^[0-9]{4}$/.test(pin.value)&&pin.value===confirm.value?'PIN configured':'Administrator PIN required';};
   for(const input of [courts,pin,confirm])input.addEventListener('input',update);update();
+  // Reuse the authenticated club Scoreboard PIN manager; no PIN is saved in the tournament draft.
+  form.querySelector('[data-main-scoreboard-code]').addEventListener('click',async()=>{
+   try{if(typeof window.SCSGuest?.manage!=='function')throw Error('Scoreboard code settings are unavailable. Refresh the app.');await window.SCSGuest.manage();}
+   catch(error){alert(error?.message||'Could not open Scoreboard code settings.');}
+  });
  };
  function focusCreateField(input){if(!input)return;const disclosure=input.closest('details');if(disclosure)disclosure.open=true;input.focus();}
 const nameKey=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
@@ -290,6 +295,10 @@ function mainCreatePageStyles(){
  [data-main-compact] .scs-create-setting-body p{margin:0!important;color:var(--scs-ui-muted,#b8ccdf)!important;font:400 13px/1.45 system-ui}
  [data-main-compact] label[data-main-remember-label],#scs-api-create-overlay [data-main-compact] label[data-main-remember-label]{display:flex!important;align-items:center;gap:9px;min-height:36px;font-weight:500!important}
  [data-main-compact] [data-main-remember]{flex:0 0 20px;width:20px!important;height:20px!important;min-height:0!important;margin:0!important;accent-color:var(--scs-ui-accent,#96caff)}
+ [data-main-compact] .scs-create-scoreboard{display:grid;gap:4px;margin-top:4px;padding-top:12px;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+ [data-main-compact] .scs-create-scoreboard strong{font:600 13px/1.35 system-ui;color:inherit}
+ [data-main-compact] .scs-create-scoreboard small{font:400 12px/1.35 system-ui;color:var(--scs-ui-muted,#d8c4a4)}
+ [data-main-compact] [data-main-scoreboard-code]{box-sizing:border-box;width:100%;min-height:44px;margin:4px 0 0!important;padding:9px 12px!important;border:1px solid var(--scs-ui-border,#80643d)!important;border-radius:9px!important;background:var(--scs-ui-input,#302619)!important;color:var(--scs-ui-text,#f5e9d4)!important;font:650 14px/1.35 system-ui!important;cursor:pointer}
  [data-main-compact] .scs-tournament-theme-controls{display:grid;gap:8px}
  [data-main-compact] .scs-tournament-theme-controls label{display:grid!important;gap:6px}
  [data-main-compact] .scs-colour-palette{display:flex;align-items:center;gap:8px;min-width:0}
