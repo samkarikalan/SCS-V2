@@ -616,6 +616,16 @@ async function publishTournament(id=activeTournamentId){
  const parent=!target?.row.state?._scsMainTournament?allFamily.find(r=>r.row.state?._scsMainTournament):null;
  const listsEvent=state=>(state?.events||[]).some(e=>String(e.id)===eventId&&(target?.row.state?._scsGroupKnockoutStage!=null||(e.format||state._scsTournamentFormat||target?.row.format)===target?.row.format)),needsParent=parent&&(!parent.canonical||!listsEvent(parent.server?.state||parent.base?.state));
  if(needsParent&&!listsEvent(parent.row.state))throw Error('The event is missing from the tournament setup. Open Tournament Manager and review the event list before publishing. Your draft is retained.');
+ // A group and its knockout stages share an event key. Publish only the requested stage.
+ for(const r of allFamily){
+  const st=r.row.state;
+  if(st?._scsGroupKnockoutStage==null||r.row.format!=='knockout')continue;
+  if(r!==target){selected.delete(r.key);continue;}
+  if(!confirmedGroupKnockoutPublication(st)){
+   const access=parent&&window.SCSTournamentEntry?.forParent?.(parent.row.state);
+   if(access?.role!=='admin'||access.destination!=='overview'||!st.groupKnockoutPublishedAt)throw Error('Publish this bracket through Tournament Manager.');
+  }
+ }
  const family=allFamily.filter(r=>selected.has(r.key)||r===parent&&(needsParent||!r.canonical&&!!window.SCSEventEditor?.proofFor?.(r.row.state)));if(!family.length)throw Error('Open a tournament before publishing.');
  // Confirm registration in the parent before publishing children. Existing editing/password checks still apply.
  for(const record of family){

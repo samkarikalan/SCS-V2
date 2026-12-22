@@ -98,7 +98,8 @@ function refreshKnockoutStartButtons(){el()?.querySelectorAll('[data-group-knock
 window.addEventListener('scs-tournament-sync-status',refreshKnockoutStartButtons);
 async function groupKnockoutOpen(stage,section,startRequested=false,openModule=true,formOnly=false){
  if(groupKnockoutOpening)return false;
- if(startRequested&&!window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(knockoutLayoutSaved(stage))){alert('Publish this knockout from its setup page before starting.');return false;}
+ if(startRequested&&window.SCSTournamentEntry?.forParent?.(groupMain)?.role!=='event')return false;
+ if(startRequested&&!window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(knockoutLayoutSaved(stage))){alert('Waiting for Tournament Manager to publish this knockout.');return false;}
  if(startRequested&&(!knockoutFormed(stage)||!canStartReviewedKnockout(stage))){alert("Confirm and synchronize the current bracket first in Knockout Assist.");return false;}
  if(startRequested&&Number(config.knockouts)>1&&!knockoutFormationLocked(stage)){alert('Lock this formation in Knockout Assist before starting.');return false;}
  groupKnockoutOpening=true;refreshKnockoutStartButtons();
@@ -118,29 +119,11 @@ async function openFormedKnockout(saved,key,id,stage,section,host,stillCurrent){
   // The group page and knockout overlay are separate hosts. Keep the parent
   // available for Back, but do not leave it covering the knockout chart.
   window.SCSTournament.keepParent?.(groupMain);
-  window.SCSTournament.open(saved,false,async function(updated){
+  window.SCSTournament.open(saved,!saved.live,async function(updated){
    localStorage.setItem(key,JSON.stringify(updated));
    const confirmedId=await SCSTournamentStore.save('knockout',updated);
    if(!confirmedId)throw Error('Knockout changes could not be queued.');
    localStorage.setItem(key,JSON.stringify(updated));return updated;
-  },undefined,undefined,async function(){
-   if(id!==groupEventId)throw Error('The selected event changed. Reopen this knockout.');
-   // Publish only the selected formed knockout. Starting is a separate action.
-   const current=JSON.parse(localStorage.getItem(key)||'null');
-   if(!current?.entries?.length||!current.matches?.length)throw Error('This knockout has not been formed.');
-   if(current.live||knockoutLayoutActivity(stage).locked)throw Error('This knockout has already started.');
-   current.groupKnockoutPublishedAt=new Date().toISOString();
-   const cloudId=await SCSTournamentLocal.saveTournament('knockout',current);
-   await SCSTournamentLocal.publishTournament(cloudId);
-   await SCSTournamentLocal.confirmRecord('tournaments',cloudId);
-   current._scsCloudTournamentId=cloudId;
-   if(!SCSTournamentLocal.confirmedGroupKnockoutPublication(current))throw Error('The server has not confirmed publication. Retry Publish.');
-   localStorage.setItem(key,JSON.stringify(current));
-   if(Number(config.knockouts)>1){
-    config={...config,formationLocks:{...config.formationLocks,[stage]:true}};
-    const snapshot=save(true);await SCSTournamentLocal.saveTournament('group',snapshot);await SCSTournamentLocal.settled();
-   }
-   window.SCSTournament.close();showEventHome();return true;
   });
   // Finish asynchronous court restoration before exposing interactive navigation.
   // Closing/reopening a visible half-open module used to race the next KO selection.
@@ -219,9 +202,10 @@ async function groupKnockoutOpenData(stage,section,startRequested=false,openModu
  try{
   saved._scsClientTournamentId=saved._scsClientTournamentId||'group-stage-'+id+'-'+stage;
   if(formOnly){if(!saved.entries?.length||!saved.matches?.length)throw Error('Knockout matches have not been generated.');saved.knockoutFixturesGenerated=true;saved.groupKnockoutResetPending=false;}
+  if(startRequested&&(!stillCurrent()||window.SCSTournamentEntry?.forParent?.(groupMain)?.role!=='event'||!SCSTournamentLocal.confirmedGroupKnockoutPublication(saved)))throw Error('Refresh the published knockout before starting.');
   if(startRequested&&!published&&!formOnly){saved.live=true;saved.livePage=true;saved.assistFinalized=true;}
   const cloudId=await SCSTournamentLocal.saveTournament('knockout',saved);
-  if(startRequested&&!published&&!formOnly){await SCSTournamentLocal.publishTournament(cloudId);if(!SCSTournamentLocal.isPublishedEvent(saved))throw Error('Server has not confirmed the knockout. Retry Start Knockout.');}
+  if(startRequested&&!published&&!formOnly)await SCSTournamentLocal.confirmRecord('tournaments',cloudId);
   if(!cloudId)throw Error('Could not save knockout identity.');
   if(formOnly)await SCSTournamentLocal.settled();
   saved._scsCloudTournamentId=cloudId;
@@ -580,7 +564,7 @@ function groupEventView(parentOnly=false){
  if(parentOnly){
  const formedAll=koCount>0&&stages.every(d=>d.formed),groupAction=groupDone?'<button type="button" class="scs-em-link" data-event-stage-enter="group">View Group Results <span>›</span></button>':'<button type="button" class="scs-em-link" data-event-stage-enter="group">Open Group <span>›</span></button>';
  const assistAction=groupDone&&koCount&&!formedAll?'<section class="scs-em-card"><button type="button" class="scs-em-link" data-event-completion-review="knockout">Knockout Review <span>›</span></button>'+stages.filter(d=>d.formed).map(d=>knockoutLockButton(d.stage)).join('')+'</section>':'';
- const koAction=d=>d.active?'<button type="button" class="scs-em-link" data-event-stage-enter="'+d.stage+'">Continue '+escapeHTML(d.label)+' <span>›</span></button>':'<button type="button" class="scs-em-link" data-event-workspace-enter="'+d.stage+'">Review '+escapeHTML(d.label)+' <span>›</span></button>'+(window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(knockoutLayoutSaved(d.stage))?'<p>Published · Ready to start</p><button type="button" class="scs-em-link" data-group-knockout-start="'+d.stage+'">Start '+escapeHTML(d.label)+' <span>›</span></button>':'<p>Not published</p>');
+ const koAction=d=>d.active?'<button type="button" class="scs-em-link" data-event-stage-enter="'+d.stage+'">Continue '+escapeHTML(d.label)+' <span>›</span></button>':'<button type="button" class="scs-em-link" data-event-workspace-enter="'+d.stage+'">Review '+escapeHTML(d.label)+' <span>›</span></button>'+(window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(knockoutLayoutSaved(d.stage))?'<p>Published · Ready to start</p><button type="button" class="scs-em-link" data-group-knockout-start="'+d.stage+'">Start '+escapeHTML(d.label)+' <span>›</span></button>':'<p>Waiting for Tournament Manager to publish</p>');
  const summary='<section class="scs-em-card scs-em-summary"><div class="scs-em-summary-head"><div><h2>'+escapeHTML(title)+'</h2><p>Group Stage'+(koCount===2?' + 2 Knockouts':koCount===1?' + Knockout':'')+'</p></div><span class="scs-em-status '+(status==='Completed'?'is-complete':'')+'">'+status+'</span></div><div class="scs-em-metrics"><span>'+teams.length+' teams</span><span>'+players+' players</span><span data-event-summary-courts>'+courtCount+' courts</span></div></section>';
  const overallProgress=window.SCSTournamentCourts?.eventProgressMarkup({...groupSchedulingState(),config},groupEventId,stages.filter(d=>d.formed||d.active).map(d=>knockoutLayoutSaved(d.stage)),'event')||'';
  return '<section class="scs-event-overview scs-em-overview">'+groupEventStartControls()+summary+overallProgress+progressCard('Group',groupDone?'Completed':started?'In progress':'Not started',groupApproved,matches.length,config.groups+' groups · '+teams.length+' teams',groupEventRules(),groupAction)+assistAction+stages.filter(d=>d.formed||d.active).map(d=>progressCard(d.label,d.status,d.approved,d.total,d.teamCount+' teams',knockoutLayoutSaved(d.stage)?.scoringRules||groupKnockoutRules(),koAction(d))).join('')+'</section>';
@@ -931,7 +915,7 @@ function confirmedLayoutPositions(stage){const positions=knockoutLayoutApproval?
 function knockoutFormationLocked(stage){return Number(config.knockouts)>1&&config.formationLocks?.[stage]===true;}
 function knockoutChartProtected(stage){const a=knockoutLayoutActivity(stage);return knockoutFormationLocked(stage)||a.locked||a.assigned;}
 function knockoutOptionsBlocked(){return viewOnly||Array.from({length:Number(config.knockouts)||0},(_,stage)=>stage).some(knockoutChartProtected);}
-function knockoutLockButton(stage){if(viewOnly||Number(config.knockouts)<2||knockoutLayoutActivity(stage).locked)return '';const locked=knockoutFormationLocked(stage),label=(locked?'Unlock':'Lock')+' KO '+(stage+1)+' formation';return '<button type="button" class="scs-em-link scs-ko-formation-lock" data-ko-formation-lock="'+stage+'" aria-pressed="'+locked+'" aria-label="'+label+'" title="'+label+'">'+(locked?'🔒':'🔓')+' '+label+'</button>';}
+function knockoutLockButton(stage){if(!managerKOAccess()||viewOnly||Number(config.knockouts)<2||knockoutLayoutActivity(stage).locked)return '';const locked=knockoutFormationLocked(stage),label=(locked?'Unlock':'Lock')+' KO '+(stage+1)+' formation';return '<button type="button" class="scs-em-link scs-ko-formation-lock" data-ko-formation-lock="'+stage+'" aria-pressed="'+locked+'" aria-label="'+label+'" title="'+label+'">'+(locked?'🔒':'🔓')+' '+label+'</button>';}
 let knockoutLockBusy=false;
 function bindKnockoutLocks(root){root.querySelectorAll('[data-ko-formation-lock]').forEach(b=>b.onclick=async()=>{if(viewOnly||knockoutLockBusy)return;const stage=Number(b.dataset.koFormationLock),id=groupEventId;if(!Number.isInteger(stage)||stage<0||stage>=Number(config.knockouts))return;knockoutLockBusy=true;b.disabled=true;try{if(!window.SCSTournamentLocal||!await knockoutReviewTimeout(()=>SCSTournamentLocal.pullShared({id:groupMain?._scsCloudTournamentId})))throw Error('Could not verify server lock status.');if(id!==groupEventId)return;config={...config,formationLocks:{...config.formationLocks,[stage]:!knockoutFormationLocked(stage)}};const snapshot=save(true);if(!snapshot)throw Error('Could not save formation lock.');await SCSTournamentLocal.saveTournament('group',snapshot);await SCSTournamentLocal.settled();}catch(error){alert(error.message||'Could not synchronize formation lock.');}finally{knockoutLockBusy=false;if(id===groupEventId)render();}});}
 function protectedLayoutUnchanged(stage,positions){const previous=knockoutLayoutApproval?.layouts?.[stage];return Array.isArray(previous)&&JSON.stringify(previous)===JSON.stringify(positions);}
@@ -996,7 +980,7 @@ async function applyKnockoutOptions(){
  }catch(error){if(el()===root&&groupEventId===eventId){const current=root.querySelector('[data-knockout-option-status]');if(current)current.textContent=error.message||'Could not save knockout options.';}}
  finally{knockoutOptionsBusy=false;if(el()===root&&groupEventId===eventId){root.querySelectorAll('[data-knockout-option]').forEach(control=>control.disabled=knockoutOptionsBlocked());updateKnockoutGuidance(knockoutOptionDraft?.eventId===groupEventId?knockoutOptionDraft.options:config);}}
 }
-function knockoutLayoutView(){const operations=window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event';return card('Knockout Chart',(operations||started?'':knockoutOptionsView())+(provisionalKnockout()||operations?'':'<p>Tap two positions to swap. Byes stay with the highest-ranked teams; tied ranks use approved results. Confirm to save changes.</p>')+Array.from({length:Number(config.knockouts)||1},(_,stage)=>'<section><h3>'+ (Number(config.knockouts)===2?(stage?'Bottom knockout':'Top knockout'):'Knockout')+' · '+qualificationCount(stage)+' teams</h3><p class="scs-ko-muted">'+knockoutOptionInfo(config).details(stage)+'</p><div class="scs-group-layout-preview" data-layout-stage="'+stage+'" role="region" aria-label="Knockout bracket editor"><p role="status">Loading knockout chart…</p></div>'+(provisionalKnockout()||operations?'':'<button type="button" data-layout-reset="'+stage+'" '+(knockoutChartProtected(stage)?'disabled':'')+'>Reset '+(Number(config.knockouts)===2?(stage?'bottom':'top')+' to standard':'to standard')+'</button>')+'</section>').join('')+'<p data-layout-status role="status"></p>'+(provisionalKnockout()?'':'<p>Team names reflect approved group results. Confirm the bracket before continuing.</p><button class="scs-gt-primary" data-confirm-layout disabled>'+ (Number(config.knockouts)===2?'Confirm both knockout charts':'Confirm bracket layout')+'</button>'));}
+function knockoutLayoutView(){const operations=window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event';return card('Knockout Chart',(operations||started?'':knockoutOptionsView())+(provisionalKnockout()||operations?'':'<p>Tap two positions to swap. Byes stay with the highest-ranked teams; tied ranks use approved results. Confirm to save changes.</p>')+Array.from({length:Number(config.knockouts)||1},(_,stage)=>'<section><h3>'+ (Number(config.knockouts)===2?(stage?'Bottom knockout':'Top knockout'):'Knockout')+' · '+qualificationCount(stage)+' teams</h3><p class="scs-ko-muted">'+knockoutOptionInfo(config).details(stage)+'</p><div class="scs-group-layout-preview" data-layout-stage="'+stage+'" role="region" aria-label="Knockout bracket editor"><p role="status">Loading knockout chart…</p></div>'+(provisionalKnockout()||operations?'':'<button type="button" data-layout-reset="'+stage+'" '+(knockoutChartProtected(stage)?'disabled':'')+'>Reset '+(Number(config.knockouts)===2?(stage?'bottom':'top')+' to standard':'to standard')+'</button>')+'</section>').join('')+'<p data-layout-status role="status"></p>'+(provisionalKnockout()?'':operations?'<p>Only Tournament Manager can edit and publish this chart.</p>':'<p>Team names reflect approved group results. Confirm the bracket before continuing.</p><button class="scs-gt-primary" data-confirm-layout disabled>'+ (Number(config.knockouts)===2?'Confirm both knockout charts':'Confirm bracket layout')+'</button>'));}
 function qualificationRankStyle(flag){var rank=Number(String(flag).match(/\d+$/)?.[0])||1;var hue=[145,210,35,280,0,175][rank-1]??((rank-7)*137.508+75)%360;return 'background:hsl('+hue+' 55% 32%);color:#fff;border-radius:4px;padding:2px 5px;';}
 function qualifiedTeamsCards(item,stage){if(!item.teams)return '';const groups=new Map();for(const team of item.teams){const group=Number(team.group);if(!groups.has(group))groups.set(group,[]);groups.get(group).push(team);}return card(provisionalKnockout()?'Provisionally qualified teams':'Qualified teams',Array.from(groups.entries()).sort((a,b)=>a[0]-b[0]).map(([group,teams])=>card('Group '+groupLabel(group),teams.sort((a,b)=>Number(a.rank)-Number(b.rank)).map(team=>{const flag=qualifierPositionLabel({group:overallQualification()?-1:group,rank:overallQualification()?team.overallRank:team.rank});return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0"><small style="'+qualificationRankStyle(flag)+'">'+escapeHTML(flag)+'</small><span>'+escapeHTML(team.players.join(' / '))+'</span></div>';}).join(''))).join(''));}
 function renderLayoutEditor(host){const stage=Number(host.dataset.layoutStage),item=layoutDraft.stages[stage],draw=JSON.parse(JSON.stringify(item.draw)),positions=layoutSeedPositions(stage);draw.entries.forEach((e,i)=>{const p=item.positions[i],flag=qualifierPositionLabel(p),team=item.teams?.find(t=>matchesQualifierPosition(t,p));e.name=team?team.players.join(' / '):flag;e.qualificationFlag=team?flag:'';});if(item.teams)draw.selectedPlayerDetails=item.teams.flatMap(t=>t.details||[]);host._layoutPreview.openLayoutEditor(host,draw,{isLocked:()=>window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event'||provisionalKnockout()||knockoutChartProtected(stage),hideSwapStatus:()=>window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event'||provisionalKnockout(),isBusy:()=>layoutConfirmBusy,onChange:updated=>{if(provisionalKnockout()||window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event')return;const mapped=updated.entries.map(e=>positions.find(p=>qualifierPositionLabel(p)===(e.qualificationFlag||e.name)));if(mapped.some(p=>!p)||!validLayoutPositions(mapped,stage))throw Error('Each qualifying position must appear exactly once.');if(!highestRanksHaveByes(stage,mapped,item.draw)){renderLayoutEditor(host);throw Error('Byes belong to the highest-ranked teams in this knockout. Swap teams within the bye positions or within the playing positions.');}item.positions=JSON.parse(JSON.stringify(mapped));}});}
@@ -1022,7 +1006,7 @@ async function confirmKnockoutAction(){
  if(started){
   const entry=window.SCSTournamentEntry?.forParent?.(groupMain);
   const manager=entry?.destination==='overview';
-  if(!manager&&entry?.role!=='event'&&!completionReview)return;
+  if(!manager||entry?.role!=='admin')return;
   if(manager&&!managerLayoutReady()){alert('This knockout is no longer editable. Reopen Assist.');return;}
   return confirmCompletionProceed(manager);
  }
@@ -1030,7 +1014,7 @@ async function confirmKnockoutAction(){
 }
 async function confirmCompletionProceed(manager=false){
  if(completionProceedBusy||!groupEventId||!knockoutEditorActive()||!groupKnockoutReady({started,matches}))return;
- const id=groupEventId;const updateStages=manager?Array.from({length:Number(config.knockouts)},(_,i)=>i).filter(knockoutFormed):null;completionReview={id,kind:'knockout'};completionProceedBusy=true;const origin=el(),progress=(message,disable=true)=>{if(groupEventId!==id||el()!==origin)return;const status=origin.querySelector('[data-layout-status]');if(status)status.textContent=message;const button=origin.querySelector('[data-confirm-layout]');if(button){if(disable)button.disabled=true;button.textContent='Saving knockouts…';}};progress('Confirming knockout formations…',false);
+ const id=groupEventId;completionReview={id,kind:'knockout'};completionProceedBusy=true;const origin=el(),progress=(message,disable=true)=>{if(groupEventId!==id||el()!==origin)return;const status=origin.querySelector('[data-layout-status]');if(status)status.textContent=message;const button=origin.querySelector('[data-confirm-layout]');if(button){if(disable)button.disabled=true;button.textContent='Saving knockouts…';}};progress('Confirming knockout formations…',false);
  let failure='';
  try{
   if(!await confirmKnockoutLayout(manager))throw Error('The knockout review is not ready. Wait for all charts to load and confirm again.');
@@ -1044,14 +1028,14 @@ async function confirmCompletionProceed(manager=false){
   for(let stage=0;stage<Number(config.knockouts);stage++){
    if(manager){
     if(!managerLayoutReady())throw Error('Knockout access or publication changed. Reopen Assist.');
-    if(!updateStages.includes(stage))continue;
+
    }
    if(knockoutChartProtected(stage)&&knockoutFormed(stage))continue;
    progress('Creating KO '+(stage+1)+' of '+config.knockouts+'…');
    if(!await groupKnockoutOpen(stage,'flowchart',false,false,true))throw Error('Could not save knockout formation. Please retry.');
   }
   if(id!==groupEventId)return;
-  if(!manager&&!Array.from({length:Number(config.knockouts)},(_,stage)=>stage).every(knockoutFormed))throw Error('Knockout formation is incomplete. Please retry Confirm & Proceed.');
+  if(!Array.from({length:Number(config.knockouts)},(_,stage)=>stage).every(knockoutFormed))throw Error('Knockout formation is incomplete. Please retry Confirm & Proceed.');
   if(completionDialog){completionDialog.remove();completionDialog=null;}
   completionReview=null;chartReturn=null;eventHomePage=true;assistMode=false;assistFromEvent=false;assistStep=0;tab='event';setStageScope('group');eventWorkspaceSelection.set(String(id),'group');
  }catch(error){failure=error.message||'Could not save knockout formation.';}
@@ -1062,7 +1046,56 @@ let groupUserApprovals={};
 function groupApprovalOrder(){return [1,2,3,...(Number(config.knockouts)>0?[7]:[]),5,6];}
 function groupApprovalSignature(step){return JSON.stringify(step===1?teamDrafts:step===2?[config.groups,config.per,config.groupSizes]:step===3?assignments:step===7?knockoutLayoutApproval?.signature:step===5?[groupEventRules(),groupKnockoutRules()]:groupApprovalOrder().filter(x=>x!==6).map(groupApprovalSignature));}
 function groupApproved(step){if(step===4)return assistComplete(4);if(step===8)return groupAssistPublished();if(groupAssistPublished()||started)return true;return groupApprovalOrder().slice(0,groupApprovalOrder().indexOf(step)+1).every(x=>assistComplete(x)&&groupUserApprovals[x]===groupApprovalSignature(x));}
+let publishingKO=false;
+function managerKOAccess(){
+ const e=window.SCSTournamentEntry?.forParent?.(groupMain);
+ return !viewOnly&&e?.role==='admin'&&e.destination==='overview'&&groupKnockoutReady({started,matches});
+}
+function koPublishable(stage){
+ if(!managerKOAccess()||!Number.isInteger(stage)||stage<0||stage>=Number(config.knockouts))return false;
+ const d=knockoutLayoutSaved(stage);
+ return !!(d&&knockoutFormed(stage)&&!d.live&&d.groupLayoutRevision&&d.groupLayoutRevision===knockoutLayoutApproval?.confirmedAt&&
+  !window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(d)&&canStartReviewedKnockout(stage));
+}
+function managerPublishCards(){
+ if(!managerKOAccess()||!Number(config.knockouts))return '';
+ return Array.from({length:Number(config.knockouts)},(_,stage)=>{
+  const d=knockoutLayoutSaved(stage),label=Number(config.knockouts)>1?'KO '+(stage+1):'Knockout';
+  const published=d&&window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(d);
+  return '<section class="scs-em-card"><h3>'+label+'</h3>'+(published?'<p>Published · '+(d.live?'Started':'Ready for Event Manager')+'</p>':koPublishable(stage)?'<button type="button" class="scs-gt-primary" data-publish-ko="'+stage+'" '+(publishingKO?'disabled':'')+'>Publish '+label+'</button>':'<p>Review and confirm the Knockout Chart before publishing.</p>')+'</section>';
+ }).join('');
+}
+async function publishManagerKO(stage){
+ if(publishingKO||!koPublishable(stage))return;
+ const id=groupEventId,root=el(),revision=knockoutLayoutApproval.confirmedAt,store=window.SCSTournamentLocal;
+ const check=()=>{if(id!==groupEventId||root!==el()||!managerKOAccess()||revision!==knockoutLayoutApproval?.confirmedAt)throw Error('Reopen Tournament Manager to verify this event.');};
+ if(!confirm('Publish KO '+(stage+1)+'? This locks the pairings. Event Manager can then start play.'))return;
+ publishingKO=true;
+ root.querySelectorAll('[data-publish-ko]').forEach(b=>b.disabled=true);
+ try{
+  if(!await store.pullShared({id:groupMain._scsCloudTournamentId}))throw Error('Refresh failed. Retry before publishing.');
+  if(await window.SCSLiveMatches?.enabled?.())await SCSLiveMatches.refresh(true);
+  check();
+  if(!koPublishable(stage))throw Error('Bracket changed. Check the latest chart.');
+  const current=knockoutLayoutSaved(stage);
+  current.groupKnockoutPublishedAt=new Date().toISOString();
+  const cloudId=await store.saveTournament('knockout',current);
+  check();
+  if(!cloudId)throw Error('Could not save this bracket.');
+  await store.publishTournament(cloudId);
+  await store.confirmRecord('tournaments',cloudId);
+  check();current._scsCloudTournamentId=cloudId;
+  if(!store.confirmedGroupKnockoutPublication(current))throw Error('Publication is unconfirmed. Refresh and retry.');
+  localStorage.setItem('scs_group_knockout_'+id+'_'+stage,JSON.stringify(current));
+  if(Number(config.knockouts)>1){
+   config={...config,formationLocks:{...config.formationLocks,[stage]:true}};
+   const groupId=await store.saveTournament('group',save(true));await store.settled();await store.confirmRecord('tournaments',groupId);
+  }
+ }catch(e){alert(e.message||'Could not publish. Refresh and retry.');}
+ finally{publishingKO=false;if(id===groupEventId&&el()===root&&managerKOAccess())render();}
+}
 function managerLayoutReady(){
+ if(publishingKO)return false;
  const entry=window.SCSTournamentEntry?.forParent?.(groupMain);
  if(viewOnly||entry?.role!=='admin'||entry.destination!=='overview'||!groupKnockoutReady({started,matches})||![1,2].includes(Number(config.knockouts)))return false;
  for(let stage=0;stage<Number(config.knockouts);stage++){
@@ -1086,7 +1119,7 @@ function assistComplete(step){
 function assistIndex(){
  if(window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event')return '';
  const preparation=window.SCSTournamentEntry?.forParent?.(groupMain)?.destination==='overview',published=groupAssistPublished();const hasKnockout=Number(config.knockouts)>0,ids=hasKnockout?[1,2,3,7,4,5,6,8]:[1,2,3,4,5,6,8],names=['Players and Teams','Setup Groups','Assign Teams to Groups',...(hasKnockout?['Knockout Chart']:[]),'Courts (optional)','Sets & Points','Review','Publish Event'],colors=['#0f766e','#6d28d9','#b45c24',...(hasKnockout?['#2563eb']:[]),'#2563eb','#0f766e','#2563eb','#0f766e'];
- return ScsApi.events.formatCard(Number(config.knockouts)===0?'group-only':'group',viewOnly||started||groupAssistPublished(),'data-change-assist-format')+ScsApi.events.assist({title:'Group Stage + Knockout Assist',closeAction:'data-action="close"',intro:preparation&&published?'':undefined,steps:names.map((name,i)=>({name,color:colors[i],available:ids[i]===8?!started&&!published&&groupApprovalOrder().every(groupApproved):groupCanOpen(ids[i]),done:groupApproved(ids[i]),action:ids[i]===8?'data-assist-publish':'data-assist-step="'+ids[i]+'"'})).filter((_,i)=>!preparation||ids[i]!==4).map((step,i,steps)=>{const prior=steps.slice(0,i).every(item=>item.done);return {...step,done:prior&&step.done,available:prior&&step.available};})}).replace(/<header>[\s\S]*?<\/header>/,'')+(preparation&&published?ScsApi.events.publishedHandover({eventName:title,started,closeAction:'data-action="close"'}):groupAssistStart()+'<button type="button" class="scs-gt-primary" data-action="close">Done</button>');
+ return ScsApi.events.formatCard(Number(config.knockouts)===0?'group-only':'group',viewOnly||started||groupAssistPublished(),'data-change-assist-format')+ScsApi.events.assist({title:'Group Stage + Knockout Assist',closeAction:'data-action="close"',intro:preparation&&published?'':undefined,steps:names.map((name,i)=>({name,color:colors[i],available:ids[i]===8?!started&&!published&&groupApprovalOrder().every(groupApproved):groupCanOpen(ids[i]),done:groupApproved(ids[i]),action:ids[i]===8?'data-assist-publish':'data-assist-step="'+ids[i]+'"'})).filter((_,i)=>!preparation||ids[i]!==4).map((step,i,steps)=>{const prior=steps.slice(0,i).every(item=>item.done);return {...step,done:prior&&step.done,available:prior&&step.available};})}).replace(/<header>[\s\S]*?<\/header>/,'')+managerPublishCards()+(preparation&&published?ScsApi.events.publishedHandover({eventName:title,started,closeAction:'data-action="close"'}):groupAssistStart()+'<button type="button" class="scs-gt-primary" data-action="close">Done</button>');
 }
 function groupAssistReview(){
  const icon=kind=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'+(kind==='knockout'?'<path d="M7 3h10v6a5 5 0 0 1-10 0V3Zm0 2H3v3a4 4 0 0 0 4 4m10-7h4v3a4 4 0 0 1-4 4M12 14v6m-4 1h8"/>':'<circle cx="12" cy="7" r="3"/><path d="M6 21v-3a6 6 0 0 1 12 0v3M5 4a3 3 0 0 0 0 6m14-6a3 3 0 0 1 0 6M2 20v-3a5 5 0 0 1 3-4m17 7v-3a5 5 0 0 0-3-4"/>')+'</svg>';
@@ -1285,6 +1318,7 @@ el().querySelector('[data-group-save-now]')?.addEventListener('click',saveGroupT
 el().querySelector('[data-completion-close]')?.addEventListener('click',closeCompletionReview);
 const closeButton=el().querySelector('[data-action="close"]');if(closeButton)closeButton.onclick=()=>{if(completionReview?.id===groupEventId){closeCompletionReview();return;}if(preparation){close();return;}if(assistFromEvent&&assistMode){assistFromEvent=false;assistMode=false;tab='event';save();render()}else if(groupEventId&&!viewOnly)showEventHome();else close()};
 el().querySelector('[data-assist-format]')?.addEventListener('change',()=>{const state=save(true);if(state)ScsApi.events.changeAssistFormat({host:el(),parent:groupMain,eventId:groupEventId,state,format:Number(config.knockouts)===0?'group-only':'group',onHome:mixedContext?.onHome||groupHomeRender});});
+el().querySelectorAll('[data-publish-ko]').forEach(b=>b.onclick=()=>publishManagerKO(Number(b.dataset.publishKo)));
 el().querySelectorAll('[data-assist-step]').forEach(x=>x.onclick=()=>{const step=Number(x.dataset.assistStep);if(!groupCanOpen(step)||preparation&&step===4||operations&&!completionReview)return;if(started&&step===7)layoutDraft=null;assistStep=step;render()});
 const back=el().querySelector('[data-assist-home]');if(back)back.onclick=()=>{if(assistStep===7&&returnFromKnockoutChart())return;assistStep=0;if(assistFromEvent){assistMode=false;assistFromEvent=false;tab='event'}save();render()};
 el().querySelector('[data-apply-knockout-options]')?.addEventListener('click',applyKnockoutOptions);
