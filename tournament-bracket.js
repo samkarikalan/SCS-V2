@@ -1079,7 +1079,7 @@ function eventScheduleControls(){
 }
 function tournamentStartPanel(){
  if(draw.live)return liveTournamentPanel();
- if(groupChildMode)return '<section class="scs-tm-start-panel"><p>'+(window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(draw)?'Published · Start from Event Manager':'Waiting for Tournament Manager to publish')+'</p></section>';
+ if(groupChildMode)return '<section class="scs-tm-start-panel"><p>'+(window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(draw)?'Published · Start from Run Event':'Waiting for Tournament Manager to publish')+'</p></section>';
  return '<section class="scs-tm-start-panel scs-event-not-started"><div class="scs-event-setup-prompt"><div class="scs-event-setup-heading"><span class="scs-event-setup-icon" aria-hidden="true">⚙</span><div><small>BEFORE THE FIRST MATCH</small><h3>Set up your event</h3></div><span class="scs-event-setup-badge">Not started</span></div><p>Review scoring rules and courts, then start the event to assign matches.</p><button type="button" class="scs-event-setup-action" onclick="SCSTournament.openEventSetup()"><span>Event Setup</span><span aria-hidden="true">→</span></button></div><div class="scs-prestart-match-list">'+orderedMatches().map(function(m){var info=matchInfo(m.id);return '<article class="scs-overview-card"><h4>'+esc(knockoutStageLabel(m))+' · Match '+matchDisplayLabel(m.id)+'</h4><p>'+esc(info.a)+' vs '+esc(info.b)+'</p>'+(!readonly?'<button type="button" disabled aria-label="Assign court unavailable before event starts">Assign Court</button>':'')+'</article>'}).join('')+'</div></section>';
 }
 function setTournamentCourts(delta){if(readonly)return false;if(root?._scsEventCourtPool?.active)return root._scsEventCourtPool.resize(delta);

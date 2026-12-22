@@ -20,8 +20,8 @@ const guides={
  slot:{title:'Slot Manager',steps:['Open Slot Manager and choose Add Slot.','Choose the date, time and courts, then review the player and booking settings.','Save or publish the slot when ready.'],action:'Open Slot Manager',run:()=>window.scsRoleMenuNavigate('slots')},
  create:{title:'Create Tournament & Assist',workflow:[
  {title:'Create Tournament',text:'Enter the tournament name, courts and manager PIN.',run:()=>window.scsTournamentManagerStart()},
- {title:'Create Event',text:'Tournament Manager · Complete Assist and publish.',run:()=>window.scsTournamentManagerMyTournaments('create-event')},
- {title:'Start Event',text:'Event Manager · Select a published event and start live.',run:()=>window.scsTournamentManagerMyTournaments('start-event')}
+ {title:'Create Event',text:'Tournament Setup · Complete Assist and publish.',run:()=>window.scsTournamentManagerMyTournaments('create-event')},
+ {title:'Start Event',text:'Run Event · Select a published event and start live.',run:()=>window.scsTournamentManagerMyTournaments('start-event')}
  ]}
 };
 const catalog={member:['join','round','scoreboard','slotPayment'],manager:['register','round','slot','slotPayment'],tournament:['register','create']};
