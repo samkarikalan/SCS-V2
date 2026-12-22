@@ -214,19 +214,19 @@
  window.addEventListener('pagehide',save);
  window.addEventListener('pageshow',e=>{if(e.persisted&&!booting&&!restoring)erase();});
  document.addEventListener('click',e=>{if(booting&&e.isTrusted){pending=null;erase();}},true);
- function restoreTournamentPage(r){
+ async function restoreTournamentPage(r){
   // The existing event entry and retained-page engine own navigation. Wait only for that entry to settle.
   const until=Date.now()+8000;
-  function tryPage(){
+  async function tryPage(){
    if(!valid(r)||Date.now()>until)return;
    const root=[...document.querySelectorAll('#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay')].find(n=>visible(n)&&String(n._scsSwipeContext?.parent?._scsCloudTournamentId||'')===r.id);
-   if(!root){setTimeout(tryPage,100);return;}
+   if(!root){await new Promise(resolve=>setTimeout(resolve,100));return tryPage();}
    const c=root._scsSwipeContext;
-   if(c.busy||c.pending){setTimeout(tryPage,100);return;}
+   if(c.busy||c.pending){await new Promise(resolve=>setTimeout(resolve,100));return tryPage();}
    if(String(root._scsPageKey)!==r.page){
     if(r.page!=='organizer'&&c.current==='organizer'&&c.events?.some(e=>String(e.id)===r.page)&&r.role==='admin'){
      const nodes=[...root.querySelectorAll('[data-open-event],[data-ko-open-event],[data-open-event-stage]')];const n=nodes.find(n=>String(n.dataset.stageEventId||n.dataset.openEvent||n.dataset.koOpenEvent||'')===r.page&&n.dataset.openEventStage===r.stage&&!n.disabled&&visible(n))||nodes.find(n=>String(n.dataset.openEvent||n.dataset.koOpenEvent||'')===r.page&&!n.disabled&&visible(n));
-     if(n){n.click();setTimeout(tryPage,150);}
+     if(n){n.click();await new Promise(resolve=>setTimeout(resolve,150));return tryPage();}
     }
     return;
    }
@@ -236,7 +236,10 @@
     if(n&&n.getAttribute('aria-selected')!=='true'&&n.getAttribute('aria-current')!=='page'&&!n.classList.contains('active')&&!n.classList.contains('is-active')&&!['home','back','close','exit'].includes(r.nav.value))n.click();
    }
   }
-  setTimeout(tryPage,100);
+  await new Promise(resolve=>setTimeout(resolve,100));
+  await tryPage();
+  // Allow the retained page renderer to settle before revealing the app.
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
  }
  window.SCSAppResume=Object.freeze({peek,take,finish,begin(){restoring=true;},valid,restoreTournamentPage});
 })();

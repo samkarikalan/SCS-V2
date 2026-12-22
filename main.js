@@ -26,6 +26,7 @@ window.scsSetStartupProgress = function scsSetStartupProgress(value, label) {
   if (status && label) status.textContent = label;
 };
 window.scsFinishStartup = function scsFinishStartup() {
+  if (window.__scsResumeCoverPending) return;
   if (typeof window.scsSetStartupProgress === 'function') window.scsSetStartupProgress(100, 'Ready');
   var splash = document.getElementById('scsStartupSplash');
   if (!splash || splash.classList.contains('is-ready')) return;
@@ -2050,6 +2051,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Validate a restored login in the background. authVerifySession() already
   // handles a displaced/expired account by returning to the login screen.
   if (typeof authIsLoggedIn === 'function' && authIsLoggedIn()) {
+    window.__scsResumeCoverPending = !!window.SCSAppResume?.peek?.();
+    if (window.__scsResumeCoverPending) {
+      window.scsSetStartupProgress?.(65, "Restoring your session…");
+      window.setTimeout(function(){window.__scsResumeCoverPending=false;window.scsFinishStartup?.();},30000);
+    }
     Promise.resolve().then(async function() {
       if (typeof authVerifySession === 'function') {
         var startupSessionValid = await authVerifySession();
@@ -2069,6 +2075,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }).catch(function(e) {
       window.SCSAppResume?.finish?.();
       console.warn('Background session validation skipped:', e && (e.message || e));
+    }).finally(function(){
+      if(window.__scsResumeCoverPending){window.__scsResumeCoverPending=false;window.scsFinishStartup?.();}
     });
   }
 
@@ -2084,7 +2092,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if (typeof window.scsSetStartupProgress === 'function') window.scsSetStartupProgress(90, 'Preparing SCS…');
   if (typeof window.scsFinishStartup === 'function') window.scsFinishStartup();
-  if(!window.SCSAppResume?.peek?.())window.SCSAppResume?.finish?.();
+  if(!window.__scsResumeCoverPending&&!window.SCSAppResume?.peek?.())window.SCSAppResume?.finish?.();
 
   // schedulerState starts empty -- user imports players fresh each session
   consolidateMasterDB();
