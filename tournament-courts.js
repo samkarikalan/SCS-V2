@@ -447,7 +447,7 @@ function mount(root,options){const config=options.courtDashboard;if(!config)retu
   const live=window.SCSLiveMatches?.values?.()||[];return window.SCSLiveMatches?.overlay?rows.map(({event,state})=>({event,state:state?SCSLiveMatches.overlay('tournaments',{id:state._scsCloudTournamentId,format:state.assignments?'group':state.encounters?'team':'knockout',state},live).state:null})):rows;
  }
 
- if(!options.viewOnly)mountPlayerLink(courtPanel,config,async()=>{
+ const scheduleCard=options.viewOnly?null:mountPlayerLink(courtPanel,config,async()=>{
   if(!navigator.onLine)throw Error('Connect to publish a player schedule.');
   await refresh(true);
   if(!alive||!progressUpdated.startsWith('Server checked'))throw Error('Could not verify the latest scores. Refresh and retry.');
@@ -563,7 +563,7 @@ function mount(root,options){const config=options.courtDashboard;if(!config)retu
  courtPanel.classList.add('scs-settings-compact');
  const settingsIcon={courts:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h18"/>',duration:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',colours:'<path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-4 2 2 0 0 1 1-4h3a3 3 0 0 0 3-3c0-4-4-7-9-7Z"/><path d="M7 10h.01M10 6h.01M15 7h.01" stroke-width="3"/>',password:'<path d="m12 3 8 4v5c0 5-4 8-8 10-4-2-8-5-8-10V7l8-4Z"/><path d="m9 12 2 2 4-4"/>',backup:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v12c0 2 4 3 8 3m-8-9c0 2 4 3 8 3m8-9v5m-4 8 2 2 4-4"/>'};
  const iconMarkup=kind=>'<svg class="scs-setting-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+settingsIcon[kind]+'</svg>';
- const compactCards=[];
+ const compactCards=scheduleCard?[scheduleCard.box]:[];
  function summaryFor(kind,title,description){const summary=document.createElement('summary');summary.className='scs-compact-setting-summary';summary.innerHTML=iconMarkup(kind)+'<span class="scs-compact-setting-copy"><strong></strong><small></small></span><svg class="scs-compact-setting-chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>';summary.querySelector('strong').textContent=title;summary.querySelector('small').textContent=description;return summary;}
  function compactSetting(card,kind,title,description){const details=document.createElement('details');details.className=card.className+' scs-compact-setting';details.dataset.settingKind=kind;const summary=summaryFor(kind,title,description);details.append(summary);card.before(details);while(card.firstChild)details.append(card.firstChild);card.remove();compactCards.push(details);return details;}
  function bindAccordion(card){card.addEventListener('toggle',()=>{if(!card.open)return;for(const other of compactCards)if(other!==card&&other.open)other.open=false;});}
@@ -845,18 +845,17 @@ function queuePlayerUpdates(){
 }
 for(const name of ['online','scs-live-match-state','scs-local-match-approved','scs-tournament-sync-status','pageshow'])window.addEventListener(name,queuePlayerUpdates);
 document.addEventListener('visibilitychange',queuePlayerUpdates);
-function mountPlayerLink(host,config,prepare){
- const box=document.createElement('section');box.className='ts-publish';
- box.innerHTML='<div class="ts-link-head"><strong>Player schedule</strong><span></span></div><p>Anyone with the link can see player names, courts, draws and results. Keep this app open to send changes automatically. Players tap Refresh.</p><button type="button">Publish player schedule</button><div hidden><input readonly aria-label="Player schedule link"><button type="button">Copy link</button><button type="button">Share</button></div><button type="button">Stop sharing</button><p role="status"></p>';
+function mountPlayerLink(host,config,prepare,expanded=false){
+ const box=document.createElement('details');box.className='ts-publish'+(expanded?'':' scs-tournament-setting-card scs-compact-setting');box.open=expanded;
+ box.innerHTML='<summary class="ts-link-head scs-compact-setting-summary"><svg class="scs-setting-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h2m4 0h2m-8 3h2"/></svg><span class="scs-compact-setting-copy"><strong>Tournament Schedule</strong></span><svg class="scs-compact-setting-chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></summary><div class="ts-link-body"><button type="button">Publish Schedule</button><div class="ts-link-actions" hidden><input readonly aria-label="Tournament schedule link"><button type="button">Copy link</button><button type="button">Share</button></div><button type="button">Stop sharing</button><p role="status"></p></div>';
  host.append(box);
  const [publish,copy,share,revoke]=box.querySelectorAll('button'),input=box.querySelector('input'),note=box.querySelector('[role=status]');
  const source=config.parentState(),key=sharingKey(source?._scsCloudTournamentId||source?.id);
  function show(){
   const link=sharingGet(key),active=!!playerViewerLink(source?._scsCloudTournamentId||source?.id);
   input.value=active?viewerURL(link.token):'';input.parentElement.hidden=!active;revoke.hidden=!active;
-  box.querySelector('.ts-link-head span').textContent=active?(link.warning?'Pending':'Sharing on'):'Manual';
-  publish.textContent=active?'Update now':'Publish player schedule';
-  note.textContent=link?.warning||(active?'Last sent '+new Date(link.time).toLocaleTimeString()+' · Expires '+new Date(link.expires).toLocaleDateString():link?'Link expired. Publish to create a new link.':'Links expire 7 days after the last update.');
+  publish.textContent=active?'Update now':'Publish Schedule';
+  note.textContent=link?.warning||(active?'Last sent '+new Date(link.time).toLocaleTimeString()+' · Expires '+new Date(link.expires).toLocaleDateString():link?'Link expired. Publish to create a new link.':'Link valid for 7 days after the last update.');
  }
  show();
  const repaint=e=>{if(!box.isConnected){window.removeEventListener('scs-player-link',repaint);return;}if(e.detail===key)show();};
@@ -923,7 +922,7 @@ async function openPlayerLinkPopup(id,trigger){
   const home=document.getElementById('scsTournamentManager');
   if(!home||home.hidden||!home.getClientRects().length)return;
   const overlay=document.createElement('div');overlay.id='scsPlayerLinkPopup';overlay.className='scs-court-popup-overlay';
-  const dialog=document.createElement('section');dialog.className='scs-court-popup';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Player schedule sharing');
+  const dialog=document.createElement('section');dialog.className='scs-court-popup';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Tournament schedule sharing');
   dialog.style.background='var(--scs-ui-surface,#192e42)';dialog.style.color='var(--scs-ui-text,#f5f7ff)';
   const mounted=mountPlayerLink(dialog,{parentState:()=>parent},async()=>{
    const fresh=await confirmed();
@@ -931,7 +930,7 @@ async function openPlayerLinkPopup(id,trigger){
    parent=fresh.parent;
    if(!parent.events?.length||parent.events.some(e=>!fresh.rows.some(r=>String(r.event.id)===String(e.id)&&r.state._scsGroupKnockoutStage==null)))throw Error('Waiting for all events to sync. Please retry.');
    return playerScheduleSnapshot(parent,fresh.rows,fresh.sessions);
-  });
+  },true);
   mounted.box.style.margin='0 0 12px';
   const done=document.createElement('button');done.type='button';done.className='scs-court-popup-cancel';done.textContent='Done';
   const close=()=>{if(mounted.box.querySelector('button')?.disabled)return;mounted.dispose();overlay.remove();if(trigger?.isConnected)trigger.focus();};

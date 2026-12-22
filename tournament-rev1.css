@@ -1665,19 +1665,22 @@ html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-en
 .ts-match:is([data-phase=next],[data-phase=approval]) .ts-meta b{color:#ffd28a}
 .ts-match[data-phase=planned]{color:#b9c6d6;border-style:dashed}
 @media(max-width:360px){.ts-page .ts-tabs{grid-template-columns:1fr 1fr}}
-.ts-publish{padding:16px;margin:16px 0;border:1px solid var(--scs-ui-border,#52667a);border-radius:18px;background:var(--scs-ui-surface,#192e42)}
-.ts-publish p{font-size:.92rem;line-height:1.45}
-.ts-publish :is(input,button){box-sizing:border-box;width:100%;padding:10px;border-radius:12px;margin:5px 0;min-height:44px}
-.ts-publish>button:first-of-type{background:var(--scs-ui-accent,#ffc777);color:var(--scs-ui-on-accent,#191202);font-weight:700}
-.ts-publish [hidden],.ts-publish p:empty{display:none!important}
-.ts-publish{background:linear-gradient(125deg,#ffc67418,transparent 75%),var(--scs-ui-surface,#172338);border-radius:22px;padding:18px}
-.ts-link-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-.ts-link-head strong{font-size:1.1rem}
-.ts-link-head span{background:#69e5ca1c;color:var(--scs-ui-text,#b3f3df);border-radius:24px;padding:5px 10px;font-size:.78rem}
-.ts-publish>div:not(.ts-link-head){display:flex;flex-wrap:wrap;gap:6px}
-.ts-publish>div button{flex:1}
-.ts-publish>button:last-of-type{border:0!important;background:transparent!important;color:var(--scs-ui-text,#ffc4b7)!important}
-.ts-publish [role=status]{font-size:.8rem;margin-bottom:0}
+/* 111: compact Tournament Schedule; the publisher and its existing actions are unchanged. */
+.ts-publish{box-sizing:border-box;width:100%;min-width:0;padding:12px;margin:0 0 10px;border:0;border-radius:12px;background:var(--scs-ui-surface,#192e42);color:var(--scs-ui-text,#f5f7ff)}
+.ts-publish>.ts-link-head{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-height:44px;list-style:none;cursor:pointer;margin:0;padding:0}
+.ts-publish>.ts-link-head::-webkit-details-marker{display:none}
+.ts-publish>.ts-link-head>.scs-setting-icon{flex:none;width:22px;height:22px;color:var(--scs-ui-accent,#a3c4e9)}
+.ts-publish>.ts-link-head>.scs-compact-setting-copy{flex:1;min-width:0;font:700 16px/1.35 system-ui}
+.ts-publish>.ts-link-head>.scs-compact-setting-chevron{flex:none;width:18px;height:18px;color:var(--scs-ui-muted,#b8ccdf)}
+.ts-publish[open]>.ts-link-head>.scs-compact-setting-chevron{transform:rotate(180deg)}
+.ts-publish:not([open])>.ts-link-body,.ts-publish [hidden],.ts-publish p:empty{display:none!important}
+.ts-publish[open]>.ts-link-body{display:grid;gap:8px}
+.ts-publish .ts-link-body :is(input,button){box-sizing:border-box;width:100%;min-width:0;padding:10px;border-radius:9px;margin:0;min-height:44px;font:600 14px/1.35 system-ui}
+.ts-publish .ts-link-body>button:first-of-type{background:var(--scs-ui-button,#205e9e);color:var(--scs-ui-buttonText,#fff);border:1px solid var(--scs-ui-border,#52667a);font-weight:700}
+.ts-publish .ts-link-actions{display:flex;flex-wrap:wrap;gap:6px}
+.ts-publish .ts-link-actions button{flex:1 1 0}
+.ts-publish .ts-link-body>button:last-of-type{border:0!important;background:transparent!important;color:var(--scs-ui-text,#ffc4b7)!important}
+.ts-publish [role=status]{font:400 12px/1.4 system-ui;text-align:center;color:var(--scs-ui-muted,#b8ccdf);margin:0;overflow-wrap:anywhere}
 
 /* Overview: inactive/completed summaries reuse the current theme. */
 .scs-overview-disclosure>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;min-height:36px;list-style:none;overflow-wrap:anywhere}
