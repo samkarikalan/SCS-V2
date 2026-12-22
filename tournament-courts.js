@@ -323,18 +323,24 @@ function modeMarkup(data,mode='matches',event='',fixedEvent=false){
 
 function overviewFinal(st,live,selected){
  const matches=st?.matches?.filter(m=>!m.third)||[];
- const final=matches.find(m=>m.final)||matches.at(-1);
- const result=final&&st.results?.[final.id];
- if(!result?.winner||!result.loser)return null;
- const row=st._scsCloudTournamentId&&live.find(m=>!m.deleted&&m.tournament_id===st._scsCloudTournamentId&&String(m.match_key)===String(final.id));
- const score=row?row.data?.score:st.matchScores?.[final.id]||final.scoreboard||selected.find(c=>String(c.matchId)===String(final.id))?.score;
- const key=v=>(Array.isArray(v)?v:String(v).split(' / ')).map(x=>String(x).trim()).sort().join(' / ');
- const names=score?.names||[],half=names.length/2;
- const sides=[key(names.slice(0,half)),key(names.slice(half))];
- const index=sides.indexOf(key(result.winner));
- const sets=Array.isArray(score?.completedSets)?score.completedSets.map(x=>x.score||[x.a,x.b]):[];
- const valid=index>=0&&sides[1-index]===key(result.loser)&&sets.every(x=>x[0]!=null&&x[1]!=null);
- return [result.winner,result.loser].map((name,i)=>({name,score:valid?sets.map(x=>x[i?1-index:index]).join(' | '):''}));
+ const final=matches.find(m=>m.final)||matches.at(-1),result=final&&st.results?.[final.id];
+ const runner=result?.loser||st?.runnerUp;
+ if(!result?.winner||!runner)return null;
+ const row=st._scsCloudTournamentId&&live.find(m=>!m.deleted&&m.status==='approved'&&m.tournament_id===st._scsCloudTournamentId&&String(m.match_key)===String(final.id));
+ const name=v=>Array.isArray(v)?v.join(' / '):String(v||'');
+ const key=v=>name(v).split(' / ').map(x=>x.trim()).sort().join(' / ');
+ let scores=['',''];
+ for(const score of [row?.data?.score,result.score,st.matchScores?.[final.id],final.scoreboard,selected.find(c=>String(c.matchId)===String(final.id))?.score]){
+  if(!Array.isArray(score?.completedSets)||!score.completedSets.length||!Array.isArray(score.names)||score.names.length!==4)continue;
+  const sides=[key(score.names.slice(0,2)),key(score.names.slice(2))],index=sides.indexOf(key(result.winner));
+  const sets=score.completedSets.map(x=>x?.score??[x?.a,x?.b]);
+  if(index<0||sides[1-index]!==key(runner)||!sets.every(x=>Array.isArray(x)&&x.length===2&&x.every(n=>/^\d+$/.test(String(n)))))continue;
+  scores=[index,1-index].map(i=>sets.map(x=>Number(x[i])).join(' | '));break;
+ }
+ return [result.winner,runner].map((v,i)=>({name:name(v),score:scores[i]}));
+}
+function overviewPodium(k){
+ return '<div class="scs-overview-podium">'+k.finalists.map(({name,score},i)=>'<div class="scs-ko-final-team scs-ko-final-'+(i?'runner':'winner')+'"><div class="scs-ko-final-detail"><small>'+(i?'🥈 RUNNER-UP':'🏆 CHAMPION')+'</small><strong>'+esc(name)+'</strong></div><div class="scs-ko-final-scores">'+esc(score)+'</div></div>').join('')+'</div>';
 }
 function spotlight(e,content){
  if(!e.total||e.approved!==e.total||!e.knockouts.length||!e.knockouts.every(k=>k.finalists))return '';
@@ -350,7 +356,7 @@ function overviewEventCard(e,bar,eventLegend,detail){
  const groupTotal=e.groups.reduce((n,g)=>n+g.total,0),groupApproved=e.groups.reduce((n,g)=>n+g.approved,0);
  const groupBody=e.groups.map(g=>'<div class="scs-progress-group">'+(done(g)?disclosure(g.name,g.name,'Completed · '+g.approved+'/'+g.total,bar(g,g.name,true)):bar(g,g.name,true))+'</div>').join('');
  const groupStage=e.groupStarted&&e.groups.length?'<section class="scs-progress-stage">'+(groupTotal>0&&groupApproved===groupTotal?disclosure('group-completed','Group completed',groupApproved+'/'+groupTotal+' approved',groupBody):'<h4>Group progress</h4>'+groupBody)+'</section>':'';
- const kos=e.knockouts.filter(k=>k.started).map(k=>'<div class="scs-progress-group">'+(done(k)?disclosure('completed-'+k.name,k.name,'Completed · '+k.approved+'/'+k.total,bar(k,'Completed')+detail(k)):'<h5>'+esc(k.name)+'</h5>'+bar(k,k.round||'Knockout matches')+detail(k))+'</div>').join('');
+ const kos=e.knockouts.filter(k=>k.started).map(k=>'<div class="scs-progress-group">'+(done(k)?disclosure('completed-'+k.name,k.name,'Completed · '+k.approved+'/'+k.total,k.finalists?overviewPodium(k):bar(k,'Completed')+detail(k)):'<h5>'+esc(k.name)+'</h5>'+bar(k,k.round||'Knockout matches')+detail(k))+'</div>').join('');
  const content=bar(e,'Event progress')+eventLegend(e)+groupStage+(kos?'<section class="scs-progress-stage is-knockout"><h4>Knockout progress</h4>'+kos+'</section>':'');
  const planned='<div class="scs-progress-line"><span>Total planned matches</span><strong>'+e.total+'</strong></div>'+(e.hasGroup?'<div class="scs-progress-line"><span>Group matches</span><strong>'+groupTotal+'</strong></div>':'')+e.knockouts.map(k=>'<div class="scs-progress-line"><span>'+esc(k.name)+'</span><strong>'+k.total+'</strong></div>').join('');
  const header='<header><h3>'+esc(e.name)+'</h3><span>'+e.teams+' teams</span></header>';
