@@ -484,8 +484,11 @@ api.eventIdentity=(()=>{
   const preview=active?.querySelector('.scs-tournament-home-tabs:not([hidden])');
   const home=active?.querySelector('.scs-rev1-landing:not([hidden])');
   const manager=document.getElementById('scsTournamentManager');
-  const chooser=document.getElementById('scsTournamentContinue');
-  const listVisible=!!chooser&&!chooser.hidden&&getComputedStyle(chooser).display!=='none';
+  // Both tournament list pages use the existing shared navigation drawer.
+  const listVisible=['scsTournamentContinue','scsTournamentLive'].some(id=>{
+   const list=document.getElementById(id);
+   return !!list&&!list.hidden&&getComputedStyle(list).display!=='none';
+  });
   const isEvent=!!active?.dataset.eventIdentity;
   const isHome=!!home||(!active&&(listVisible||manager&&!manager.hidden&&getComputedStyle(manager).display!=='none'));
   const menu=header.querySelector('[aria-controls="scsTournamentSideMenu"]');
