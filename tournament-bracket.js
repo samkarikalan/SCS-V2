@@ -369,7 +369,7 @@ async function previewByeSelection(){
   if(original){
     var originals=Array.isArray(original.entries)?original.entries:[];
     next.entries=next.entries.map(function(entry,i){
-      var prev=originals.find(function(e){return Number(e.id)===Number(entry.id)})||originals[i];
+      var prev=(!groupChildMode&&!savedPatternEditing&&assistStep===2)?originals[i]:originals.find(function(e){return Number(e.id)===Number(entry.id)})||originals[i];
       return prev?Object.assign({},prev,{id:entry.id}):entry;
     });
     ['selectedPlayerDetails','selectedClubIds','selectedClubs','clubId','mainClubId','playerPool','allPlayers'].forEach(function(k){
@@ -377,6 +377,7 @@ async function previewByeSelection(){
     });
   }
   preserveTeamPlayerDetails(next);
+  carryKoRosterApproval(original,next);
   if(savedPatternEditing&&original)next=Object.assign({},original,next);
   draw=next;
   draw.byePreview=true;draw.previewSelectedByeIds=selectedByeIds();draw.previewAutoByeIds=leftFull.concat(rightFull).filter(function(id){return draw.previewSelectedByeIds.indexOf(id)<0});
@@ -1510,7 +1511,18 @@ function legacyKoAssistOpen(i){
 }
 function koAssistPublished(){return !!window.SCSTournamentLocal?.isPublishedEvent?.(draw);}
 function koApprovalOrder(){return [1,2,3,5,6];}
-function koApprovalSignature(step){return JSON.stringify(step===1?(draw.entries||[]).map(e=>[e.id,e.name]):step===2?[draw.leftCount,(draw.matches||[]).map(m=>[m.id,m.a,m.b])]:step===3?!!draw.knockoutFixturesGenerated:step===5?configuredEventRules():koApprovalOrder().filter(x=>x!==6).map(koApprovalSignature));}
+function koRosterApprovalSignature(state){return JSON.stringify((state.entries||[]).map(e=>[e.id,e.name]));}
+// Bracket generation returns a new draw. Keep only a verified Step 1
+// approval when all team names/slots are unchanged; Step 2 and later still
+// need explicit approval. Sequential slot IDs can change after removals.
+function carryKoRosterApproval(original,next){
+ if(groupChildMode||savedPatternEditing||assistStep!==2||!original||!next)return;
+ const before=original.entries||[],after=next.entries||[];
+ delete next.koUserApprovals;
+ if(original.koUserApprovals?.[1]!==koRosterApprovalSignature(original)||before.length!==after.length||!before.every((entry,i)=>entry.name===after[i].name))return;
+ next.koUserApprovals={1:koRosterApprovalSignature(next)};
+}
+function koApprovalSignature(step){if(step===1)return koRosterApprovalSignature(draw);return JSON.stringify(step===2?[draw.leftCount,(draw.matches||[]).map(m=>[m.id,m.a,m.b])]:step===3?!!draw.knockoutFixturesGenerated:step===5?configuredEventRules():koApprovalOrder().filter(x=>x!==6).map(koApprovalSignature));}
 function koApproved(step){if(step===4)return koAssistComplete(4);if(step===7)return koAssistPublished();if(koAssistPublished()||koAssistHasStarted(draw))return true;return koApprovalOrder().slice(0,koApprovalOrder().indexOf(step)+1).every(x=>koAssistComplete(x)&&draw.koUserApprovals?.[x]===koApprovalSignature(x));}
 function koCanOpen(step){if(koAssistHasStarted(draw))return step===5;if(step===4)return true;return koApprovalOrder().slice(0,koApprovalOrder().indexOf(step)).every(koApproved);}
 function koAssistComplete(step){if(step===1)return assistReady(1);if(step===2)return assistReady(3);if(step===3)return koFixturesReady();if(step===4)return Number.isInteger(Number(draw.numCourts??0))&&Number(draw.numCourts??0)>=0;if(step===5)return ScsApi.events.validScoringRules(configuredEventRules());if(step===6)return !!draw.koAssistReviewed;if(step===7)return koAssistPublished();return false;}
@@ -1788,7 +1800,7 @@ async function confirmByeSelection(){
    var originalDraw=byeSelection.sourceDraw||draw;
    var oldEntries=Array.isArray(originalDraw.entries)?originalDraw.entries:[];
    next.entries=next.entries.map(function(entry,i){
-    var previous=oldEntries.find(function(e){return Number(e.id)===Number(entry.id)})||oldEntries[i];
+    var previous=(!groupChildMode&&!savedPatternEditing&&assistStep===2)?oldEntries[i]:oldEntries.find(function(e){return Number(e.id)===Number(entry.id)})||oldEntries[i];
     return previous?Object.assign({},previous,{id:entry.id}):entry;
    });
    if(Array.isArray(originalDraw.selectedPlayerDetails))
@@ -1798,6 +1810,7 @@ async function confirmByeSelection(){
    });
   }
   preserveTeamPlayerDetails(next);
+  carryKoRosterApproval(byeSelection.sourceDraw||draw,next);
   if(savedPatternEditing){
     next=Object.assign({},byeSelection.sourceDraw,next,{assistFinalized:true,assistAssignmentsConfirmed:true,knockoutFixturesGenerated:true});
     delete next.byePreview;delete next.previewSelectedByeIds;delete next.previewAutoByeIds;
