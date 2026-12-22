@@ -1886,3 +1886,47 @@ html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-prestart-actions [
 :is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-status-match-card>.scs-status-match-teams>.scs-status-team{
  border:0!important;box-shadow:none!important;
 }
+
+/* Rev2-125: one surface per card. Status colours belong to the disclosure
+   header; tournament cards use their existing status wash as a solid fill.
+   Match content inherits its card surface; controls keep their own colours. */
+html:root body #scsTournamentHomeLive>details.scs-home-status{
+ background:transparent!important;border:0!important;border-radius:0!important;
+ box-shadow:none!important;overflow:visible!important;
+}
+html:root body #scsTournamentHomeLive>details.scs-home-status>summary{
+ background:var(--status-bg)!important;color:#fff!important;
+ border:0!important;border-radius:14px!important;box-shadow:none!important;
+}
+html:root body #scsTournamentHomeLive>details.scs-home-status>.scs-tmgr-tournament-list{
+ background:transparent!important;border:0!important;border-radius:0!important;
+ box-shadow:none!important;padding:10px 0 0!important;
+}
+html:root body #scsTournamentHomeLive>details.scs-home-status>summary:focus-visible{
+ outline:2px solid var(--status-border);outline-offset:2px;
+}
+html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card{
+ background:var(--wash,var(--paper,#172c49))!important;
+ box-shadow:none!important;
+}
+html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tournament-list article.scs-tmgr-tournament-card :is(.scs-tm-card-top,.scs-tm-card-body,.scs-tm-card-format>span){
+ background:transparent!important;border:0!important;box-shadow:none!important;
+}
+/* A single flat match surface, including the court-title row. */
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-status-match-card>.scs-status-match-head,
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-status-match-card>.scs-status-match-head.scs-court-info-head>div:first-child,
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-status-match-card>.scs-status-match-teams>.scs-status-team{
+ background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+}
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-status-match-card>.scs-status-match-teams>.scs-status-team.scs-status-team-1{
+ border-top:1px solid var(--scs-ui-border,currentColor)!important;
+}
+/* The shared Assign & Approve disclosure is a heading, not an outer card. */
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] details.scs-assignment-disclosure,
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] details.scs-assignment-disclosure>.scs-assignment-disclosure-body{
+ background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+}
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] details.scs-assignment-disclosure>summary{
+ border:0!important;border-radius:12px!important;box-shadow:none!important;
+}
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] details.scs-assignment-disclosure>.scs-assignment-disclosure-body{padding:8px 0 0!important;}
