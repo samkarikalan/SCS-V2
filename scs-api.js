@@ -159,9 +159,27 @@ api.events.overview=function({name='Event',parent='',format='',sport='',rules=''
  const state=status==='completed'?'Completed':done===total&&total?'Results ready':matches.some(m=>['playing','approved','score_ready','completed'].includes(m.status))?'In progress':'Not started';
  return '<section class="scs-event-overview"><p class="scs-event-breadcrumb">'+esc(parent?parent+' › '+name:name)+'</p><h2>Event Manager</h2><section class="scs-overview-card"><div class="scs-overview-heading"><h3>'+esc(name)+'</h3><span class="scs-event-card-status">'+esc(state)+'</span></div><p>'+esc([sport,format].filter(Boolean).join(' · '))+'</p><p>'+esc(rules||'Scoring rules set when scoring starts')+'</p></section>'+(sharedProgress||'<section class="scs-overview-card"><h3>Match progress</h3><strong class="scs-overview-total">'+done+' of '+total+' completed</strong><div class="scs-overview-progress" role="progressbar" aria-label="Completed matches" aria-valuemin="0" aria-valuemax="'+(total||1)+'" aria-valuenow="'+done+'"><span style="width:'+progress+'%"></span></div><div class="scs-overview-metrics"><span>'+teams.length+' Teams</span><span>'+Math.max(0,total-done)+' Remaining</span></div></section>')+'<section class="scs-overview-card" data-event-schedule><h3>Schedule & Courts</h3><p>'+esc(courts?courts+' court'+(Number(courts)===1?'':'s'):'Courts not configured')+'</p></section></section>';
 };
-api.events.createForm=function(){
- return '<section class="scs-gt-card scs-team-main-create"><div class="scs-team-main-icon">🏆</div><h2>'+esc(tx('scsCreateMainHeading','New Tournament'))+'</h2><p>'+esc(tx('scsCreateMainHelp','Enter a tournament name.'))+'</p><label for="scs-main-name">'+esc(tx('scsCreateMainName','Tournament Name'))+'</label><input id="scs-main-name" data-main-name type="text" maxlength="100" autocomplete="off" placeholder="'+esc(tx('scsCreateMainPlaceholder','e.g. Spring Tournament 2027'))+'" /><label>Total tournament courts<input data-main-courts type="number" inputmode="numeric" min="1" step="1" required placeholder="Number of physical courts" /></label><label>Tournament Manager PIN<input data-main-password type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" placeholder="4-digit PIN" /></label><label>Confirm admin PIN<input data-main-password-confirm type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" /></label><label data-main-remember-label style="display:flex;align-items:center;gap:10px"><input type="checkbox" data-main-remember style="width:20px;height:20px" />Remember on this device</label><small data-main-error role="status" hidden>'+esc(tx('scsCreateMainError','Please enter a tournament name.'))+'</small><div class="scs-team-main-actions"><button type="button" data-main-cancel>'+esc(tx('scsTournamentCancel','Cancel'))+'</button><button type="button" class="scs-gt-primary" data-main-create>'+esc(tx('scsCreateMainButton','Create Tournament'))+' →</button></div></section>';
-};
+ // Compact creation form: the existing creation inputs and handlers remain the source of truth.
+ const createSettingIcons={courts:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h18"/>',duration:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',colours:'<path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-4 2 2 0 0 1 1-4h3a3 3 0 0 0 3-3c0-4-4-7-9-7Z"/><path d="M7 10h.01M10 6h.01M15 7h.01" stroke-width="3"/>',password:'<path d="m12 3 8 4v5c0 5-4 8-8 10-4-2-8-5-8-10V7l8-4Z"/><path d="m9 12 2 2 4-4"/>',backup:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v12c0 2 4 3 8 3m-8-9c0 2 4 3 8 3m8-9v5m-4 8 2 2 4-4"/>'};
+ function creationSetting(kind,title,summary,body,open=false){
+  return '<details class="scs-create-setting" data-create-kind="'+kind+'"'+(open?' open':'')+'><summary><svg class="scs-create-setting-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+createSettingIcons[kind]+'</svg><span class="scs-create-setting-copy"><strong>'+esc(title)+'</strong><small data-create-summary>'+esc(summary)+'</small></span><svg class="scs-create-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="scs-create-setting-body">'+body+'</div></details>';
+ }
+ api.events.createForm=function(format='knockout'){
+  const courts='<label>Total tournament courts<input data-main-courts type="number" inputmode="numeric" min="1" step="1" required value="2" /></label>';
+  const pins='<label>Tournament Manager PIN<input data-main-password type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" placeholder="4-digit PIN" /></label><label>Confirm admin PIN<input data-main-password-confirm type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" placeholder="4-digit PIN" /></label><label data-main-remember-label><input type="checkbox" data-main-remember />Remember on this device</label>';
+  return '<section class="scs-gt-card scs-team-main-create" data-main-compact><label for="scs-main-name">'+esc(tx('scsCreateMainName','Tournament Name'))+'</label><input id="scs-main-name" data-main-name type="text" maxlength="100" autocomplete="off" placeholder="'+esc(tx('scsCreateMainPlaceholder','e.g. Spring Tournament 2027'))+'" /><div class="scs-create-type" data-create-type="'+(format==='team'?'team':'standard')+'">'+(format==='team'?'Team Tournament':'Tournament')+'</div>'+creationSetting('courts','Courts','2 courts',courts)+creationSetting('duration','Match duration','Set per event','<p>Available after adding an event.</p>')+creationSetting('colours','Colours','Tournament theme','<div data-create-colour-host></div>')+creationSetting('password','Passwords','Administrator PIN required',pins,true)+creationSetting('backup','Backup & Recovery','Local backup · Google Drive','<p>Local backups are automatic. Google Drive setup is available in Tournament Settings once the tournament is published.</p>')+'<small data-main-error role="status" hidden>'+esc(tx('scsCreateMainError','Please enter a tournament name.'))+'</small><div class="scs-team-main-actions"><button type="button" data-main-cancel>'+esc(tx('scsTournamentCancel','Cancel'))+'</button><button type="button" class="scs-gt-primary" data-main-create>'+esc(tx('scsCreateMainButton','Create Tournament'))+' →</button></div></section>';
+ };
+ // Hydrate only the existing controls; no new tournament persistence or server calls.
+ api.events.mountCreateForm=function(host){
+  const form=host.querySelector('[data-main-compact]');if(!form||form._scsCreateBound)return;
+  form._scsCreateBound=true;mainCreatePageStyles();api.tournamentTheme.attach(host,'organizer');
+  const courts=form.querySelector('[data-main-courts]'),pin=form.querySelector('[data-main-password]'),confirm=form.querySelector('[data-main-password-confirm]');
+  const summary=kind=>form.querySelector('[data-create-kind="'+kind+'"] [data-create-summary]');
+  const update=()=>{const n=Number(courts.value);summary('courts').textContent=Number.isSafeInteger(n)&&n>=1?n+' court'+(n===1?'':'s'):'Enter court count';summary('password').textContent=/^[0-9]{4}$/.test(pin.value)&&pin.value===confirm.value?'PIN configured':'Administrator PIN required';};
+  for(const input of [courts,pin,confirm])input.addEventListener('input',update);update();
+  const target=form.querySelector('[data-create-colour-host]');target.append(api.tournamentTheme.controls({events:[]}));
+ };
+ function focusCreateField(input){if(!input)return;const disclosure=input.closest('details');if(disclosure)disclosure.open=true;input.focus();}
 const nameKey=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
 api.events.checkTournamentName=async function(value,self){
  const key=nameKey(value);
@@ -189,10 +207,10 @@ api.events.allowEventName=function(parent,value,id){
 api.events.prepareMain=async function(host,format='knockout'){
  const name=host.querySelector('[data-main-name]'),password=host.querySelector('[data-main-password]'),confirm=host.querySelector('[data-main-password-confirm]'),status=host.querySelector('[data-main-error]');
  try{
-  if(!name?.value.trim()){name?.focus();throw Error('Please enter a tournament name.');}
-  const courts=host.querySelector('[data-main-courts]'),total=Number(courts?.value);if(!Number.isSafeInteger(total)||total<1){courts?.focus();throw Error('Enter the total number of tournament courts (at least 1).');}
-  if(!password||!/^[0-9]{4}$/.test(password.value)){password?.focus();throw Error('Use exactly 4 digits for the Tournament Manager PIN.');}
-  if(password.value!==confirm.value){confirm.focus();throw Error('Passwords do not match.');}
+  if(!name?.value.trim()){focusCreateField(name);throw Error('Please enter a tournament name.');}
+  const courts=host.querySelector('[data-main-courts]'),total=Number(courts?.value);if(!Number.isSafeInteger(total)||total<1){focusCreateField(courts);throw Error('Enter the total number of tournament courts (at least 1).');}
+  if(!password||!/^[0-9]{4}$/.test(password.value)){focusCreateField(password);throw Error('Use exactly 4 digits for the Tournament Manager PIN.');}
+  if(password.value!==confirm.value){focusCreateField(confirm);throw Error('Passwords do not match.');}
   const proposed=name.value.trim();
   await api.events.checkTournamentName(proposed);
   if(name.value.trim()!==proposed||host.isConnected===false)throw Error('Review the tournament name and try again.');
@@ -249,16 +267,53 @@ function mainCreatePageStyles(){
 #scs-api-create-overlay [data-main-create]{display:block;width:100%!important;min-height:50px;margin:0!important;padding:12px;border:1px solid var(--scs-ui-border,#6584a5)!important;border-radius:11px!important;background:var(--scs-ui-selected,#1260a5)!important;color:var(--scs-ui-selectedText,#fff)!important;font:700 16px/1.4 system-ui,sans-serif;cursor:pointer}
 #scs-api-create-overlay button:disabled{opacity:.55;cursor:default}
 #scs-api-create-overlay :is(input,button):focus-visible{outline:2px solid var(--scs-ui-accent,#96caff);outline-offset:2px}
+ /* 112: compact shared tournament creation, scoped to this form only. */
+ [data-main-compact]{box-sizing:border-box;display:grid!important;grid-template-columns:minmax(0,1fr);gap:8px!important;max-width:640px!important;width:100%!important;margin:0 auto!important;padding:0!important;border:0!important;box-shadow:none!important;background:transparent!important;color:var(--scs-ui-text,#eef7ff)!important;text-align:left!important}
+ #scs-api-create-overlay .scs-create-page-body{padding-top:12px;padding-bottom:12px}
+ [data-main-compact]>*{min-width:0}
+ [data-main-compact] label,#scs-api-create-overlay [data-main-compact] label{display:block!important;margin:0!important;font:600 13px/1.35 system-ui!important;color:inherit!important}
+ [data-main-compact] input:not([type=checkbox]):not([type=color]),#scs-api-create-overlay [data-main-compact] input:not([type=checkbox]):not([type=color]){box-sizing:border-box;display:block;width:100%!important;max-width:none!important;min-height:44px!important;height:auto!important;padding:9px 11px!important;margin:4px 0 0!important;border:1px solid var(--scs-ui-border,#6584a5)!important;border-radius:9px!important;background:var(--scs-ui-input,#081f36)!important;color:var(--scs-ui-text,#eef7ff)!important;font:400 16px/1.35 system-ui!important;box-shadow:none!important}
+ [data-main-compact]>.scs-create-type{justify-self:start;border-radius:8px;background:#194b43;color:#e1f5e9;padding:5px 10px;font:650 12px/1.3 system-ui}
+ [data-main-compact]>.scs-create-type[data-create-type=team]{background:#49375e;color:#f0e6ff}
+ [data-main-compact]>.scs-create-setting{box-sizing:border-box;margin:0!important;padding:9px 12px!important;border:0!important;border-radius:12px!important;background:var(--scs-ui-surface,#142b43)!important;color:var(--scs-ui-text,#eef7ff)!important}
+ [data-main-compact]>.scs-create-setting[data-create-kind=password]{--scs-ui-text:#f5e9d4;--scs-ui-muted:#d8c4a4;--scs-ui-accent:#efc477;--scs-ui-border:#80643d;--scs-ui-input:#302619;background:#44351f!important}
+ [data-main-compact]>.scs-create-setting[data-create-kind=backup]{--scs-ui-text:#e1f1e7;--scs-ui-muted:#b8dbca;--scs-ui-accent:#86d6a0;background:#193f32!important}
+ [data-main-compact]>.scs-create-setting>summary{list-style:none;display:flex!important;align-items:center;gap:10px;min-height:44px;margin:0!important;padding:0!important;cursor:pointer;color:var(--scs-ui-text,#eef7ff)!important}
+ [data-main-compact]>.scs-create-setting>summary::-webkit-details-marker{display:none}
+ [data-main-compact] .scs-create-setting-icon{flex:0 0 22px;width:22px;height:22px;color:var(--scs-ui-accent,#a3c4e9)}
+ [data-main-compact] .scs-create-setting-copy{flex:1;min-width:0;display:grid;gap:2px}
+ [data-main-compact] .scs-create-setting-copy strong{font:700 15px/1.3 system-ui;color:var(--scs-ui-text,#eef7ff)!important}
+ [data-main-compact] .scs-create-setting-copy small{font:400 12px/1.3 system-ui;color:var(--scs-ui-muted,#b8ccdf)!important}
+ [data-main-compact] .scs-create-chevron{width:17px;height:17px;flex:none;color:var(--scs-ui-muted,#b8ccdf)}
+ [data-main-compact] .scs-create-setting[open] .scs-create-chevron{transform:rotate(180deg)}
+ [data-main-compact] .scs-create-setting:not([open])>.scs-create-setting-body{display:none!important}
+ [data-main-compact] .scs-create-setting-body{display:grid;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+ [data-main-compact] .scs-create-setting-body p{margin:0!important;color:var(--scs-ui-muted,#b8ccdf)!important;font:400 13px/1.45 system-ui}
+ [data-main-compact] label[data-main-remember-label],#scs-api-create-overlay [data-main-compact] label[data-main-remember-label]{display:flex!important;align-items:center;gap:9px;min-height:36px;font-weight:500!important}
+ [data-main-compact] [data-main-remember]{flex:0 0 20px;width:20px!important;height:20px!important;min-height:0!important;margin:0!important;accent-color:var(--scs-ui-accent,#96caff)}
+ [data-main-compact] .scs-tournament-theme-controls{display:grid;gap:8px}
+ [data-main-compact] .scs-tournament-theme-controls label{display:grid!important;gap:6px}
+ [data-main-compact] .scs-colour-palette{display:flex;align-items:center;gap:8px;min-width:0}
+ [data-main-compact] .scs-colour-palette select{min-width:0;flex:1;min-height:44px;max-width:100%}
+ [data-main-compact] .scs-colour-palette input[type=color],#scs-api-create-overlay [data-main-compact] .scs-colour-palette input[type=color]{width:48px!important;height:44px!important;min-height:44px!important;flex:0 0 48px;padding:3px!important;margin:0!important}
+ [data-main-compact] .scs-tournament-theme-controls>button{justify-self:start;min-height:44px;padding:7px 14px;border-radius:9px}
+ [data-main-compact] [data-main-error]:not([hidden]){color:var(--scs-ui-text,#fff);font:600 13px/1.4 system-ui;padding:8px;border:1px solid #c24141;border-radius:8px}
+ #scsTeamTournament .scs-team-create-sheet:has([data-main-compact]){width:100%!important;max-width:none!important;height:100%!important;max-height:none!important;border-radius:0!important;overflow:auto!important;padding:12px 14px!important}
+ #scsTeamTournament .scs-team-create-sheet:has([data-main-compact])>header{position:sticky;top:0;z-index:2;background:var(--scs-ui-header,#102d4b);margin:0 0 10px!important}
+ #scsTeamTournament [data-main-compact] .scs-team-main-actions{display:grid;grid-template-columns:1fr;gap:8px;margin:0!important}
+ #scsTeamTournament [data-main-compact] .scs-team-main-actions [data-main-cancel]{display:none!important}
+ #scsTeamTournament [data-main-compact] [data-main-create]{min-height:48px;width:100%;margin:0!important;padding:10px;border-radius:10px;color:var(--scs-ui-selectedText,#fff)!important;background:var(--scs-ui-selected,#205e9e)!important}
 `;document.head.append(style);
 }
 api.events.requestCreate=function({onCreate,onCancel,format='knockout'}={}){
  if(document.getElementById('scs-api-create-overlay'))return;
  mainCreatePageStyles();
  const backdrop=document.createElement('main');backdrop.id='scs-api-create-overlay';backdrop.className='scs-main-create-page';backdrop.setAttribute('aria-labelledby','scs-create-page-title');
- backdrop.innerHTML='<header class="scs-create-page-header"><button type="button" class="scs-create-back" data-main-cancel aria-label="Back">‹</button><h1 id="scs-create-page-title">'+esc(tx('scsCreateMainHeading','New Tournament'))+'</h1></header><div class="scs-create-page-body">'+api.events.createForm()+'</div><footer class="scs-create-page-footer"></footer>';
+ backdrop.innerHTML='<header class="scs-create-page-header"><button type="button" class="scs-create-back" data-main-cancel aria-label="Back">‹</button><h1 id="scs-create-page-title">'+esc(tx('scsCreateMainHeading','New Tournament'))+'</h1></header><div class="scs-create-page-body">'+api.events.createForm(format)+'</div><footer class="scs-create-page-footer"></footer>';
  backdrop.querySelector('.scs-create-page-footer').append(backdrop.querySelector('.scs-team-main-actions'));
  api.tournamentTheme.attach(backdrop,'organizer');
  document.body.appendChild(backdrop);
+ api.events.mountCreateForm(backdrop);
  // visualViewport accommodates the iOS keyboard without clipping the form or action.
  const viewport=window.visualViewport;
  function resize(){if(backdrop.hidden||!backdrop.isConnected)return;backdrop.style.setProperty('--scs-create-top',Math.max(0,viewport?.offsetTop||0)+'px');backdrop.style.setProperty('--scs-create-height',Math.max(0,viewport?.height||window.innerHeight)+'px');}

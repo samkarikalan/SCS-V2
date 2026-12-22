@@ -93,7 +93,7 @@ async function submitMain(){if(viewOnly||mainCreating)return false;
  finally{mainCreating=false;if(host.isConnected)host.hidden=false;if(button.isConnected){button.disabled=false;button.textContent='Create Tournament →';host.querySelector('[data-main-cancel]').disabled=false;}}
 }
 
-function mainNameForm(){return window.ScsApi.events.createForm()}
+function mainNameForm(){return window.ScsApi.events.createForm('team')}
 
 let creatingEvent=false;
 function eventNameForm(){return window.ScsApi.events.eventForm({parentTitle:main.title})}
@@ -523,7 +523,7 @@ function renderBody(preservePage=false){if(!mainMode)for(const m of allMatches()
  r.querySelectorAll('[data-main-cancel]').forEach(b=>b.onclick=close);
  r.querySelector('[data-main-create]').onclick=submitMain;
  r.querySelector('[data-main-name]').addEventListener('keydown',e=>{if(e.key==='Enter')submitMain()});
- r.querySelector('[data-main-name]').focus();
+ window.ScsApi.events.mountCreateForm(r);
  return;
  }
 
