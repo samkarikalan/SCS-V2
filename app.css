@@ -47298,3 +47298,11 @@ html[data-scs-app="scoreboard"] #scsScoreboardAppHome h1{display:none}
 /* Completed scoring controls remain readable but clearly inactive. */
 #scsScoringOverlay.scs-match-finished button:is(#scsScoreAddA,#scsScoreAddB,#scsPickleballWinA,#scsPickleballWinB):disabled{background:#374151!important;border-color:#64748b!important;color:#e2e8f0!important;box-shadow:none!important;opacity:1!important;cursor:default}
 #scsScoringOverlay.scs-match-finished button:is(#scsScoreAddA,#scsScoreAddB):disabled>b{background:#1f2937!important;color:#cbd5e1!important;opacity:1!important;filter:grayscale(1)}
+
+/* 114: Add Team must look disabled until the existing selection validation allows it. */
+:is(#scsTournamentOverlay,#scsGroupTournament,#scsTeamTournament) .scs-tm-entry-modal .scs-tm-import-actions button[data-add-next-team]:disabled{
+ background:var(--scs-ui-surface,#263548)!important;
+ border-color:var(--scs-ui-border,#60748a)!important;
+ color:var(--scs-ui-muted,#a6b5c4)!important;
+ opacity:.55!important;box-shadow:none!important;cursor:not-allowed!important;
+}
