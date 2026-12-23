@@ -1894,10 +1894,21 @@ html:root body #scsTournamentHomeLive>details.scs-home-status{
  background:transparent!important;border:0!important;border-radius:0!important;
  box-shadow:none!important;overflow:visible!important;
 }
+/* Rev2-126: categories are plain page-level disclosure headings, not cards. */
 html:root body #scsTournamentHomeLive>details.scs-home-status>summary{
- background:var(--status-bg)!important;color:#fff!important;
- border:0!important;border-radius:14px!important;box-shadow:none!important;
+ background:transparent!important;color:var(--scs-status-heading,var(--status-border))!important;
+ border:0!important;border-radius:0!important;box-shadow:none!important;
+ box-sizing:border-box;min-height:44px;padding:8px 4px!important;
 }
+html:root body #scsTournamentHomeLive>details.scs-home-status-live{--scs-status-heading:#79dec2}
+html:root body #scsTournamentHomeLive>details.scs-home-status-draft{--scs-status-heading:#f4cc81}
+html:root body #scsTournamentHomeLive>details.scs-home-status-completed{--scs-status-heading:#a6caed}
+html.app-light body #scsTournamentHomeLive>details.scs-home-status-live,
+html body.app-light #scsTournamentHomeLive>details.scs-home-status-live{--scs-status-heading:#17664f}
+html.app-light body #scsTournamentHomeLive>details.scs-home-status-draft,
+html body.app-light #scsTournamentHomeLive>details.scs-home-status-draft{--scs-status-heading:#785411}
+html.app-light body #scsTournamentHomeLive>details.scs-home-status-completed,
+html body.app-light #scsTournamentHomeLive>details.scs-home-status-completed{--scs-status-heading:#28577e}
 html:root body #scsTournamentHomeLive>details.scs-home-status>.scs-tmgr-tournament-list{
  background:transparent!important;border:0!important;border-radius:0!important;
  box-shadow:none!important;padding:10px 0 0!important;
