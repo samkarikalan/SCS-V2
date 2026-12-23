@@ -301,7 +301,10 @@ async function reconcileMatchReceipts(s,matches){
 async function ingestLiveMatches(matches){
  if(recoveryLock)return;const s=scope();if(!s)return;await ready(s);await reconcileMatchReceipts(s,matches);const deleted=matches.filter(m=>m.deleted===true);if(deleted.length)await purgeDeletedLocal(deleted.filter(m=>m.event_deleted!==false).map(m=>m.tournament_id),deleted.map(m=>m.id));const updates=[];
  for(const record of records.values()){if(record.scope!==s.key||record.supersededBy||!['sessions','tournaments'].includes(record.table)||record.deleted)continue;
-  const base=window.SCSLiveMatches.overlay(record.table,record.base||record.row,matches),row=record.pending&&record.table!=='tournaments'?record.row:window.SCSLiveMatches.overlay(record.table,record.row,record.pending?matches.filter(m=>m.status==='approved'&&!m.deleted):matches);
+  // Do not advance just the comparison baseline of an unsent court-session job.
+  // Its authored row and original base must be reconciled together against a fresh server read.
+  if(record.table==='sessions'&&record.pending)continue;
+  const base=window.SCSLiveMatches.overlay(record.table,record.base||record.row,matches),row=window.SCSLiveMatches.overlay(record.table,record.row,record.pending?matches.filter(m=>m.status==='approved'&&!m.deleted):matches);
   if(sameSyncPayload(record.row,row)&&sameSyncPayload(record.base||{},base||{}))continue;
   const updated={...record,row,base};records.set(record.key,updated);hydrateLegacy(s,row);updates.push(updated);if(record.table==='tournaments')queueMasterView(record.key);
  }
@@ -323,6 +326,12 @@ async function sendMatchChanges(job){
   const approved=game.status==='approved'||game.court_center_status==='approved';
   const assigned=game.court&&(!old?.game.court||Number(old.game.court)!==Number(game.court)||!old.game.started_at&&game.started_at||!old.game.startedAt&&game.startedAt);
   let result=row;const token=job.revision+':'+row.id;
+  if(job.table==='sessions'&&row.status==='approved'&&!job.scoreRef){
+   const official=SCSLiveMatches.data(row);
+   if(!approvedGame(official,part.playersPerEntry))throw approvedProjectionError(part.key);
+   acceptApprovedProjection(old?.game,game,official,part.key);
+   results.push(row);continue;
+  }
   if(row.direct_publication&&!job.scoreRef&&!approved){
    if(game.score?.finished&&['L','R'].includes(game.winner)&&(!row.data.score?.finished||row.data.winner!==game.winner||!equal(SCSLiveMatches.scorePayload(game.score),row.data.score))){const error=Error('A local finished result needs submission through its match record. It is retained for review; the server score was not overwritten.');error.code='CONFLICT';throw error;}
    results.push(row);continue;
@@ -411,6 +420,68 @@ function merge(base,local,remote,path=''){
  const e=Error('Server and device changed the same tournament field ('+(path||'record')+'). Local work is retained for review.');e.code='CONFLICT';throw e;
 }
 
+// V128: the independent, approved match record returned by the server is
+// authoritative. Rebase its *derived court-session projection* on both sides of
+// the three-way comparison. Never use this to resolve competing score edits.
+function approvedProjectionError(key){return Object.assign(Error('The approved server match '+key+' differs from an unsent local result or assignment. Local work is retained for review.'),{code:'CONFLICT'});}
+function approvedGame(game,size){
+ return game?.court_center_status==='approved'&&game.score?.finished===true&&['L','R'].includes(game.winner)&&
+  [game.pair1,game.pair2].every(p=>Array.isArray(p)&&p.length===size&&p.every(n=>typeof n==='string'&&n.trim()))&&
+  new Set(game.pair1.concat(game.pair2).map(n=>n.trim().toLowerCase())).size===size*2&&equal(game.score.names,game.pair1.concat(game.pair2));
+}
+function approvedScoreComparable(score){
+ if(!score)return score;const value=clone(score);
+ // History is device-only; the official record owns timing metadata.
+ delete value.history;delete value.timing;return value;
+}
+function approvedScorePrefix(local,official){
+ if(!local||local.finished||local.manualResult||local.manualEntry||official.manualResult||official.manualEntry||!equal(local.names,official.names)||local.sport!==official.sport||
+    !equal(local.matchSets,official.matchSets)||!equal(local.setRules,official.setRules))return false;
+ const sets=local.completedSets,officialSets=official.completedSets,entries=local.entries;
+ if(!Array.isArray(sets)||!Array.isArray(officialSets)||!Array.isArray(entries)||!Number.isInteger(local.currentSet)||local.currentSet!==sets.length+1||
+    sets.length>=officialSets.length||!sets.every((set,i)=>equal(set,officialSets[i])))return false;
+ const final=officialSets[sets.length],rallies=final?.entries;
+ if(final.manuallyCorrected||!Array.isArray(rallies)||entries.length>rallies.length||!entries.every((e,i)=>equal(e,rallies[i])))return false;
+ // A prefix must also carry the score actually reached by those rallies.
+ const reached=[0,0];for(const e of entries){if(![0,1].includes(e.team)||!Number.isInteger(e.score)||e.score<0)return false;reached[e.team]=e.score;}
+ return equal(local.currentScore,reached);
+}
+function acceptApprovedProjection(before,local,official,key){
+ if(!local)return; // no unsent score to lose; the approved result must remain
+ if(equal(before,local))return; // the device did not edit this match
+ if(!equal(local.pair1,official.pair1)||!equal(local.pair2,official.pair2)||
+    Number(local.assignment_revision??local.assignmentRevision??0)!==Number(official.assignment_revision??official.assignmentRevision??0)||
+    (local.winner!=null&&local.winner!==official.winner))throw approvedProjectionError(key);
+ if(local.score&&!equal(approvedScoreComparable(local.score),approvedScoreComparable(official.score))&&!approvedScorePrefix(local.score,official.score))throw approvedProjectionError(key);
+}
+function alignApprovedSession(base,local,remote){
+ if(!base||!local||!remote||base.id!==local.id||local.id!==remote.id||
+    base.club_id!==local.club_id||local.club_id!==remote.club_id||!Array.isArray(remote.rounds_data))return {base,local};
+ let b=clone(base),l=clone(local),changed=false;
+ for(const rr of remote.rounds_data){
+  const event=rr.tournament?._scsCloudTournamentId;if(!event)continue;
+  const br=(b.rounds_data||[]).find(r=>String(r.round)===String(rr.round)&&r.tournament?._scsCloudTournamentId===event),
+    lr=(l.rounds_data||[]).find(r=>String(r.round)===String(rr.round)&&r.tournament?._scsCloudTournamentId===event);
+  if(!br||!lr||!Array.isArray(br.games)||!Array.isArray(lr.games)||!Array.isArray(rr.games))continue;
+  const size=rr.tournament.playersPerEntry===1?1:2;
+  const approvedKeys=new Set();
+  for(const official of rr.games){if(!approvedGame(official,size)||official.tournament_match==null)continue;
+   const key=String(official.tournament_match),match=g=>g.tournament_match!=null&&String(g.tournament_match)===key;
+   const bg=br.games.filter(match),lg=lr.games.filter(match);
+   if(rr.games.filter(match).length!==1||bg.length>1||lg.length>1)throw approvedProjectionError(key);
+   acceptApprovedProjection(bg[0],lg[0],official,key);
+   // Normalize the whole derived record (including server ID/types/status).
+   for(const r of [br,lr]){const i=r.games.findIndex(match);if(i===-1)r.games.push(clone(official));else r.games[i]=clone(official);}
+   approvedKeys.add(key);changed=true;
+  }
+  // The worker can return independently approved games in a different order.
+  // Match the server order when every game in the projection is confirmed.
+  for(const r of [br,lr])if(r.games.length===rr.games.length&&r.games.every(g=>approvedKeys.has(String(g.tournament_match)))&&approvedKeys.size===rr.games.length)r.games=rr.games.map(clone);
+ }
+ return changed?{base:b,local:l}:{base,local};
+}
+function mergeVerified(table,base,local,remote){if(table==='sessions'){const aligned=alignApprovedSession(base,local,remote);const result=merge(aligned.base,aligned.local,remote);return sameSyncPayload(result,remote)?clone(remote):result;}return merge(base,local,remote);}
+
 async function remember(s,table,rows){
  const writes=[],retired=[];
  for(const value of rows||[]){if(table==='sessions'&&!isSession(value))continue;let row=clone(value);row.club_id=row.club_id||s.clubId;if(row.club_id!==s.clubId||!row.id)continue;if(table==='tournaments'&&row.state)row.state._scsCloudTournamentId=row.id;
@@ -420,7 +491,7 @@ async function remember(s,table,rows){
   if(needsAccessReview&&(!value.updated_at||value.club_id!==s.clubId||!(table==='tournaments'?value.state:Array.isArray(value.rounds_data))))continue;
   if(previous?.repairArchived){record.retired=false;record.repairArchived=false;record.publishRequested=false;}
   if(needsAccessReview){const reason='Change without captured editing access retained for review; confirmed server version kept.';record.reviewArchive=[...(previous.reviewArchive||[]),{row:clone(previous.row),base:clone(previous.base),revision:previous.revision,reason}];record.reviewRequired=true;record.reviewReason=reason;record.editorRow=clone(row);delete record.editorGrant;}
-  else if(previous?.pending&&previous.base){try{record.row=merge(previous.base,previous.row,row);record.pending=!sameSyncPayload(record.row,row);record.error='';record.errorCode=null;record.blocked=false;}catch(error){if(table==='tournaments'&&row.id===previous.row.id&&row.updated_at){record.reviewArchive=[...(previous.reviewArchive||[]),{row:clone(previous.row),base:clone(previous.base),revision:previous.revision,reason:'Confirmed server master replaced conflicting local snapshot: '+error.message}];}else record={...previous,server:clone(row),canonical:table==='tournaments',error:error.message,errorCode:'CONFLICT',blocked:true};}}
+  else if(previous?.pending&&previous.base){try{record.row=mergeVerified(table,previous.base,previous.row,row);record.pending=!sameSyncPayload(record.row,row);record.error='';record.errorCode=null;record.blocked=false;}catch(error){if(table==='tournaments'&&row.id===previous.row.id&&row.updated_at){record.reviewArchive=[...(previous.reviewArchive||[]),{row:clone(previous.row),base:clone(previous.base),revision:previous.revision,reason:'Confirmed server master replaced conflicting local snapshot: '+error.message}];}else record={...previous,server:clone(row),canonical:table==='tournaments',error:error.message,errorCode:'CONFLICT',blocked:true};}}
   else if(previous?.pending||previous?.draft||previous?.localError)record.reviewArchive=[...(previous.reviewArchive||[]),{row:clone(previous.row),base:clone(previous.base),revision:previous.revision,reason:'Server master already exists; an unbased local copy was not applied.'}];
   records.set(k,record);writes.push(record);
   if(table==='tournaments')for(const other of records.values()){if(other.key===k||other.scope!==s.key||other.table!==table||other.supersededBy||logicalIdentity(s,other.row)!==logicalIdentity(s,row))continue;const saved={...other,supersededBy:row.id,pending:false,draft:false,blocked:true,reviewArchive:[...(other.reviewArchive||[]),{row:clone(other.row),base:clone(other.base),revision:other.revision,reason:'Replaced on screen by the canonical server event; local copy retained.'}]};records.set(saved.key,saved);retired.push(saved);for(const intent of records.values())if(intent.scope===s.key&&intent.table==='match_publications'&&intent.row.publication?.tournamentId===other.row.id&&intent.pending){const archived={...intent,pending:false,retired:true,blocked:true,error:'This queued publication belongs to an obsolete local event. The server event is retained.',reviewArchive:[...(intent.reviewArchive||[]),{row:clone(intent.row),revision:intent.revision,reason:'Obsolete event identity'}]};records.set(intent.key,archived);retired.push(archived);}if(activeTournamentId===other.row.id)activeTournamentId=row.id;}
@@ -689,7 +760,20 @@ async function refreshFromServer(id=activeTournamentId){
 async function send(job){const s=job.owner;assertScope(s);if(!matchTables.has(job.table))job.editorGrant=await editorGrantForJob(job);
  if(job.table==='tournaments'&&!job.base&&!job.remove){const found=await request(s,'resolve','tournaments','',{format:job.row.format,state:job.row.state},null,null,job.editorGrant);if(Array.isArray(found)&&found[0])return found[0];}
 if(job.table==='tournaments'&&job.remove&&window.SCSEventEditor&&await SCSEventEditor.enabled()){const q='id=eq.'+encodeURIComponent(job.row.id)+(job.base?.updated_at?'&updated_at=eq.'+encodeURIComponent(job.base.updated_at):'');const receipt=await request(s,'purge','tournaments',q,{state:job.row.state},null,job.revision,job.editorGrant);if(!receipt?.deleted)throw Error('The server did not confirm deletion.');const current=records.get(job.key);if(current)current.deletionReceipt=clone(receipt);await purgeDeletedLocal(receipt.eventIds||[job.row.id]);return null;}
-if(matchTables.has(job.table))return sendIndependentMatch(job);if(['sessions','tournaments'].includes(job.table)){const compact=await sendMatchChanges(job);if(compact)return compact;}const q='id=eq.'+encodeURIComponent(job.row.id)+'&club_id=eq.'+encodeURIComponent(s.clubId);let latest=(await request(s,'get',job.table,q+'&select=*'))?.[0];assertScope(s);
+if(matchTables.has(job.table))return sendIndependentMatch(job);
+ const q='id=eq.'+encodeURIComponent(job.row.id)+'&club_id=eq.'+encodeURIComponent(s.clubId);
+ let latest,readLatest=false;
+ if(job.table==='sessions'&&job.base&&!job.remove&&!job.scoreRef){
+  latest=(await request(s,'get',job.table,q+'&select=*'))?.[0];assertScope(s);readLatest=true;
+  if(latest){
+   if(latest.id!==job.row.id||latest.club_id!==s.clubId)throw Error('Server court session identity changed. Local work retained.');
+   const aligned=alignApprovedSession(job.base,job.row,latest);
+   job={...job,base:aligned.base,row:aligned.local};
+   if(sameSyncPayload(job.base,job.row))return latest;
+  }
+ }
+ if(['sessions','tournaments'].includes(job.table)&&(!readLatest||latest)){const compact=await sendMatchChanges(job);if(compact)return compact;}
+ if(!readLatest){latest=(await request(s,'get',job.table,q+'&select=*'))?.[0];assertScope(s);}
  if(job.remove){if(latest){if(job.base&&latest.updated_at!==job.base.updated_at){const error=Error('The server tournament changed before deletion. Review the master before removing it.');error.code='CONFLICT';throw error;}const removed=await request(s,'delete',job.table,q+'&updated_at=eq.'+encodeURIComponent(latest.updated_at),null,null,null,job.editorGrant);if(!removed?.length){const error=Error('The server tournament changed during deletion. Local work is retained.');error.code='CONFLICT';throw error;}}return null;}
  if(latest&&job.table==='sessions'&&job.scoreRef){
   const proposed=(job.row.rounds_data||[]).flatMap(r=>r.games||[]);
@@ -698,15 +782,17 @@ if(matchTables.has(job.table))return sendIndependentMatch(job);if(['sessions','t
 
  if(!latest&&job.base){const e=Error('This event is missing from the selected server. The device copy is retained for review.');e.code='CONFLICT';throw e;}
  if(latest&&!job.base&&!equal(job.table==='tournaments'?latest.state:{rounds_data:latest.rounds_data,players:latest.players,scheduler_state:latest.scheduler_state},job.table==='tournaments'?job.row.state:{rounds_data:job.row.rounds_data,players:job.row.players,scheduler_state:job.row.scheduler_state})){const error=Error('A server master already exists. Refresh from server before saving this local draft.');error.code='CONFLICT';throw error;}
- let row=clone(job.row);if(latest&&job.table==='tournaments'&&latest.state?._scsClientTournamentId&&job.row.state?._scsClientTournamentId&&latest.state._scsClientTournamentId!==job.row.state._scsClientTournamentId){const e=Error('This save points to a different event. The device copy is retained.');e.code='CONFLICT';throw e;}if(latest){if(job.scoreRef)row=mergeMatchScore(job,latest);else if(job.base)row=merge(job.base,row,latest);else if(job.table==='tournaments'&&window.SCSTournamentScores&&['group','team'].includes(row.format))SCSTournamentScores.merge(row.format,row.state,latest.state||{});}
+ let row=clone(job.row);if(latest&&job.table==='tournaments'&&latest.state?._scsClientTournamentId&&job.row.state?._scsClientTournamentId&&latest.state._scsClientTournamentId!==job.row.state._scsClientTournamentId){const e=Error('This save points to a different event. The device copy is retained.');e.code='CONFLICT';throw e;}if(latest){if(job.scoreRef)row=mergeMatchScore(job,latest);else if(job.base)row=mergeVerified(job.table,job.base,row,latest);else if(job.table==='tournaments'&&window.SCSTournamentScores&&['group','team'].includes(row.format))SCSTournamentScores.merge(row.format,row.state,latest.state||{});}
  row.id=job.row.id;row.club_id=s.clubId;row.updated_at=stamp();if(row.state)row.state._scsCloudTournamentId=row.id;
  for(let attempt=0;attempt<3;attempt++){
   if(job.scoreRef&&!latest)throw Error('A score submission cannot create a tournament or session. Refresh the assigned match.');
   const payload=job.scoreRef?(job.table==='sessions'?{rounds_data:row.rounds_data,updated_at:row.updated_at}:{state:row.state,updated_at:row.updated_at}):row;
-  const result=await request(s,latest&&!job.scoreRef?'delta':latest?'patch':'post',job.table,latest?q+(latest.updated_at?'&updated_at=eq.'+encodeURIComponent(latest.updated_at):''):'',latest&&!job.scoreRef?{changes:deltaChanges(latest,payload)}:payload,job.scoreRef,job.revision,job.editorGrant);
+  const changes=latest&&!job.scoreRef?deltaChanges(latest,payload):null;
+  if(changes&&!changes.length)return latest; // already verified; do not send an empty delta
+  const result=await request(s,latest&&!job.scoreRef?'delta':latest?'patch':'post',job.table,latest?q+(latest.updated_at?'&updated_at=eq.'+encodeURIComponent(latest.updated_at):''):'',changes?{changes}:payload,job.scoreRef,job.revision,job.editorGrant);
   if(Array.isArray(result)&&result.length)return {...row,...result[0]};
   if(!latest)throw Error('Server did not confirm creation. Local work is retained.');
-  latest=(await request(s,'get',job.table,q+'&select=*'))?.[0];if(!latest)throw Error('The saved tournament was removed on the server. Local work is retained.');row=job.scoreRef?mergeMatchScore(job,latest):job.base?merge(job.base,job.row,latest):clone(job.row);row.updated_at=stamp();
+  latest=(await request(s,'get',job.table,q+'&select=*'))?.[0];if(!latest)throw Error('The saved tournament was removed on the server. Local work is retained.');row=job.scoreRef?mergeMatchScore(job,latest):job.base?mergeVerified(job.table,job.base,job.row,latest):clone(job.row);row.updated_at=stamp();
  }
  const e=Error('Tournament changed during sync. Local work is retained for review.');e.code='CONFLICT';throw e;
 }
