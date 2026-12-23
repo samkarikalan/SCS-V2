@@ -47347,3 +47347,24 @@ html[data-scs-app="scoreboard"] #scsScoreboardAppHome h1{display:none}
 .scs-event-create-overlay .scs-team-main-actions>button {
  min-height:46px!important;margin:0!important;padding:8px 6px!important;font-size:.95rem!important;
 }
+
+/* V134: tournament roster Done is a normal non-destructive action. */
+html body #scsTournamentPlayersListPage .sheet-header>.sheet-close-btn{
+ width:auto!important;min-width:72px!important;height:auto!important;min-height:44px!important;
+ border-radius:11px!important;padding:8px 14px!important;flex:none!important;
+ color:#f4f8ff!important;background:#285a91!important;border:1px solid #527dae!important;
+ font-size:1rem!important;font-weight:700!important;line-height:1.2!important;
+}
+#scsTournamentPlayersListPage .sheet-header>.sheet-title{min-width:0;text-align:center}
+#scsTournamentPlayersListPage .vm-count-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#scsTournamentPlayersListPage .scs-tplayer-clear{min-height:40px;border-radius:9px;padding:8px 12px;background:transparent;color:#ed7979;border:1px solid #b05a61;font:inherit;font-size:.86rem;font-weight:650}
+#scsTournamentPlayersListPage .scs-tplayer-clear-form{padding:14px;margin:8px 0 12px;border:1px solid #b05a61;border-radius:12px;display:grid;gap:10px}
+#scsTournamentPlayersListPage .scs-tplayer-clear-form[hidden],#scsTournamentPlayersListPage .scs-tplayer-clear[hidden]{display:none!important}
+#scsTournamentPlayersListPage .scs-tplayer-clear-form label{display:grid;gap:6px}
+#scsTournamentPlayersListPage .scs-tplayer-clear-form input{width:100%;min-height:44px;padding:8px;border-radius:9px;box-sizing:border-box;font:inherit;color:inherit;background:transparent;border:1px solid currentColor}
+#scsTournamentPlayersListPage .scs-tplayer-clear-form>div{display:flex;gap:8px}
+#scsTournamentPlayersListPage .scs-tplayer-clear-form button{flex:1;min-height:44px;border-radius:9px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor}
+#scsTournamentPlayersListPage .scs-tplayer-clear-form button[type=submit]{color:white;background:#a93142;border-color:#a93142;font-weight:650}
+#scsTournamentPlayersListPage .scs-tplayer-clear-form p:empty{display:none}
+
+#scsTournamentPlayersListPage .scs-tplayer-clear:disabled{opacity:.5;cursor:not-allowed}
