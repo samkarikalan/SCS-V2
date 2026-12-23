@@ -2337,16 +2337,18 @@ var pendingIds=snap.pending.map(p=>p.club_id);
 var managerGrants=snap.managerGrants;
 var loggedManagerIds = new Set((managerGrants||[]).filter(function(g){return g.vault_verified===true&&localStorage.getItem('scs_club_admin_logout_'+user.id+'_'+g.club_id)!=='1';}).map(function(g){return String(g.club_id);}));
 
-var clubs=snap.clubs;
+// My Clubs is a main-club selector. Keep the full login snapshot intact for
+// Tournament Assist and player registration, but hide child club rows here.
+var clubs=snap.clubs.filter(function(c){ return !c.parent_club_id; });
 // A membership or saved manager grant alone must not expose another sport's club.
 var appSport = window.SCSSportContext?.appModule==='tournaments' ? null : (window.SCSClubSport?.current() || window.SCSSportContext?.sport);
 if (appSport) {
   clubs = clubs.filter(function(c){ return c.sport === appSport; });
-  var visibleClubIds = new Set(clubs.map(function(c){ return String(c.id); }));
-  memberships = (memberships||[]).filter(function(m){ return visibleClubIds.has(String(m.club_id)); });
-  pendingIds = pendingIds.filter(function(id){ return visibleClubIds.has(String(id)); });
-  loggedManagerIds = new Set([...loggedManagerIds].filter(function(id){ return visibleClubIds.has(String(id)); }));
 }
+var visibleClubIds = new Set(clubs.map(function(c){ return String(c.id); }));
+memberships = (memberships||[]).filter(function(m){ return visibleClubIds.has(String(m.club_id)); });
+pendingIds = pendingIds.filter(function(id){ return visibleClubIds.has(String(id)); });
+loggedManagerIds = new Set([...loggedManagerIds].filter(function(id){ return visibleClubIds.has(String(id)); }));
 
 var clubMap = {};
 clubs.forEach(function(c){ clubMap[c.id] = c.name; });
