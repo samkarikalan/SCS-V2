@@ -1979,3 +1979,20 @@ html:root body :is(#scsTournamentContinue,#scsTournamentHomeLive) .scs-tmgr-tour
 .scs-finance-player-row .vs-payment-toggle{min-height:44px}
 .scs-finance-player-row .scs-finance-free{color:#9185c9}.scs-finance-review,.scs-finance-issue{color:var(--scs-ui-accent,var(--text));font-size:.8rem}.scs-finance-review{border:1px solid #e5b951;background:transparent}
 .scs-finance-count,.scs-finance-local-note{font-size:.83rem;color:var(--scs-ui-muted,var(--text2))}
+
+/* Finance subnavigation: compact, touch-sized and consistent in every theme. */
+.scs-finance-panel .scs-finance-nav{display:flex;gap:4px;padding:4px;border-radius:13px;background:var(--scs-ui-surface,var(--surface));border:1px solid var(--scs-ui-border,var(--border));min-width:0}
+html body .scs-finance-panel .scs-finance-nav>button{flex:1 1 0;min-width:0;min-height:46px;padding:8px 5px!important;border:0!important;border-radius:9px!important;background:transparent!important;box-shadow:none!important;color:var(--scs-ui-text,var(--text))!important;font-size:.95rem;font-weight:600;line-height:1.2}
+html body .scs-finance-panel .scs-finance-nav>button[aria-pressed="true"]{background:var(--scs-ui-button,#2863a5)!important;color:var(--scs-ui-buttonText,#fff)!important}
+html body .scs-finance-panel .scs-finance-form>button{border-radius:11px!important;min-height:48px;font-weight:650}
+.scs-finance-panel,.scs-finance-subpage{gap:10px}
+.scs-finance-panel .scs-finance-card{padding:12px;gap:8px}
+.scs-finance-panel .scs-finance-donut{width:126px;height:126px;padding:17px;margin:4px auto}
+.scs-finance-panel .scs-finance-donut strong{font-size:1.7rem}
+.scs-finance-panel .scs-finance-legend b{font-size:1.25rem}
+.scs-finance-panel .scs-finance-total{padding-top:8px;font-size:.95rem}
+.scs-finance-panel [data-finance-payment-status]:empty{display:none}
+
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-finance-nav>button{border:0!important;border-radius:9px!important;min-height:46px!important;background:transparent!important;color:var(--scs-ui-text,var(--text))!important;box-shadow:none!important}
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-finance-nav>button[aria-pressed="true"]{background:var(--scs-ui-button,#2863a5)!important;color:var(--scs-ui-buttonText,#fff)!important}
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-finance-form>button{border-radius:11px!important;min-height:48px!important}

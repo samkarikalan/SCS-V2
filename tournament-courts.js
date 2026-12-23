@@ -439,7 +439,7 @@ function mountFinanceSettings(panel,config){
  if(access?.role!=='admin'||access.destination!=='overview')return;
  let key,record;try{key=financeStorageKey(parent);record=financeRead(key);}catch(error){panel.textContent=error.message||'Fee settings unavailable.';return;}
  const events=financeEvents(parent);
- panel.innerHTML='<h2>Finance Manager</h2><p class="scs-finance-tournament">'+esc(parent.title||'Tournament')+'</p><form class="scs-finance-form"><section class="scs-finance-card"><h3>Event Fees</h3><p>Fee per player (¥) · Enter 0 for free; blank means not configured.</p><div data-finance-fees></div></section><section class="scs-finance-card"><h3>Two-stream discount</h3><label class="scs-finance-row"><span>Discount per player</span><span class="scs-finance-amount">¥ <input data-finance-discount type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="Two-stream discount"></span></label><p>Applies when a player enters two paid events.</p></section><button type="submit" class="scs-gt-primary">Save Fee Settings</button><p data-finance-status role="status" aria-live="polite">Local only · Not synced or backed up to the server.</p></form>';
+ panel.innerHTML='<form class="scs-finance-form"><section class="scs-finance-card"><h3>Event Fees</h3><p>Fee per player (¥) · Enter 0 for free; blank means not configured.</p><div data-finance-fees></div></section><section class="scs-finance-card"><h3>Two-stream discount</h3><label class="scs-finance-row"><span>Discount per player</span><span class="scs-finance-amount">¥ <input data-finance-discount type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="Two-stream discount"></span></label><p>Applied to the second paid event in tournament order, up to its fee.</p></section><button type="submit" class="scs-gt-primary">Save Fee Settings</button><p data-finance-status role="status" aria-live="polite">Local only · Not synced or backed up to the server.</p></form>';
  const form=panel.querySelector('form'),list=panel.querySelector('[data-finance-fees]'),discount=form.querySelector('[data-finance-discount]'),status=form.querySelector('[data-finance-status]');discount.value=record.discount??'';
  const inputs=new Map();
  for(const event of events){
@@ -497,44 +497,79 @@ function financeEventParticipants(event,state){
  return result;
 }
 function financePaymentRead(key){
- const raw=localStorage.getItem(key+'|payments');if(raw===null)return {version:1,records:{}};
- const value=JSON.parse(raw);if(value?.version!==1||!value.records||typeof value.records!=='object'||Array.isArray(value.records))throw Error('Saved payments could not be read. Nothing has been overwritten.');
- for(const record of Object.values(value.records))if(!record||!record.paid_at||!Number.isSafeInteger(record.amount)||record.amount<0)throw Error('Saved payment record needs review. Nothing has been overwritten.');
+ const raw=localStorage.getItem(key+'|payments');if(raw===null)return {version:2,records:{}};
+ const value=JSON.parse(raw);if(![1,2].includes(value?.version)||!value.records||typeof value.records!=='object'||Array.isArray(value.records))throw Error('Saved payments could not be read. Nothing has been overwritten.');
+ const valid=r=>r&&r.paid_at&&Number.isSafeInteger(r.amount)&&r.amount>=0;
+ for(const record of Object.values(value.records)){
+  if(!valid(record)||record.events&&(!Object.values(record.events).every(valid)||Object.values(record.events).reduce((a,r)=>a+r.amount,0)!==record.amount))throw Error('Saved payment record needs review. Nothing has been overwritten.');
+ }
  return value;
 }
+function financeReceipt(events){
+ const receipts=Object.values(events);if(!receipts.length)return null;
+ return {paid_at:receipts.map(r=>r.paid_at).sort().pop(),amount:receipts.reduce((a,r)=>a+r.amount,0),events};
+}
 function financeModel(events,load,fees,payments){
- const players=new Map(),missing=[];
+ const players=new Map(),missing=[],migrations=Object.create(null);
  for(const event of events){
   let state;try{state=load(event);}catch(_){missing.push(event.title);continue;}
   if(!state){if(Number(event.teams)>0||Number(event.matches)>0||Number(event.completed)>0||['live','completed'].includes(event.status))missing.push(event.title);continue;}
   for(const item of financeEventParticipants(event,state)){
-   // Never combine different people by display name alone. Unresolved identities are listed for review.
    const key=item.playerId?'player:'+item.playerId:'unresolved:'+JSON.stringify([event.id,financeNameKey(item.name)]);
    let p=players.get(key);if(!p){p={...item,key,events:new Map()};players.set(key,p);}
    p.events.set(event.id,event);
   }
  }
+ let retained=0;
  const rows=[...players.values()].map(p=>{
   const events=[...p.events.values()],amounts=events.map(e=>Object.prototype.hasOwnProperty.call(fees.fees,e.id)?fees.fees[e.id]:null);
   const configured=amounts.every(n=>Number.isSafeInteger(n)&&n>=0),validCount=events.length<=2;
-  const discount=configured&&validCount&&amounts.filter(n=>n>0).length===2?Math.min(amounts.reduce((a,b)=>a+b,0),Math.max(0,Number(fees.discount)||0)):0;
+  const discount=configured&&validCount&&amounts.filter(n=>n>0).length===2?Math.min(amounts[1],Math.max(0,Number(fees.discount)||0)):0;
   const subtotal=configured?amounts.reduce((a,b)=>a+b,0):null,due=configured&&validCount&&Number.isSafeInteger(subtotal)?subtotal-discount:null;
-  const saved=Object.prototype.hasOwnProperty.call(payments.records,p.key)?payments.records[p.key]:null;
-  const issue=!p.playerId?p.identityIssue:!validCount?'More than two events':due===null?'Fee not configured':saved&&saved.amount!==due?'Fee changed since payment':'';
-  const status=issue?'review':due===0?'free':saved?.paid_at?'paid':'unpaid';
-  return {...p,events,discount,due,saved,status,issue,canMark:!!p.playerId&&due!==null&&(due>0||!!saved)&&validCount&&!missing.length};
+  const charges=events.map((e,i)=>Number.isSafeInteger(amounts[i])&&amounts[i]>=0?amounts[i]-(i===1?discount:0):null);
+  let record=Object.prototype.hasOwnProperty.call(payments.records,p.key)?payments.records[p.key]:null;
+  // V132 stored a single fully-paid total. Allocate it once when the current full fee agrees.
+  if(record&&!record.events&&p.playerId&&due!==null&&due>0&&record.amount===due&&!missing.length){
+   const allocation=Object.create(null);events.forEach((e,i)=>{if(charges[i]>0)allocation[e.id]={paid_at:record.paid_at,amount:charges[i]};});
+   record=migrations[p.key]=financeReceipt(allocation);
+  }
+  const legacy=record&&!record.events?record:null,receipts=record?.events||{};
+  retained+=Object.keys(receipts).filter(id=>!p.events.has(id)).length;
+  const eventRows=events.map((e,i)=>{
+   const charge=charges[i],saved=Object.prototype.hasOwnProperty.call(receipts,e.id)?receipts[e.id]:null;
+   const issue=!p.playerId?p.identityIssue:charge===null?'Fee not configured':legacy&&charge>0?'Previous tournament payment needs review':saved&&saved.amount!==charge?'Fee changed since payment':'';
+   const status=issue?'review':charge===0?'free':saved?'paid':'unpaid';
+   return {...p,events:[e],eventId:e.id,discount:i===1?discount:0,due:charge,saved,status,issue,canMark:!!p.playerId&&charge!==null&&(charge>0||!!saved)&&!legacy&&!missing.length};
+  });
+  const active=Object.create(null);for(const e of eventRows)if(e.saved)active[e.eventId]=e.saved;
+  const saved=legacy||financeReceipt(active);
+  const issue=!p.playerId?p.identityIssue:!validCount?'More than two events':due===null?'Fee not configured':legacy?'Previous tournament payment needs review':eventRows.find(e=>e.issue)?.issue||'';
+  const status=issue?'review':due===0?'free':eventRows.every(e=>e.status==='paid'||e.status==='free')?'paid':'unpaid';
+  return {...p,events,eventRows,discount,due,saved,status,issue,canMark:!!p.playerId&&due!==null&&(due>0||!!saved)&&validCount&&!missing.length};
  }).sort((a,b)=>a.name.localeCompare(b.name)||a.key.localeCompare(b.key));
- return {rows,missing,removed:Object.keys(payments.records).filter(k=>!players.has(k)).length};
+ return {rows,missing,migrations,removed:Object.keys(payments.records).filter(k=>!players.has(k)).length,retained};
 }
+function financeRowsForEvent(model,id){return id?model.rows.flatMap(p=>p.eventRows.filter(e=>e.eventId===id)):model.rows;}
 function financeSetPayment(key,p,markPaid){
  const previous=financePaymentRead(key),records=Object.assign(Object.create(null),previous.records);
- if(!p.canMark||markPaid&&p.due<=0)throw Error('Resolve the participant or fee first.');
- if(markPaid)records[p.key]={paid_at:new Date().toISOString(),amount:p.due};else delete records[p.key];
- localStorage.setItem(key+'|payments',JSON.stringify({version:1,records,updatedAt:new Date().toISOString()}));
+ if(!p.canMark||markPaid&&(p.due<=0||p.status==='review'))throw Error('Resolve the participant or fee first.');
+ const record=records[p.key];
+ if(record&&!record.events){
+  if(p.eventId||markPaid)throw Error('Review the previous payment in All Events first.');
+  delete records[p.key];
+ }else{
+  const allocations=Object.assign(Object.create(null),record?.events),targets=p.eventId?[p]:p.eventRows;
+  for(const e of targets){
+   if(markPaid){if(e.due>0&&!allocations[e.eventId])allocations[e.eventId]={paid_at:new Date().toISOString(),amount:e.due};}
+   else if(p.status!=='review'||e.status==='review')delete allocations[e.eventId];
+  }
+  const next=financeReceipt(allocations);if(next)records[p.key]=next;else delete records[p.key];
+ }
+ localStorage.setItem(key+'|payments',JSON.stringify({version:2,records,updatedAt:new Date().toISOString()}));
 }
 function financeTotals(rows){
  const counts={paid:0,unpaid:0,free:0,review:0};let payable=0,collected=0,outstanding=0;
- for(const p of rows){counts[p.status]++;if(!p.playerId)continue;const paid=p.saved?.amount||0;collected+=paid;if(p.due!==null){payable+=p.due;outstanding+=Math.max(0,p.due-paid);}}
+ for(const p of rows){counts[p.status]++;if(!p.playerId)continue;const paid=p.saved?.amount||0;collected+=paid;if(p.due!==null){payable+=p.due;outstanding+=p.eventRows&&(!p.saved||p.saved.events)?p.eventRows.reduce((sum,e)=>sum+Math.max(0,(e.due??0)-(e.saved?.amount||0)),0):Math.max(0,p.due-paid);}}
  return {counts,payable,collected,outstanding,total:rows.length};
 }
 const financeStatuses=[['paid','Paid','#35b99a'],['unpaid','Unpaid','#ed8b68'],['free','Free','#9185c9'],['review','Review','#e5b951']];
@@ -548,50 +583,60 @@ function financePaymentCards(rows){
   const avatar=p.gender&&typeof _mcsGenderIcon==='function'?_mcsGenderIcon({player:{gender:p.gender,name:p.name}}):'<span aria-hidden="true">'+esc(p.name.charAt(0).toUpperCase())+'</span>';
   const cls=p.status==='paid'?'mc-slot-paid-badge':p.status==='unpaid'?'mc-slot-unpaid-badge':'scs-finance-'+p.status;
   const label=financeStatuses.find(([k])=>k===p.status)[1];
-  const toggle=p.canMark&&(p.status==='paid'||p.status==='unpaid'||p.status==='review'&&p.saved);
-  return '<article class="mc-slot-player-row scs-finance-player-row"><span class="mc-slot-avatar mc-slot-gender-avatar">'+avatar+'</span><div class="mc-slot-player-content"><strong class="mc-slot-player-name">'+esc(p.name)+'</strong><div class="scs-finance-event-badges">'+p.events.map(e=>'<span style="--finance-event-color:'+esc(eventCourtColor(e))+'">'+esc(e.title)+'</span>').join('')+'</div><strong>'+ (p.due===null?'Fee pending':financeYen(p.due))+'</strong>'+(p.discount?'<small>Discount −'+financeYen(p.discount)+'</small>':'')+(p.issue?'<small class="scs-finance-issue">'+esc(p.issue)+(p.saved?' · Previously paid '+financeYen(p.saved.amount):'')+'</small>':'')+'</div>'+(toggle?'<button type="button" class="vs-payment-toggle '+cls+'" data-finance-player="'+esc(p.key)+'" aria-label="'+esc(label+' · '+p.name)+'" aria-pressed="'+String(p.status==='paid')+'">'+label+'</button>':'<span class="'+cls+'">'+label+'</span>')+'</article>';
+  const toggle=p.canMark&&(p.status==='paid'||p.status==='unpaid'||p.status==='review'&&p.saved&&(!p.eventRows||!p.saved.events||p.eventRows.some(e=>e.status==='review'&&e.saved)));
+  return '<article class="mc-slot-player-row scs-finance-player-row"><span class="mc-slot-avatar mc-slot-gender-avatar">'+avatar+'</span><div class="mc-slot-player-content"><strong class="mc-slot-player-name">'+esc(p.name)+'</strong><div class="scs-finance-event-badges">'+p.events.map(e=>'<span style="--finance-event-color:'+esc(eventCourtColor(e))+'">'+esc(e.title)+'</span>').join('')+'</div><strong>'+ (p.due===null?'Fee pending':financeYen(p.due))+'</strong>'+(p.discount?'<small>Discount −'+financeYen(p.discount)+'</small>':'')+(p.status==='unpaid'&&p.saved?'<small>Collected '+financeYen(p.saved.amount)+'</small>':'')+(p.issue?'<small class="scs-finance-issue">'+esc(p.issue)+(p.saved?' · Previously paid '+financeYen(p.saved.amount):'')+'</small>':'')+'</div>'+(toggle?'<button type="button" class="vs-payment-toggle '+cls+'" data-finance-player="'+esc(p.key)+'" aria-label="'+esc(label+' · '+p.name)+'" aria-pressed="'+String(p.status==='paid')+'">'+label+'</button>':'<span class="'+cls+'">'+label+'</span>')+'</article>';
  }).join('');
 }
-function mountFinancePayments(panel,config,onBack){
+function mountFinancePayments(panel,config){
  const parent=config.parentState?.(),access=window.SCSTournamentEntry?.forParent?.(parent);
  panel.replaceChildren();if(access?.role!=='admin'||access.destination!=='overview')return;
  let key;try{key=financeStorageKey(parent);}catch(error){panel.textContent=error.message;return;}
- panel.innerHTML='<h2>Player Payments</h2><p class="scs-finance-tournament">'+esc(parent.title||'Tournament')+'</p><button type="button" class="scs-gt-secondary" data-finance-back>‹ Fee Settings</button><label class="scs-finance-filter">Event<select data-finance-event aria-label="Event"></select></label><section class="scs-finance-card" data-finance-chart></section><section class="scs-finance-card" data-finance-event-chart></section><label class="scs-finance-filter">Payment status<select data-finance-filter><option value="all">All</option><option value="paid">Paid</option><option value="unpaid">Unpaid</option><option value="free">Free</option><option value="review">Needs review</option></select></label><input class="scs-finance-search" data-finance-search type="search" placeholder="Search player name" aria-label="Search player name"><p data-finance-payment-status role="status" aria-live="polite"></p><div data-finance-player-list></div><p class="scs-finance-local-note">Saved on this device only.</p>';
+ panel.innerHTML='<label class="scs-finance-filter">Event<select data-finance-event aria-label="Event"></select></label><section class="scs-finance-card" data-finance-chart></section><section class="scs-finance-card" data-finance-event-chart></section><label class="scs-finance-filter">Payment status<select data-finance-filter><option value="all">All</option><option value="paid">Paid</option><option value="unpaid">Unpaid</option><option value="free">Free</option><option value="review">Needs review</option></select></label><input class="scs-finance-search" data-finance-search type="search" placeholder="Search player name" aria-label="Search player name"><p data-finance-payment-status role="status" aria-live="polite"></p><div data-finance-player-list></div><p class="scs-finance-local-note">Saved on this device only.</p>';
  const q=selector=>panel.querySelector(selector),eventSelect=q('[data-finance-event]'),filter=q('[data-finance-filter]'),search=q('[data-finance-search]'),status=q('[data-finance-payment-status]'),list=q('[data-finance-player-list]'),charts=q('[data-finance-event-chart]');
  let current=null,events=[];
  const checkAccess=()=>{const latest=config.parentState?.(),role=window.SCSTournamentEntry?.forParent?.(latest);if(role?.role!=='admin'||role.destination!=='overview'||financeStorageKey(latest)!==key)throw Error('Tournament access changed. Reopen Finance.');return latest;};
  function reload(){
   const latest=checkAccess();events=financeEvents(latest);
   const selected=eventSelect.value;eventSelect.innerHTML='<option value="">All Events</option>'+events.map(e=>'<option value="'+esc(e.id)+'">'+esc(e.title)+'</option>').join('');eventSelect.value=events.some(e=>e.id===selected)?selected:'';
-  current=financeModel(events,e=>config.loadEventState(e),financeRead(key),financePaymentRead(key));
+  const paymentData=financePaymentRead(key);
+  current=financeModel(events,e=>config.loadEventState(e),financeRead(key),paymentData);
+  if(Object.keys(current.migrations).length)localStorage.setItem(key+'|payments',JSON.stringify({version:2,records:{...paymentData.records,...current.migrations},updatedAt:new Date().toISOString()}));
  }
  function paint(){
-  const selected=eventSelect.value,rows=current.rows.filter(p=>!selected||p.events.some(e=>e.id===selected)),totals=financeTotals(rows);
-  q('[data-finance-chart]').innerHTML='<h3>Payment Overview</h3>'+financeDonut(totals)+'<div class="scs-finance-total"><span>Total payable</span><strong>'+financeYen(totals.payable)+'</strong></div><div class="scs-finance-total"><span>Collected</span><strong>'+financeYen(totals.collected)+'</strong></div><div class="scs-finance-total"><span>Outstanding</span><strong>'+financeYen(totals.outstanding)+'</strong></div>'+(selected?'<p>Payment status and amounts are tournament-wide, including the player’s other event.</p>':'')+(totals.counts.review?'<p>Review unresolved identities and fees. Their unverified amounts are excluded from payable totals.</p>':'');
+  const selected=eventSelect.value,rows=financeRowsForEvent(current,selected),totals=financeTotals(rows);
+  q('[data-finance-chart]').innerHTML='<h3>Payment Overview</h3>'+financeDonut(totals)+'<div class="scs-finance-total"><span>Total payable</span><strong>'+financeYen(totals.payable)+'</strong></div><div class="scs-finance-total"><span>Collected</span><strong>'+financeYen(totals.collected)+'</strong></div><div class="scs-finance-total"><span>Outstanding</span><strong>'+financeYen(totals.outstanding)+'</strong></div>'+(totals.counts.review?'<p>Review unresolved identities and fees. Their unverified amounts are excluded from payable totals.</p>':'');
   charts.hidden=!!selected;charts.innerHTML=selected?'':'<h3>Event-wise Payments</h3>'+events.map(e=>{
-   const t=financeTotals(current.rows.filter(p=>p.events.some(x=>x.id===e.id)));
+   const t=financeTotals(financeRowsForEvent(current,e.id));
    return '<button class="scs-finance-event-progress" type="button" data-finance-event-link="'+esc(e.id)+'"><span><strong>'+esc(e.title)+'</strong><small>'+t.counts.paid+' paid · '+t.counts.unpaid+' unpaid · '+t.counts.free+' free'+(t.counts.review?' · '+t.counts.review+' review':'')+'</small></span><span class="scs-finance-progress-track">'+financeStatuses.map(([k,label,color])=>'<i style="background:'+color+';width:'+(t.total?t.counts[k]/t.total*100:0)+'%"></i>').join('')+'</span></button>';
   }).join('');
   const text=search.value.trim().toLocaleLowerCase(),filtered=rows.filter(p=>(filter.value==='all'||filter.value===p.status)&&(!text||p.name.toLocaleLowerCase().includes(text)));
   list.innerHTML='<p class="scs-finance-count">'+filtered.length+' player'+(filtered.length===1?'':'s')+'</p>'+financePaymentCards(filtered)+(filtered.length?'':'<p>No matching participants.</p>');
  }
- function render(){try{reload();paint();status.textContent=(current.missing.length?'Local participants unavailable for '+current.missing.join(', ')+'. Payment edits paused. ':'')+(current.removed?current.removed+' payment record(s) for removed players retained locally.':'');}catch(error){current=null;status.textContent=error.message||'Could not load payments.';list.replaceChildren();q('[data-finance-chart]').replaceChildren();charts.replaceChildren();}}
- eventSelect.onchange=filter.onchange=search.oninput=()=>{if(current)paint();};
- charts.onclick=e=>{const b=e.target.closest('[data-finance-event-link]');if(b&&current){eventSelect.value=b.dataset.financeEventLink;paint();}};
- list.onclick=e=>{const button=e.target.closest('[data-finance-player]');if(!button||!current)return;const previous=current.rows.find(p=>p.key===button.dataset.financePlayer);if(!previous)return;try{
-  reload();const p=current.rows.find(row=>row.key===previous.key);if(!p||!p.canMark||p.due!==previous.due||p.status!==previous.status||p.saved?.paid_at!==previous.saved?.paid_at||JSON.stringify(p.events.map(e=>e.id))!==JSON.stringify(previous.events.map(e=>e.id)))throw Error('Participant or payment changed. Check the updated list.');
-  if(p.status==='review'&&p.saved){if(!confirm('The recorded payment was '+financeYen(p.saved.amount)+'. The revised fee is '+financeYen(p.due)+'. Clear the recorded payment only if it has been reversed or refunded. Continue?'))return;financeSetPayment(key,p,false);}
+ function render(){try{reload();paint();status.textContent=(current.missing.length?'Local participants unavailable for '+current.missing.join(', ')+'. Payment edits paused. ':'')+(!eventSelect.value&&(current.removed||current.retained)?'Payments for removed participants or events retained locally.':'');}catch(error){current=null;status.textContent=error.message||'Could not load payments.';list.replaceChildren();q('[data-finance-chart]').replaceChildren();charts.replaceChildren();}}
+ eventSelect.onchange=()=>render();filter.onchange=search.oninput=()=>{if(current)paint();};
+ charts.onclick=e=>{const b=e.target.closest('[data-finance-event-link]');if(b&&current){eventSelect.value=b.dataset.financeEventLink;render();}};
+ list.onclick=e=>{const button=e.target.closest('[data-finance-player]');if(!button||!current)return;const selected=eventSelect.value,previous=financeRowsForEvent(current,selected).find(p=>p.key===button.dataset.financePlayer);if(!previous)return;try{
+  reload();const p=financeRowsForEvent(current,selected).find(row=>row.key===previous.key);if(!p||!p.canMark||p.due!==previous.due||p.status!==previous.status||JSON.stringify(p.saved)!==JSON.stringify(previous.saved)||JSON.stringify(p.events.map(e=>e.id))!==JSON.stringify(previous.events.map(e=>e.id)))throw Error('Participant or payment changed. Check the updated list.');
+  if(p.status==='review'&&p.saved){if(!confirm('Clear the payment needing review only if it has been reversed or refunded. Continue?'))return;financeSetPayment(key,p,false);}
   else financeSetPayment(key,p,p.status!=='paid');
   render();status.textContent='Payment saved locally.'+(status.textContent?' '+status.textContent:'');
  }catch(error){render();status.textContent=error.message||'Could not save payment.';}};
- q('[data-finance-back]').onclick=onBack;render();return render;
+ render();return render;
 }
 function mountFinanceHome(panel,config){
- panel.replaceChildren();const settings=document.createElement('section'),payments=document.createElement('section');settings.className=payments.className='scs-finance-subpage';payments.hidden=true;panel.append(settings,payments);
- mountFinanceSettings(settings,config);
- if(!settings.querySelector('form'))return;
- const open=document.createElement('button');open.type='button';open.className='scs-gt-primary';open.textContent='Player Payments →';
- let refreshPayments=null;settings.insertBefore(open,settings.querySelector('form'));open.onclick=()=>{settings.hidden=true;payments.hidden=false;refreshPayments=mountFinancePayments(payments,config,()=>{payments.hidden=true;settings.hidden=false;});};
+ panel.replaceChildren();const settings=document.createElement('section'),payments=document.createElement('section'),nav=document.createElement('div');
+ settings.className=payments.className='scs-finance-subpage';payments.hidden=true;
+ nav.className='scs-finance-nav';nav.setAttribute('role','group');nav.setAttribute('aria-label','Finance');
+ nav.innerHTML='<button type="button" aria-pressed="true">Fee Settings</button><button type="button" aria-pressed="false">Player Payments</button>';
+ panel.append(nav,settings,payments);mountFinanceSettings(settings,config);
+ if(!settings.querySelector('form')){nav.hidden=true;return;}
+ const [feeTab,payTab]=nav.querySelectorAll('button');let refreshPayments=null;
+ function select(showPayments){
+  settings.hidden=showPayments;payments.hidden=!showPayments;
+  feeTab.setAttribute('aria-pressed',String(!showPayments));payTab.setAttribute('aria-pressed',String(showPayments));
+  if(showPayments){if(refreshPayments)refreshPayments();else refreshPayments=mountFinancePayments(payments,config);}
+ }
+ feeTab.onclick=()=>select(false);payTab.onclick=()=>select(true);
  panel._scsFinanceRefresh=()=>{if(!payments.hidden)refreshPayments?.();};
 }
 
