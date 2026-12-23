@@ -1181,7 +1181,8 @@ function bindBulkDoubles(){
  if(!bulkDoublesAllowed()||!window.SCSTournamentPlayersPage?.bulkDoubles)return;
  const host=el(),event=groupEventId,originalParent=groupMain;
  const current=()=>el()===host&&groupEventId===event&&groupMain===originalParent&&bulkDoublesAllowed();
- SCSTournamentPlayersPage.bulkDoubles.bind(host,{state:{...groupSchedulingState(),_scsEventFormat:'group'},isCurrent:current,teams:()=>teamDrafts,selected:()=>groupSelectedPlayerDetails,
+ const eventInfo=originalParent.events.find(e=>String(e.id)===String(event)),getState=()=>({...groupSchedulingState(),_scsEventFormat:'group'});
+ SCSTournamentPlayersPage.bulkDoubles.bind(host,{state:getState(),getState,parent:originalParent,event:{...eventInfo,format:'group'},isCurrent:current,teams:()=>teamDrafts,selected:()=>groupSelectedPlayerDetails,
   apply:async function(pairs,details){
    if(!current())throw Error('Event changed. Reopen Players and Teams.');
    const old={teamDrafts,pool,groupSelectedPlayerDetails,assistPatternReady,knockoutLayoutApproval,created};

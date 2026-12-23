@@ -85,27 +85,28 @@ function bind(host,options){
  const box=host?.querySelector('[data-bulk-open]')?.closest('.scs-bulk-doubles');if(!box)return;
  const q=s=>box.querySelector(s),panel=q('[data-bulk-panel]'),input=q('[data-bulk-text]'),status=q('[data-bulk-status]'),results=q('[data-bulk-results]');
  const open=q('[data-bulk-open]'),preview=q('[data-bulk-preview]'),clubSelect=q('[data-bulk-club]');
- const grant=window.SCSEventEditor?.bindPlayerSelector?.(box,host,options.state);
+ const grant=window.SCSEventEditor?.bindBulkPlayerSelector?.(box,host,options);
  const createPanel=q('[data-bulk-create-panel]'),createName=q('[data-bulk-create-name]'),createPassword=q('[data-bulk-create-password]'),createStatus=q('[data-bulk-create-status]'),createParent=q('[data-bulk-create-parent]');
  const label=options.state?._scsEventFormat==='team'?'Sub-club':'Sub-event';
  let creating=false;
  let busy=false,ready=null,directoryReady=false,directoryParent='',directoryName='',previousClub='';
  const allowed=()=>box.isConnected&&options.isCurrent()&&host.dataset.tournamentMode!=='viewer'&&!!grant&&grant();
  const check=()=>{if(!allowed())throw Error('This event is no longer editable. Reopen Players and Teams.');};
- const freeze=on=>{busy=on;box.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=on;});if(!on){preview.disabled=creating||!clubSelect.value; q('[data-bulk-new]').disabled=!directoryReady;}};
+ const freeze=on=>{busy=on;box.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=on||el.hasAttribute('data-editor-disabled');});if(!on){const blocked=!directoryReady||!allowed();preview.disabled=blocked||creating||!clubSelect.value;clubSelect.disabled=blocked;q('[data-bulk-new]').disabled=blocked;}};
  const invalidate=()=>{ready=null;results.replaceChildren();};
  open.onclick=async()=>{
   if(busy)return;
-  if(!allowed()){panel.hidden=false;status.textContent='Editing access is required.';return;}
   panel.hidden=!panel.hidden;open.setAttribute('aria-expanded',String(!panel.hidden));
   if(panel.hidden){if(creating)closeCreate(previousClub);return;}
-  if(directoryReady)return;
-  freeze(true);status.textContent='Loading clubs…';
-  try{check();const {parent,clubs}=await loadDirectory();check();directoryParent=String(parent.id);directoryName=parent.name;
+  if(directoryReady&&allowed())return;
+  directoryReady=false;freeze(true);status.textContent='Checking editing access…';
+  try{
+   if(!grant?.prepare||!await grant.prepare())throw Error('Editing access could not be confirmed. Reopen Bulk Registration to retry.');
+   check();status.textContent='Loading clubs…';const {parent,clubs}=await loadDirectory();check();directoryParent=String(parent.id);directoryName=parent.name;
    clubSelect.innerHTML=clubOptions(parent,clubs,label);
    if(clubs.length===1)clubSelect.value=String(clubs[0].id);
    previousClub=clubSelect.value;directoryReady=true;status.textContent='';updateTarget();
-  }catch(e){status.textContent=e.message||String(e);}finally{freeze(false);}
+  }catch(e){status.textContent=(e.message||String(e))+' Close and reopen this card to retry.';}finally{freeze(false);}
  };
  function closeCreate(selection){
   creating=false;createPanel.hidden=true;createName.value='';createPassword.value='';createStatus.textContent='';
@@ -113,7 +114,7 @@ function bind(host,options){
  }
  function updateTarget(){q('[data-bulk-target]').textContent=clubSelect.value?'Register players under '+clubSelect.selectedOptions[0].textContent:'Select or create a '+label.toLowerCase()+' first.';}
  clubSelect.onchange=()=>{if(busy)return;invalidate();status.textContent='';closeCreate(clubSelect.value);};
- q('[data-bulk-new]').onclick=()=>{if(busy||!directoryReady)return;invalidate();creating=true;previousClub=clubSelect.value;createParent.textContent='Under '+directoryName;createStatus.textContent='';createPanel.hidden=false;preview.disabled=true;createName.focus();};
+ q('[data-bulk-new]').onclick=()=>{if(busy||!directoryReady)return;if(!allowed()){status.textContent='Editing access changed. Reopen Bulk Registration to retry.';freeze(false);return;}invalidate();creating=true;previousClub=clubSelect.value;createParent.textContent='Under '+directoryName;createStatus.textContent='';createPanel.hidden=false;preview.disabled=true;createName.focus();};
  q('[data-bulk-create-cancel]').onclick=()=>{if(!busy)closeCreate(previousClub);};
  q('[data-bulk-create-confirm]').onclick=async()=>{
   if(busy||!creating)return;

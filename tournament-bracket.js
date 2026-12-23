@@ -1457,7 +1457,9 @@ function bindBulkDoubles(){
  if(!bulkDoublesAllowed()||!window.SCSTournamentPlayersPage?.bulkDoubles)return;
  var origin=draw,host=root,event=koActiveId;
  var current=()=>root===host&&draw===origin&&koActiveId===event&&bulkDoublesAllowed();
- SCSTournamentPlayersPage.bulkDoubles.bind(host,{state:{...origin,_scsEventFormat:'knockout',_scsKoEventId:event,_scsParentTournamentId:koMain?._scsClientTournamentId||koMain?.id},
+ const parent=koMain,eventInfo=parent.events.find(e=>String(e.id)===String(event));
+ const getState=()=>({...origin,_scsEventFormat:'knockout',_scsKoEventId:event,_scsParentTournamentId:parent._scsClientTournamentId||parent.id});
+ SCSTournamentPlayersPage.bulkDoubles.bind(host,{state:getState(),getState,parent,event:{...eventInfo,format:'knockout'},
   isCurrent:current,teams:()=>origin.entries.map(e=>splitTeam(e.name).players),selected:()=>origin.selectedPlayerDetails||[],
   apply:async function(pairs,details,records){
    if(!current())throw Error('Event changed. Reopen Players and Teams.');

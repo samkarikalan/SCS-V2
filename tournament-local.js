@@ -22,7 +22,7 @@ async function ensure(state){if(window.SCSTournamentEntry?.allowsState?.(state)=
 function rootVisible(root){return root?.isConnected&&!root.hidden&&root.getClientRects().length>0&&getComputedStyle(root).display!=='none';}
 function view(state,root){if(window.SCSSportContext?.appModule==='scoreboard'||!root)return;const target=identity(state);if(!target)return;homePage=null;current={...target,root};root._scsEditorContext={...target};const entry=entryFor(state);queueMicrotask(()=>window.SCSTournamentCourts?.mountEventIassign?.(root,state));enabled().then(async()=>{if(capability){await check(entry);await autoCurrent();window.SCSTournamentCourts?.mountEventIassign?.(root,state);}}).catch(e=>{entry.message=e.message;paint();});paint();}
 function home(root,scopes){if(window.SCSSportContext?.appModule==='scoreboard')return;homePage={root,scopes:scopes.filter(x=>identity(x.state))};const first=homePage.scopes[0];if(!first)return;current={...identity(first.state),root};for(const item of homePage.scopes)entryFor(item.state);mountPasswords();enabled().then(async()=>{if(!capability)return;mountPasswords();for(const item of homePage?.scopes||[]){const entry=entryFor(item.state);if(entry&&!entry.flight)try{await check(entry);}catch(e){entry.message=e.message;}}}).then(autoCurrent).catch(()=>{});paint();}
-function targetFor(node){const picker=node.closest?.('.scs-api-player-selector');if(picker?._scsEditorContext)return picker._scsEditorContext;if(homePage&&rootVisible(homePage.root)){const card=node.closest('[data-event-card-id],[data-editor-event-id]'),id=card?.dataset.eventCardId||card?.dataset.editorEventId;return homePage.scopes.find(x=>id&&String(x.eventId)===String(id))||homePage.scopes[0];}return current;}
+function targetFor(node){const bulk=node.closest?.('.scs-bulk-doubles');if(bulk)return bulk._scsEditorContext||null;const picker=node.closest?.('.scs-api-player-selector');if(picker?._scsEditorContext)return picker._scsEditorContext;if(homePage&&rootVisible(homePage.root)){const card=node.closest('[data-event-card-id],[data-editor-event-id]'),id=card?.dataset.eventCardId||card?.dataset.editorEventId;return homePage.scopes.find(x=>id&&String(x.eventId)===String(id))||homePage.scopes[0];}return current;}
 function localDraft(state){return window.SCSTournamentLocal?.isLocalDraft?.(state)===true;}
 function passwordEditor(entry){const o=owner();return !!entry&&!entry.deleted&&!entry.userViewOnly&&!viewerChoices.has(entry.key)&&entry.account===o?.account&&entry.club===o?.club&&!!accessFor(entry);}
 function isLocked(entry){if(entry?.deleted||entry?.userViewOnly||viewerChoices.has(entry?.key))return true;if(passwordEditor(entry))return false;if(entry&&localDraft({...entry.state,_scsCloudTournamentId:entry.id})&&(!passwords||entry.state._scsMainTournament))return false;if(passwords)return true;return capability!==false&&(!entry?.owned||!entry.ready||entry.rebasing||entry.expires<=Date.now());}
@@ -168,7 +168,48 @@ function bindPlayerSelector(modal,root,state){
  const canEdit=()=>{const o=owner(),t=modal._scsEditorContext;if(root?.dataset.tournamentMode==='viewer'&&!passwordEditor(t&&entries.get(t.key)))return false;if(!t)return capability===false;const entry=entries.get(t.key);if(passwordEditor(entry))return true;return t.account===o?.account&&t.club===o?.club&&!isLocked(entries.get(t.key));};
  return canEdit;
 }
-window.SCSEventEditor=Object.freeze({hasEditorAccessForRoot:root=>passwordEditor(entries.get(root?._scsEditorContext?.key)),identityMetadata:state=>identity(state)?.state||null,bindPlayerSelector,resumePage,openSelectedEvent,createTournamentPassword,createEventPassword,preparedEventId:id=>preparedEvents.get(id),validateGrant,eventMatchPasswordProof,authorizeEventAutomatic,matchPasswordProof,authorizeAutomaticAssignments,prepareAutomaticAssignment,finishAutomaticAssignment,assignmentInfo,assignmentCheck,prepareMasterAssignment,setMasterAssignment,endMasterAssignment:()=>{assignmentContext=null;paint();},enterOverview,authorizeTournamentDeletion,consumeTournamentDeletion,canBrowse:async()=>{await enabled();return passwords&&!!owner();},enabled,ensure,view,home,choose,async deleted(ids){const releasing=[];for(const e of entries.values())if(ids.includes(e.id)){const owned=e.owned;e.deleted=true;e.owned=false;e.ready=false;e.message='This event was deleted. Return to Home.';if(owned)releasing.push(call(e,'release').catch(()=>{}).finally(()=>{e.owned=false;e.ready=false;e.message='This event was deleted. Return to Home.';paint();}));}paint();await Promise.allSettled(releasing);},lost(grant,message){for(const e of entries.values())if(e.token&&e.token===grant?.token){if(passwordEditor(e)){e.message='';continue;}e.owned=false;e.ready=false;e.message=message||'Editing ownership changed. This device is now read-only. Saved work is retained.';}paint();},proofForEvent:id=>{const o=owner();if(!o)return null;const e=[...entries.values()].find(e=>e.account===o.account&&e.club===o.club&&(e.id===id||e.eventIds?.has(id))&&!e.deleted&&(passwordEditor(e)||e.owned&&e.ready&&e.expires>Date.now()));return e?proof(e):null;},proofFor:state=>{if(window.SCSTournamentEntry?.allowsState?.(state)===false)return null;const t=identity(state),e=t&&entries.get(t.key);return passwordEditor(e)||e?.owned&&e.ready&&e.expires>Date.now()?proof(e):null;},refresh:()=>beat(true)});
+// Bulk registration is mounted during Assist rendering, before the local
+// event identity may be restored. Never borrow another page's editor context.
+function bindBulkPlayerSelector(modal,root,options){
+ const {parent,event,isCurrent,getState}=options,initial=owner(),selection=window.SCSTournamentEntry?.active?.();
+ const parentIds=new Set([parent?._scsClientTournamentId,parent?.id,parent?._scsCloudTournamentId].filter(Boolean).map(String));
+ const eventId=String(event?.id||'');let verified=null;
+ function currentScope(){
+  const o=owner(),active=window.SCSTournamentEntry?.active?.();
+  return !!initial&&o?.account===initial.account&&o?.club===initial.club&&active===selection&&
+   (!active||active.role==='admin'&&window.SCSTournamentEntry.forParent(parent)===active)&&
+   root?.dataset.tournamentMode!=='viewer'&&modal.isConnected&&isCurrent()&&
+   !!eventId&&parentIds.size>0&&parent?.events?.some(e=>String(e.id)===eventId);
+ }
+ function matches(state){
+  const id=state?._scsCourtPoolEventId||state?._scsGroupEventId||state?._scsKoEventId||state?._scsClientTournamentId;
+  const ref=state?._scsParentTournamentId||state?._scsKoMainId||state?._scsTeamMainId;
+  return !!state?._scsCloudTournamentId&&!state._scsMainTournament&&String(id)===eventId&&parentIds.has(String(ref))&&window.SCSTournamentEntry?.allowsState?.(state)!==false;
+ }
+ const canEdit=()=>{
+  if(!currentScope()||!verified||!matches(verified))return false;
+  const target=identity(verified),entry=target&&entries.get(target.key);
+  return !!entry&&passwordEditor(entry);
+ };
+ canEdit.prepare=async()=>{
+  if(!currentScope())return false;
+  await enabled();
+  if(!passwords||!currentScope())return false;
+  await window.SCSTournamentLocal.settled();
+  if(!currentScope())return false;
+  let state=window.SCSTournamentLocal.playerEditorState(getState());
+  if(!matches(state))state=await window.SCSTournamentLocal.ensureEvent(parent,event);
+  if(!currentScope()||!matches(state))return false;
+  const entry=entryFor(state);
+  if(!entry||entry.deleted||entry.userViewOnly||viewerChoices.has(entry.key))return false;
+  if(!passwordEditor(entry)&&!await resumePage(state))return false;
+  if(!currentScope()||!passwordEditor(entry))return false;
+  verified=state;modal._scsEditorContext={...identity(state)};paint();
+  return canEdit();
+ };
+ return canEdit;
+}
+window.SCSEventEditor=Object.freeze({hasEditorAccessForRoot:root=>passwordEditor(entries.get(root?._scsEditorContext?.key)),identityMetadata:state=>identity(state)?.state||null,bindPlayerSelector,bindBulkPlayerSelector,resumePage,openSelectedEvent,createTournamentPassword,createEventPassword,preparedEventId:id=>preparedEvents.get(id),validateGrant,eventMatchPasswordProof,authorizeEventAutomatic,matchPasswordProof,authorizeAutomaticAssignments,prepareAutomaticAssignment,finishAutomaticAssignment,assignmentInfo,assignmentCheck,prepareMasterAssignment,setMasterAssignment,endMasterAssignment:()=>{assignmentContext=null;paint();},enterOverview,authorizeTournamentDeletion,consumeTournamentDeletion,canBrowse:async()=>{await enabled();return passwords&&!!owner();},enabled,ensure,view,home,choose,async deleted(ids){const releasing=[];for(const e of entries.values())if(ids.includes(e.id)){const owned=e.owned;e.deleted=true;e.owned=false;e.ready=false;e.message='This event was deleted. Return to Home.';if(owned)releasing.push(call(e,'release').catch(()=>{}).finally(()=>{e.owned=false;e.ready=false;e.message='This event was deleted. Return to Home.';paint();}));}paint();await Promise.allSettled(releasing);},lost(grant,message){for(const e of entries.values())if(e.token&&e.token===grant?.token){if(passwordEditor(e)){e.message='';continue;}e.owned=false;e.ready=false;e.message=message||'Editing ownership changed. This device is now read-only. Saved work is retained.';}paint();},proofForEvent:id=>{const o=owner();if(!o)return null;const e=[...entries.values()].find(e=>e.account===o.account&&e.club===o.club&&(e.id===id||e.eventIds?.has(id))&&!e.deleted&&(passwordEditor(e)||e.owned&&e.ready&&e.expires>Date.now()));return e?proof(e):null;},proofFor:state=>{if(window.SCSTournamentEntry?.allowsState?.(state)===false)return null;const t=identity(state),e=t&&entries.get(t.key);return passwordEditor(e)||e?.owned&&e.ready&&e.expires>Date.now()?proof(e):null;},refresh:()=>beat(true)});
 })();
 /* Durable, account/club-scoped tournament journal. A save receipt means the
    IndexedDB transaction committed; only the sync worker can mark it synced. */
