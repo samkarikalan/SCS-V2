@@ -415,7 +415,7 @@ function financeStorageKey(parent){
  return 'scs_tournament_finance_v1|'+JSON.stringify([String(account),String(club),String(id)]);
 }
 function financeEvents(parent){
- const seen=new Set();return (Array.isArray(parent?.events)?parent.events:[]).filter(e=>e?.id!=null&&String(e.id)&&!seen.has(String(e.id))&&seen.add(String(e.id))).map(e=>({id:String(e.id),title:String(e.title||'Event')}));
+ const seen=new Set();return (Array.isArray(parent?.events)?parent.events:[]).filter(e=>e?.id!=null&&String(e.id)&&!seen.has(String(e.id))&&seen.add(String(e.id))).map(e=>({...e,id:String(e.id),title:String(e.title||'Event')}));
 }
 function financeAmount(value){
  const raw=String(value??'').trim();if(raw==='')return null;
@@ -456,6 +456,145 @@ function mountFinanceSettings(panel,config){
   status.textContent='Fee settings saved on this device.';
  }catch(error){status.textContent=error.message||'Could not save locally. Try again.';}});
 }
+// Participant projection uses only saved event entries, never the club or selection pool.
+function financeName(value){return String(typeof value==='object'&&value!==null?value.player||value.name||'':value??'').trim();}
+function financeNameKey(value){return financeName(value).toLocaleLowerCase();}
+function financePlayerId(record){return String(record?.playerId||record?.player_id||'').trim();}
+function financeEventParticipants(event,state){
+ if(!state||state._scsMainTournament||state._scsGroupKnockoutStage!=null)return [];
+ const size=Number(state.playersPerEntry??event.playersPerEntry)===1?1:2,roster=Array.isArray(state.selectedPlayerDetails)?state.selectedPlayerDetails:[],result=[];
+ function addTeam(team,details=[],expected=size){
+  if(!Array.isArray(team)||team.length!==expected)return;
+  const names=team.map(financeName);
+  if(names.some(n=>!n||/^(?:Entry\s+\d+|BYE)$/i.test(n))||new Set(names.map(financeNameKey)).size!==expected)return;
+  for(let i=0;i<names.length;i++){
+   const name=names[i],k=financeNameKey(name),direct=[team[i],...details].filter(p=>typeof p==='object'&&p&&financeNameKey(p)===k&&financePlayerId(p));
+   const matches=(direct.length?direct:roster.filter(p=>financeNameKey(p)===k)).filter(p=>financePlayerId(p));
+   const ids=[...new Set(matches.map(financePlayerId))],rec=ids.length===1?matches.find(p=>financePlayerId(p)===ids[0]):null;
+   result.push({name,playerId:rec?ids[0]:'',gender:rec?.gender||'',identityIssue:ids.length>1?'Conflicting player identities':'Player ID unavailable'});
+  }
+ }
+ if(Array.isArray(state.entries)){
+  const fixed=!!(state.knockoutFixturesGenerated||state.live||state.started||Object.keys(state.results||{}).length);
+  const activeIds=new Set((state.matches||[]).flatMap(m=>[m.a,m.b]).concat(state.leftByeIds||[],state.rightByeIds||[]).map(String));
+  for(const e of state.entries){
+   if(!e||e._scsPendingTeam||fixed&&activeIds.size&&!activeIds.has(String(e.id)))continue;
+   const raw=String(e.name||'').trim(),parts=raw.replace(/\s*[（(][^（）()]+[）)]\s*$/,'').split(/\s*(?:\/|／|・|･|·|•)\s*/);
+   // A registered singles name may legitimately contain parentheses.
+   const names=size===1&&roster.concat(e.playerDetails||[]).some(p=>financeNameKey(p)===financeNameKey(raw))?[raw]:parts;
+   addTeam(names,Array.isArray(e.playerDetails)?e.playerDetails:[]);
+  }
+ }else if(Array.isArray(state.teamDrafts)||state.assignments){
+  const assigned=Object.values(state.assignments||{}),teams=state.started||!Array.isArray(state.teamDrafts)?assigned:state.teamDrafts;
+  for(const team of teams)addTeam(team);
+ }else if(Array.isArray(state.encounters)){
+  // Club-v-club: only actual selected match pairs, not reserve club rosters.
+  for(const encounter of state.encounters)for(const match of encounter.matches||[])for(let side=0;side<2;side++){
+   const club=state.clubs?.[side===0?encounter.a:encounter.b];
+   addTeam(match.pairs?.[side],club?.selectedPlayerDetails||[],2);
+  }
+ }
+ return result;
+}
+function financePaymentRead(key){
+ const raw=localStorage.getItem(key+'|payments');if(raw===null)return {version:1,records:{}};
+ const value=JSON.parse(raw);if(value?.version!==1||!value.records||typeof value.records!=='object'||Array.isArray(value.records))throw Error('Saved payments could not be read. Nothing has been overwritten.');
+ for(const record of Object.values(value.records))if(!record||!record.paid_at||!Number.isSafeInteger(record.amount)||record.amount<0)throw Error('Saved payment record needs review. Nothing has been overwritten.');
+ return value;
+}
+function financeModel(events,load,fees,payments){
+ const players=new Map(),missing=[];
+ for(const event of events){
+  let state;try{state=load(event);}catch(_){missing.push(event.title);continue;}
+  if(!state){if(Number(event.teams)>0||Number(event.matches)>0||Number(event.completed)>0||['live','completed'].includes(event.status))missing.push(event.title);continue;}
+  for(const item of financeEventParticipants(event,state)){
+   // Never combine different people by display name alone. Unresolved identities are listed for review.
+   const key=item.playerId?'player:'+item.playerId:'unresolved:'+JSON.stringify([event.id,financeNameKey(item.name)]);
+   let p=players.get(key);if(!p){p={...item,key,events:new Map()};players.set(key,p);}
+   p.events.set(event.id,event);
+  }
+ }
+ const rows=[...players.values()].map(p=>{
+  const events=[...p.events.values()],amounts=events.map(e=>Object.prototype.hasOwnProperty.call(fees.fees,e.id)?fees.fees[e.id]:null);
+  const configured=amounts.every(n=>Number.isSafeInteger(n)&&n>=0),validCount=events.length<=2;
+  const discount=configured&&validCount&&amounts.filter(n=>n>0).length===2?Math.min(amounts.reduce((a,b)=>a+b,0),Math.max(0,Number(fees.discount)||0)):0;
+  const subtotal=configured?amounts.reduce((a,b)=>a+b,0):null,due=configured&&validCount&&Number.isSafeInteger(subtotal)?subtotal-discount:null;
+  const saved=Object.prototype.hasOwnProperty.call(payments.records,p.key)?payments.records[p.key]:null;
+  const issue=!p.playerId?p.identityIssue:!validCount?'More than two events':due===null?'Fee not configured':saved&&saved.amount!==due?'Fee changed since payment':'';
+  const status=issue?'review':due===0?'free':saved?.paid_at?'paid':'unpaid';
+  return {...p,events,discount,due,saved,status,issue,canMark:!!p.playerId&&due!==null&&(due>0||!!saved)&&validCount&&!missing.length};
+ }).sort((a,b)=>a.name.localeCompare(b.name)||a.key.localeCompare(b.key));
+ return {rows,missing,removed:Object.keys(payments.records).filter(k=>!players.has(k)).length};
+}
+function financeSetPayment(key,p,markPaid){
+ const previous=financePaymentRead(key),records=Object.assign(Object.create(null),previous.records);
+ if(!p.canMark||markPaid&&p.due<=0)throw Error('Resolve the participant or fee first.');
+ if(markPaid)records[p.key]={paid_at:new Date().toISOString(),amount:p.due};else delete records[p.key];
+ localStorage.setItem(key+'|payments',JSON.stringify({version:1,records,updatedAt:new Date().toISOString()}));
+}
+function financeTotals(rows){
+ const counts={paid:0,unpaid:0,free:0,review:0};let payable=0,collected=0,outstanding=0;
+ for(const p of rows){counts[p.status]++;if(!p.playerId)continue;const paid=p.saved?.amount||0;collected+=paid;if(p.due!==null){payable+=p.due;outstanding+=Math.max(0,p.due-paid);}}
+ return {counts,payable,collected,outstanding,total:rows.length};
+}
+const financeStatuses=[['paid','Paid','#35b99a'],['unpaid','Unpaid','#ed8b68'],['free','Free','#9185c9'],['review','Review','#e5b951']];
+const financeYen=n=>'¥'+Number(n).toLocaleString('ja-JP');
+function financeDonut(totals){
+ const {counts,total}=totals;let angle=0;const stops=financeStatuses.filter(([k])=>counts[k]).map(([k,label,color])=>{const start=angle;angle+=counts[k]/total*100;return color+' '+start+'% '+angle+'%';});
+ return '<div class="scs-finance-donut" role="img" aria-label="'+esc(financeStatuses.map(([k,label])=>counts[k]+' '+label).join(', '))+'" style="background:'+(total?'conic-gradient('+stops.join(',')+')':'var(--scs-ui-border,var(--border))')+'"><div><strong>'+total+'</strong><small>Players</small></div></div><div class="scs-finance-legend">'+financeStatuses.filter(([k])=>k!=='review'||counts.review).map(([k,label,color])=>'<span><b style="color:'+color+'">'+counts[k]+'</b>'+label+'</span>').join('')+'</div>';
+}
+function financePaymentCards(rows){
+ return rows.map(p=>{
+  const avatar=p.gender&&typeof _mcsGenderIcon==='function'?_mcsGenderIcon({player:{gender:p.gender,name:p.name}}):'<span aria-hidden="true">'+esc(p.name.charAt(0).toUpperCase())+'</span>';
+  const cls=p.status==='paid'?'mc-slot-paid-badge':p.status==='unpaid'?'mc-slot-unpaid-badge':'scs-finance-'+p.status;
+  const label=financeStatuses.find(([k])=>k===p.status)[1];
+  const toggle=p.canMark&&(p.status==='paid'||p.status==='unpaid'||p.status==='review'&&p.saved);
+  return '<article class="mc-slot-player-row scs-finance-player-row"><span class="mc-slot-avatar mc-slot-gender-avatar">'+avatar+'</span><div class="mc-slot-player-content"><strong class="mc-slot-player-name">'+esc(p.name)+'</strong><div class="scs-finance-event-badges">'+p.events.map(e=>'<span style="--finance-event-color:'+esc(eventCourtColor(e))+'">'+esc(e.title)+'</span>').join('')+'</div><strong>'+ (p.due===null?'Fee pending':financeYen(p.due))+'</strong>'+(p.discount?'<small>Discount −'+financeYen(p.discount)+'</small>':'')+(p.issue?'<small class="scs-finance-issue">'+esc(p.issue)+(p.saved?' · Previously paid '+financeYen(p.saved.amount):'')+'</small>':'')+'</div>'+(toggle?'<button type="button" class="vs-payment-toggle '+cls+'" data-finance-player="'+esc(p.key)+'" aria-label="'+esc(label+' · '+p.name)+'" aria-pressed="'+String(p.status==='paid')+'">'+label+'</button>':'<span class="'+cls+'">'+label+'</span>')+'</article>';
+ }).join('');
+}
+function mountFinancePayments(panel,config,onBack){
+ const parent=config.parentState?.(),access=window.SCSTournamentEntry?.forParent?.(parent);
+ panel.replaceChildren();if(access?.role!=='admin'||access.destination!=='overview')return;
+ let key;try{key=financeStorageKey(parent);}catch(error){panel.textContent=error.message;return;}
+ panel.innerHTML='<h2>Player Payments</h2><p class="scs-finance-tournament">'+esc(parent.title||'Tournament')+'</p><button type="button" class="scs-gt-secondary" data-finance-back>‹ Fee Settings</button><label class="scs-finance-filter">Event<select data-finance-event aria-label="Event"></select></label><section class="scs-finance-card" data-finance-chart></section><section class="scs-finance-card" data-finance-event-chart></section><label class="scs-finance-filter">Payment status<select data-finance-filter><option value="all">All</option><option value="paid">Paid</option><option value="unpaid">Unpaid</option><option value="free">Free</option><option value="review">Needs review</option></select></label><input class="scs-finance-search" data-finance-search type="search" placeholder="Search player name" aria-label="Search player name"><p data-finance-payment-status role="status" aria-live="polite"></p><div data-finance-player-list></div><p class="scs-finance-local-note">Saved on this device only.</p>';
+ const q=selector=>panel.querySelector(selector),eventSelect=q('[data-finance-event]'),filter=q('[data-finance-filter]'),search=q('[data-finance-search]'),status=q('[data-finance-payment-status]'),list=q('[data-finance-player-list]'),charts=q('[data-finance-event-chart]');
+ let current=null,events=[];
+ const checkAccess=()=>{const latest=config.parentState?.(),role=window.SCSTournamentEntry?.forParent?.(latest);if(role?.role!=='admin'||role.destination!=='overview'||financeStorageKey(latest)!==key)throw Error('Tournament access changed. Reopen Finance.');return latest;};
+ function reload(){
+  const latest=checkAccess();events=financeEvents(latest);
+  const selected=eventSelect.value;eventSelect.innerHTML='<option value="">All Events</option>'+events.map(e=>'<option value="'+esc(e.id)+'">'+esc(e.title)+'</option>').join('');eventSelect.value=events.some(e=>e.id===selected)?selected:'';
+  current=financeModel(events,e=>config.loadEventState(e),financeRead(key),financePaymentRead(key));
+ }
+ function paint(){
+  const selected=eventSelect.value,rows=current.rows.filter(p=>!selected||p.events.some(e=>e.id===selected)),totals=financeTotals(rows);
+  q('[data-finance-chart]').innerHTML='<h3>Payment Overview</h3>'+financeDonut(totals)+'<div class="scs-finance-total"><span>Total payable</span><strong>'+financeYen(totals.payable)+'</strong></div><div class="scs-finance-total"><span>Collected</span><strong>'+financeYen(totals.collected)+'</strong></div><div class="scs-finance-total"><span>Outstanding</span><strong>'+financeYen(totals.outstanding)+'</strong></div>'+(selected?'<p>Payment status and amounts are tournament-wide, including the player’s other event.</p>':'')+(totals.counts.review?'<p>Review unresolved identities and fees. Their unverified amounts are excluded from payable totals.</p>':'');
+  charts.hidden=!!selected;charts.innerHTML=selected?'':'<h3>Event-wise Payments</h3>'+events.map(e=>{
+   const t=financeTotals(current.rows.filter(p=>p.events.some(x=>x.id===e.id)));
+   return '<button class="scs-finance-event-progress" type="button" data-finance-event-link="'+esc(e.id)+'"><span><strong>'+esc(e.title)+'</strong><small>'+t.counts.paid+' paid · '+t.counts.unpaid+' unpaid · '+t.counts.free+' free'+(t.counts.review?' · '+t.counts.review+' review':'')+'</small></span><span class="scs-finance-progress-track">'+financeStatuses.map(([k,label,color])=>'<i style="background:'+color+';width:'+(t.total?t.counts[k]/t.total*100:0)+'%"></i>').join('')+'</span></button>';
+  }).join('');
+  const text=search.value.trim().toLocaleLowerCase(),filtered=rows.filter(p=>(filter.value==='all'||filter.value===p.status)&&(!text||p.name.toLocaleLowerCase().includes(text)));
+  list.innerHTML='<p class="scs-finance-count">'+filtered.length+' player'+(filtered.length===1?'':'s')+'</p>'+financePaymentCards(filtered)+(filtered.length?'':'<p>No matching participants.</p>');
+ }
+ function render(){try{reload();paint();status.textContent=(current.missing.length?'Local participants unavailable for '+current.missing.join(', ')+'. Payment edits paused. ':'')+(current.removed?current.removed+' payment record(s) for removed players retained locally.':'');}catch(error){current=null;status.textContent=error.message||'Could not load payments.';list.replaceChildren();q('[data-finance-chart]').replaceChildren();charts.replaceChildren();}}
+ eventSelect.onchange=filter.onchange=search.oninput=()=>{if(current)paint();};
+ charts.onclick=e=>{const b=e.target.closest('[data-finance-event-link]');if(b&&current){eventSelect.value=b.dataset.financeEventLink;paint();}};
+ list.onclick=e=>{const button=e.target.closest('[data-finance-player]');if(!button||!current)return;const previous=current.rows.find(p=>p.key===button.dataset.financePlayer);if(!previous)return;try{
+  reload();const p=current.rows.find(row=>row.key===previous.key);if(!p||!p.canMark||p.due!==previous.due||p.status!==previous.status||p.saved?.paid_at!==previous.saved?.paid_at||JSON.stringify(p.events.map(e=>e.id))!==JSON.stringify(previous.events.map(e=>e.id)))throw Error('Participant or payment changed. Check the updated list.');
+  if(p.status==='review'&&p.saved){if(!confirm('The recorded payment was '+financeYen(p.saved.amount)+'. The revised fee is '+financeYen(p.due)+'. Clear the recorded payment only if it has been reversed or refunded. Continue?'))return;financeSetPayment(key,p,false);}
+  else financeSetPayment(key,p,p.status!=='paid');
+  render();status.textContent='Payment saved locally.'+(status.textContent?' '+status.textContent:'');
+ }catch(error){render();status.textContent=error.message||'Could not save payment.';}};
+ q('[data-finance-back]').onclick=onBack;render();return render;
+}
+function mountFinanceHome(panel,config){
+ panel.replaceChildren();const settings=document.createElement('section'),payments=document.createElement('section');settings.className=payments.className='scs-finance-subpage';payments.hidden=true;panel.append(settings,payments);
+ mountFinanceSettings(settings,config);
+ if(!settings.querySelector('form'))return;
+ const open=document.createElement('button');open.type='button';open.className='scs-gt-primary';open.textContent='Player Payments →';
+ let refreshPayments=null;settings.insertBefore(open,settings.querySelector('form'));open.onclick=()=>{settings.hidden=true;payments.hidden=false;refreshPayments=mountFinancePayments(payments,config,()=>{payments.hidden=true;settings.hidden=false;});};
+ panel._scsFinanceRefresh=()=>{if(!payments.hidden)refreshPayments?.();};
+}
+
 function mount(root,options){const config=options.courtDashboard;if(!config)return;const selectedAccess=window.SCSTournamentEntry?.forParent?.(config.parentState?.());const preparation=selectedAccess?.destination==='overview',readOverview=selectedAccess?.destination==='landing',financeAllowed=preparation&&selectedAccess?.role==='admin'&&!options.viewOnly;const home=root.querySelector('.scs-team-event-home');if(!home||root.querySelector('[data-tournament-home-tabs]'))return;
  root._scsCourtDashboard?.dispose();
  home.querySelector(':scope > h1')?.remove();
@@ -508,7 +647,7 @@ function mount(root,options){const config=options.courtDashboard;if(!config)retu
  function draw(){// Native scrolling owns the manager and overview; do not restore scrollTop over momentum.
   if(['overview','landing'].includes(root.dataset.rev1HomeView))return drawContent();
   return window.ScsApi?.events?.preserveViewport?ScsApi.events.preserveViewport(root,drawContent):drawContent();}
- function drawContent(){if(root.dataset.rev1HomeView==='finance')return;const opts={...config,courtAllocations:config.parentState?.()?.courtAllocations,events},rows=combined();
+ function drawContent(){if(root.dataset.rev1HomeView==='finance'){financePanel._scsFinanceRefresh?.();return;}const opts={...config,courtAllocations:config.parentState?.()?.courtAllocations,events},rows=combined();
  // Render only the active dashboard. Hidden court/assignment DOM is prepared on tab entry.
  const view=root.dataset.rev1HomeView;
  if(view==='overview'||view==='landing'){
@@ -534,7 +673,7 @@ function mount(root,options){const config=options.courtDashboard;if(!config)retu
  if(results[1].status==='fulfilled')sessions=results[1].value||[];
  progressUpdated=!liveChecked||results.some(r=>r.status==='rejected')?'Server check incomplete · Showing available data':'Server checked '+new Date().toLocaleTimeString();status.textContent=results.some(r=>r.status==='rejected')?'Some court data could not be refreshed. Showing available saved data.':'Last checked '+new Date().toLocaleTimeString();draw();
  }catch(error){progressUpdated='Server unavailable · Showing available data';draw();status.textContent='Could not refresh courts. Showing saved data.';}finally{loadedOnce=true;lastRefreshAt=Date.now();dashboardReadTimes.set(key,{time:lastRefreshAt,status:status.textContent});endLoading?.();busy=false;if(alive){refreshButton.disabled=false;assignRefresh.disabled=false;assignStatus.textContent=status.textContent;}scheduleAutomatic(auto);}}
- async function activate(which,initial=false,restoring=false){const revision=++navigationRevision;if(readOverview)which='landing';else if(preparation&&which==='assign')which='overview';if(which==='finance'&&(!financeAllowed||window.SCSTournamentEntry?.forParent?.(config.parentState?.())?.role!=='admin'))which='overview';if(which!=='finance'&&which!=='landing'&&which!=='events'&&(await window.SCSEventEditor?.enterOverview?.(config.parentState?.()))===false)which='landing';if(!alive||revision!==navigationRevision)return;if(which==='events')which='landing';if(!['landing','events',...tabViews].includes(which))which='landing';if(!initial)openTabs.set(key,which);landing.hidden=which!=='overview';back.hidden=which==='landing';tabs.hidden=!tabViews.includes(which);overview.hidden=which!=='landing';eventPanel.hidden=which!=='overview';courtPanel.hidden=which!=='courts';assignPanel.hidden=which!=='assign';financePanel.hidden=which!=='finance';root.dataset.rev1HomeView=which;if(which==='finance'&&!financePanel.firstChild)mountFinanceSettings(financePanel,config);if(which==='courts')drive?._scsCheckStatus?.();const scrollPane=root.querySelector('[data-scs-workspace-content]');if(scrollPane&&!initial&&!restoring)scrollPane.scrollTop=0;
+ async function activate(which,initial=false,restoring=false){const revision=++navigationRevision;if(readOverview)which='landing';else if(preparation&&which==='assign')which='overview';if(which==='finance'&&(!financeAllowed||window.SCSTournamentEntry?.forParent?.(config.parentState?.())?.role!=='admin'))which='overview';if(which!=='finance'&&which!=='landing'&&which!=='events'&&(await window.SCSEventEditor?.enterOverview?.(config.parentState?.()))===false)which='landing';if(!alive||revision!==navigationRevision)return;if(which==='events')which='landing';if(!['landing','events',...tabViews].includes(which))which='landing';if(!initial)openTabs.set(key,which);landing.hidden=which!=='overview';back.hidden=which==='landing';tabs.hidden=!tabViews.includes(which);overview.hidden=which!=='landing';eventPanel.hidden=which!=='overview';courtPanel.hidden=which!=='courts';assignPanel.hidden=which!=='assign';financePanel.hidden=which!=='finance';root.dataset.rev1HomeView=which;if(which==='finance'){if(!financePanel.firstChild)mountFinanceHome(financePanel,config);else financePanel._scsFinanceRefresh?.();}if(which==='courts')drive?._scsCheckStatus?.();const scrollPane=root.querySelector('[data-scs-workspace-content]');if(scrollPane&&!initial&&!restoring)scrollPane.scrollTop=0;
   for(const node of [landing,back,tabs,overview,eventPanel,courtPanel,assignPanel,financePanel]){if(node.hidden)node.style.setProperty('display','none','important');else node.style.removeProperty('display');}
   root.querySelectorAll('nav.scs-tm-bottom-nav,nav.scs-tmgr-bottom-nav').forEach(nav=>{if(which==='landing')nav.style.removeProperty('display');else nav.style.setProperty('display','none','important');});
   Array.from(tabs.children).forEach((button,i)=>{const active=which===tabViews[i];button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;button.setAttribute('aria-controls',({overview:id+'-manager-overview',courts:courtPanel.id,assign:assignPanel.id,finance:financePanel.id})[tabViews[i]]);});overview.id=id+'-overview';landing.id=id+'-manager-overview';eventPanel.removeAttribute('role');eventPanel.removeAttribute('aria-labelledby');Array.from(tabs.children).forEach((button,i)=>button.id=id+'-'+tabViews[i]+'-tab');overview.removeAttribute('role');overview.removeAttribute('aria-labelledby');landing.setAttribute('role','tabpanel');landing.setAttribute('aria-labelledby',id+'-overview-tab');if(which==='landing'||which==='overview'||which==='courts'||which==='assign'){draw();if(!loadedOnce||Date.now()-lastRefreshAt>=300000)refresh(which!=='landing'&&!initial);}window.SCSWorkspaceBounds?.commit();if(!initial)root._scsViewportRestorePending=false;if(restoring)window.ScsApi?.events?.restoreViewport?.(root);}
@@ -665,7 +804,7 @@ function mount(root,options){const config=options.courtDashboard;if(!config)retu
   const message=done?'Tournament finished':!data.events.length?'No events yet':pending?'Matches pending: '+pending:ready?(complete?.disabled?'Review event completion':'Ready to finish'):'Setup pending';if(finishStatus.textContent!==message)finishStatus.textContent=message;if(!complete)finishButton.disabled=!!options.viewOnly||done||!ready;}
  if(!complete)finishButton.onclick=async()=>{if(options.viewOnly||finishButton.disabled)return;const current=workloadModel({...config,events},combined(),sessions,window.SCSLiveMatches?.values?.()||[]);if(!current.total||current.approved!==current.total||current.planned)return;if(!confirm('Finish this tournament?'))return;finishButton.disabled=true;try{const parent=config.parentState?.();await window.SCSEventEditor?.ensure?.(parent);const next={...parent,status:'completed',completedAt:new Date().toISOString()};await SCSTournamentStore.save(config.format,next);Object.assign(parent,next);const key={group:'scs_group_multi_event_v1',team:'scs_team_main_tournament_v1',knockout:'scs_knockout_multi_event_v1'}[config.format];if(key)localStorage.setItem(key,JSON.stringify(parent));config.returnHome?.();finishButton.textContent='Tournament finished';updateFinish(current);}catch(error){finishStatus.textContent=error.message;finishButton.disabled=false;}};
  let themeFrame=0;const onThemeProgress=()=>{if(!themeFrame)themeFrame=requestAnimationFrame(()=>{themeFrame=0;if(alive&&root.isConnected)draw();});};const onLiveProgress=onThemeProgress;window.addEventListener('scs-live-match-state',onLiveProgress);window.addEventListener('scs-tournament-theme-change',onThemeProgress);
- const instance={root,rebuildHome:()=>config.returnHome?.(),openView:which=>activate(which,false,true),refreshLocal:draw,refreshPage:async()=>{await refresh(true);if(!/^Last checked/.test(status.textContent)||progressUpdated.startsWith('Server check incomplete'))throw Error(status.textContent.startsWith('Last checked')?'Some data could not be refreshed. Showing available data.':status.textContent);},visible:()=>alive&&root.isConnected&&!root.hidden&&(!landing.hidden&&landing.isConnected||!overview.hidden&&overview.isConnected||!courtPanel.hidden&&courtPanel.isConnected||!assignPanel.hidden&&assignPanel.isConnected),refresh,dispose(){alive=false;navigationRevision++;window.removeEventListener('scs-court-allocation-view',onAllocationView);window.removeEventListener('scs-iassign-status',drawControl);window.removeEventListener('scs-assignment-control',drawControl);window.removeEventListener('scs-live-match-state',onLiveProgress);window.removeEventListener('scs-tournament-theme-change',onThemeProgress);if(themeFrame)cancelAnimationFrame(themeFrame);mounted.delete(instance);}};root._scsCourtDashboard=instance;mounted.add(instance);const entry=window.SCSTournamentEntry?.forParent?.(config.parentState?.());const explicit=entry?.role==='admin'&&!entry.initialViewOpened?(entry.initialView||entry.destination):null;if(explicit)entry.initialViewOpened=true;const rememberedTab=explicit||openTabs.get(key)||'landing';if(explicit)openTabs.set(key,explicit);activate('landing',true);if(rememberedTab!=='landing')activate(rememberedTab,false,true);else root._scsViewportRestorePending=false;if(openTabs.get(key)==='assign')requestAnimationFrame(()=>{const pane=root.querySelector('[data-scs-workspace-content]');if(pane)pane.scrollTop=assignmentScroll.get(key)||0;});
+ const instance={root,rebuildHome:()=>config.returnHome?.(),openView:which=>activate(which,false,true),refreshLocal:draw,refreshPage:async()=>{if(root.dataset.rev1HomeView==='finance'){financePanel._scsFinanceRefresh?.();return;}await refresh(true);if(!/^Last checked/.test(status.textContent)||progressUpdated.startsWith('Server check incomplete'))throw Error(status.textContent.startsWith('Last checked')?'Some data could not be refreshed. Showing available data.':status.textContent);},visible:()=>alive&&root.isConnected&&!root.hidden&&(!landing.hidden&&landing.isConnected||!overview.hidden&&overview.isConnected||!courtPanel.hidden&&courtPanel.isConnected||!assignPanel.hidden&&assignPanel.isConnected),refresh,dispose(){alive=false;navigationRevision++;window.removeEventListener('scs-court-allocation-view',onAllocationView);window.removeEventListener('scs-iassign-status',drawControl);window.removeEventListener('scs-assignment-control',drawControl);window.removeEventListener('scs-live-match-state',onLiveProgress);window.removeEventListener('scs-tournament-theme-change',onThemeProgress);if(themeFrame)cancelAnimationFrame(themeFrame);mounted.delete(instance);}};root._scsCourtDashboard=instance;mounted.add(instance);const entry=window.SCSTournamentEntry?.forParent?.(config.parentState?.());const explicit=entry?.role==='admin'&&!entry.initialViewOpened?(entry.initialView||entry.destination):null;if(explicit)entry.initialViewOpened=true;const rememberedTab=explicit||openTabs.get(key)||'landing';if(explicit)openTabs.set(key,explicit);activate('landing',true);if(rememberedTab!=='landing')activate(rememberedTab,false,true);else root._scsViewportRestorePending=false;if(openTabs.get(key)==='assign')requestAnimationFrame(()=>{const pane=root.querySelector('[data-scs-workspace-content]');if(pane)pane.scrollTop=assignmentScroll.get(key)||0;});
 }
 setInterval(()=>{for(const item of mounted){if(!item.root.isConnected){if(!item.root._scsPageCached)item.dispose();continue;}if(!document.hidden&&item.visible())item.refresh();}},300000);
 
