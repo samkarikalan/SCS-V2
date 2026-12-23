@@ -728,7 +728,7 @@ function tournamentPool(){
  (Array.isArray(draw.playerPool)?draw.playerPool:[]).forEach(add);
  (Array.isArray(draw.selectedPlayerDetails)?draw.selectedPlayerDetails:[]).forEach(add);
  (Array.isArray(draw.selectedClubs)?draw.selectedClubs:[]).forEach(function(c){(Array.isArray(c.players)?c.players:[]).forEach(add)});
- return names;
+ return names.length||entrySize()!==1?names:tournamentEntryPlayerNames(draw);
 }
 // Reuse Round Manager's existing createRatingRing; no player/round changes.
 function tournamentPlayerRow(name){
@@ -754,10 +754,22 @@ var poolExpanded=false,teamsExpanded=false,rosterDetailsExpanded=false;
 function togglePool(){poolExpanded=!poolExpanded;render();}
 function rememberRosterExpanded(kind,expanded){if(kind==='players')poolExpanded=expanded;else if(kind==='teams')teamsExpanded=expanded;else if(kind==='manage')rosterDetailsExpanded=expanded}
 function rosterDisclosure(markup,kind){return ScsApi.cards.expandableRoster(markup,kind,kind==='players'?poolExpanded:teamsExpanded,"SCSTournament.rememberRosterExpanded('"+kind+"',this.open)")}
+function singlesRosterEditable(){return entrySize()===1&&!readonly&&!groupChildMode&&!assistSaved&&!koAssistHasStarted(draw)&&!(draw?.matches||[]).length&&!Object.keys(draw?.results||{}).length;}
+function syncSinglesRoster(names,details){
+ if(!singlesRosterEditable())return false;
+ const helper=window.SCSTournamentPlayersPage;
+ names=helper.singlesNames(names);
+ if(names.length>64)throw Error('Maximum 64 players per event.');
+ const next=helper.singlesEntries(names,draw.entries||[],details||draw.selectedPlayerDetails||[]);
+ const changed=JSON.stringify((draw.entries||[]).map(e=>[e.id,e.name]))!==JSON.stringify(next.map(e=>[e.id,e.name]));
+ draw.entries=next;
+ if(changed){assistAssignmentsConfirmed=false;draw.assistAssignmentsConfirmed=false;draw.knockoutFixturesGenerated=false;draw.koAssistReviewed=false;}
+ return changed;
+}
 function tournamentPoolCard(){
  if(!draw)return '';
  var pool=tournamentPool();
- return rosterDisclosure('<section class="scs-tm-pool scs-tm-player-pool"><div class="scs-tm-pool-heading"><div><small>TOURNAMENT PLAYERS</small><h3>Players ('+pool.length+')</h3></div><div class="scs-tm-pool-actions"><button type="button" onclick="SCSTournament.openPlayersManager()">+ Players Manager</button></div></div>'+(pool.length?'<div class="scs-tm-pool-chips">'+pool.map(tournamentPlayerRow).join('')+'</div>':'<p>Select a registered club and its players using the Team Tournament selector.</p>')+'</section>','players');
+ return rosterDisclosure('<section class="scs-tm-pool scs-tm-player-pool"><div class="scs-tm-pool-heading"><div><small>TOURNAMENT PLAYERS</small><h3>Players ('+pool.length+')</h3></div><div class="scs-tm-pool-actions">'+(entrySize()===1&&!singlesRosterEditable()?'':'<button type="button" onclick="SCSTournament.openPlayersManager()">+ Players Manager</button>')+'</div></div>'+(entrySize()===1&&!singlesRosterEditable()&&!readonly&&!koAssistHasStarted(draw)?'<p>Clear the draft pattern before changing players.</p>':'')+(pool.length?'<div class="scs-tm-pool-chips">'+pool.map(tournamentPlayerRow).join('')+'</div>':'<p>Select a registered club and its players using the Team Tournament selector.</p>')+'</section>','players');
 }
 function tournamentTeamsCard(){
  if(!draw)return '';
@@ -765,9 +777,11 @@ function tournamentTeamsCard(){
  return rosterDisclosure('<section class="scs-tm-pool scs-tm-team-roster"><div class="scs-tm-pool-heading"><div><small>TOURNAMENT TEAMS</small><h3>Teams ('+entries.length+')</h3></div></div><div class="scs-tm-team-card-grid">'+entries.map(function(e,i){var players=splitTeam(e.name||'').players;return '<article class="scs-tm-roster-card"><span class="scs-tm-roster-number">'+(i+1)+'</span><div>'+(players.length?players.map(tournamentPlayerRow).join(''):'<span class="scs-tm-roster-empty">Team not assigned</span>')+'</div>'+(byes.indexOf(e.id)>=0?'<small>BYE</small>':'')+'</article>'}).join('')+'</div></section>','teams');
 }
 function openPlayersManager(){if(readonly)return false;
- if(!draw||!root||readonly)return;
- const previous=Array.isArray(draw.selectedPlayerDetails)?draw.selectedPlayerDetails:[];
+ if(!draw||!root||readonly||entrySize()===1&&!singlesRosterEditable())return;
+ const origin=draw;const previous=Array.isArray(draw.selectedPlayerDetails)?draw.selectedPlayerDetails:[];
  window.SCSTournamentPlayersPage.open({host:root,editorState:{...draw,_scsEventFormat:'knockout',_scsKoEventId:koActiveId,_scsParentTournamentId:koMain?._scsClientTournamentId||koMain?.id},selected:previous,onDone:function(players){
+  if(draw!==origin||readonly)return;
+  if(entrySize()===1){if(!singlesRosterEditable())return;try{syncSinglesRoster(players,players);}catch(e){alert(e.message);return;}}
   draw.selectedPlayerDetails=players;
   preserveTeamPlayerDetails(draw);
   const byClub=new Map();players.forEach(p=>{if(!byClub.has(p.subClub))byClub.set(p.subClub,[]);byClub.get(p.subClub).push(p.player)});
@@ -1226,7 +1240,7 @@ function knockoutEventAssistSteps(){
  var scoringReady=ScsApi.events.validScoringRules(rules)&&ScsApi.events.ruleFormIssues(root,rules,'#scsEventMatchSets',i=>'#scsEventSet'+(i+1)+'Win',i=>'#scsEventSet'+(i+1)+'Max').length===0;
  return [
   {label:'Event name',done:!!String(draw&&draw.title||'').trim(),run:function(){var name=prompt('Event name',draw.title||'');if(name&&name.trim()){if(!ScsApi.events.allowEventName(koMain,name.trim().slice(0,120),koActiveId))return;draw.title=name.trim().slice(0,120);localTournamentSave(draw).then(render);}}},
-  {label:'Players and Teams',done:teamsReady,run:function(){assistOpen(0);}},
+  {label:entrySize()===1?'Players':'Players and Teams',done:teamsReady,run:function(){assistOpen(0);}},
   {label:'Scoring rules',done:scoringReady,run:function(){ScsApi.events.revealSetupField(root.querySelector('#scsEventMatchSets'));}},
   {label:'Courts (optional)',done:Number.isInteger(Number(draw?.numCourts??0))&&Number(draw?.numCourts??0)>=0,run:function(){ScsApi.events.revealSetupField(root.querySelector('[data-event-court-picker] button'));}}
  ];
@@ -1347,8 +1361,8 @@ function organizeTournamentTabs(){
  // Knockout Teams uses the very same cards and metadata hydration as Assist Step 1.
  // Do not maintain a second, reduced roster layout.
  var playersPanel=document.createElement('div');
- playersPanel.innerHTML=tournamentPoolCard()+assistTeamsCard();
- if(!groupChildMode){var roster=document.createElement('details');roster.className='scs-overview-card scs-event-manage-roster';roster.open=rosterDetailsExpanded;roster.setAttribute('ontoggle',"SCSTournament.rememberRosterExpanded('manage',this.open)");roster.innerHTML='<summary>Teams & Players · Details'+(readonly?'':' / Manage')+'</summary>';Array.from(playersPanel.children).forEach(function(el){roster.appendChild(el)});root.querySelector('[data-tm-panel=main] .scs-event-overview').appendChild(roster)}
+ playersPanel.innerHTML=tournamentPoolCard()+(entrySize()===1?'':assistTeamsCard());
+ if(!groupChildMode){var roster=document.createElement('details');roster.className='scs-overview-card scs-event-manage-roster';roster.open=rosterDetailsExpanded;roster.setAttribute('ontoggle',"SCSTournament.rememberRosterExpanded('manage',this.open)");roster.innerHTML='<summary>'+(entrySize()===1?'Players':'Teams & Players')+' · Details'+(readonly?'':' / Manage')+'</summary>';Array.from(playersPanel.children).forEach(function(el){roster.appendChild(el)});root.querySelector('[data-tm-panel=main] .scs-event-overview').appendChild(roster)}
  teamPanels.forEach(function(el){if(el&&el.parentNode)el.remove()});
  var fixtureList=document.createElement('div');fixtureList.dataset.koLiveFixtures='';fixtureList.innerHTML=knockoutFixtureCards();fixtureList._scsMarkup=fixtureList.innerHTML;
  // Tournament start is available only from the event's Assist step.
@@ -1399,6 +1413,7 @@ function restoreAssistDraft(){
  try{var raw=localStorage.getItem(koDraftKey());if(!raw)return null;var data=JSON.parse(raw);if(data&&data.draw&&Array.isArray(data.draw.entries)){assistAssignmentsConfirmed=!!(data.assignmentsConfirmed||data.draw.assistAssignmentsConfirmed);return preserveTeamPlayerDetails(data.draw)}return null}catch(e){return null}
 }
 function assistTeamsCard(){
+ if(entrySize()===1)return '';
  var entries=draw&&Array.isArray(draw.entries)?draw.entries:[];
  return rosterDisclosure('<section class="scs-tm-pool scs-tm-teams-flat" style="margin-top:14px;border-color:#0f766e"><div class="scs-tm-pool-heading"><div><small>TOURNAMENT TEAMS</small><h3>Teams ('+entries.length+')</h3></div><div class="scs-tm-pool-actions">'+(canAddRosterTeam()?'<button type="button" onclick="SCSTournament.assistAddTeam()" aria-label="Add team" title="Add team">+</button>':'')+'</div></div>'+
  (entries.length?'<div class="scs-ko-assist-team-list">'+entries.map(function(e,i){
@@ -1407,7 +1422,7 @@ function assistTeamsCard(){
  }).join('')+'</div>':'<p style="padding:12px">Create teams, then select players using the existing assignment popup.</p>')+'</section>','teams');
 }
 function assistAddTeam(){
- if(!canAddRosterTeam())return;
+ if(entrySize()===1||!canAddRosterTeam())return;
  if(draw.entries.length>=64){alert('Maximum 64 teams.');return}
  var id=draw.entries.reduce(function(m,e){return Math.max(m,Number(e.id)||0)},0)+1;
  draw.entries.push({id:id,name:'Entry '+id,_scsPendingTeam:true});
@@ -1431,6 +1446,7 @@ function bindBulkDoubles(){
    var nextId=origin.entries.reduce((m,e)=>Math.max(m,Number(e.id)||0),0);
    origin.entries=origin.entries.concat(pairs.map(p=>({id:++nextId,name:p.join(' / '),playerDetails:p.map(n=>records.find(r=>String(r.player).toLowerCase()===String(n).toLowerCase())).filter(Boolean)})));
    origin.selectedPlayerDetails=details;origin.playerPool=[...new Set(tournamentPool().concat(details.map(p=>p.player||p.name).filter(Boolean)))];
+   if(entrySize()===1)syncSinglesRoster(origin.playerPool,details);
    var byClub=new Map();details.forEach(p=>{if(!p.subClub)return;if(!byClub.has(p.subClub))byClub.set(p.subClub,[]);byClub.get(p.subClub).push(p.player);});
    origin.selectedClubs=[...byClub].map(([clubName,players])=>({clubName,players}));
    origin.koAssistReviewed=false;origin.assistAssignmentsConfirmed=false;origin.knockoutFixturesGenerated=false;assistAssignmentsConfirmed=false;
@@ -1447,12 +1463,16 @@ function assistPlayersTeams(){if(root)root.dataset.assistOnly='true';
   draw.entries=draw.entries.filter(function(entry){return !entry._scsPendingTeam&&!/^Entry \d+$/i.test(String(entry.name||''))});
   if(draw.entries.length!==before){draw.matches=[];draw.results={};draw.assistAssignmentsConfirmed=false;draw.knockoutFixturesGenerated=false;saveAssistDraft()}
  }
+ if(singlesRosterEditable()){
+  const names=tournamentPool();const chosen=names.length?names:(draw.entries||[]).map(e=>e.name);
+  try{if(syncSinglesRoster(chosen,draw.selectedPlayerDetails))saveAssistDraft(true);}catch(e){alert(e.message);}
+ }
  root.classList.add('scs-ko-players-step');
  root.innerHTML='<section style="max-width:720px;margin:auto;padding:14px">'+(bulkDoublesAllowed()?window.SCSTournamentPlayersPage?.bulkDoubles?.card('knockout',entrySize())||'':'')+tournamentPoolCard()+assistTeamsCard()+'<div class="scs-ko-players-done"><button type="button" onclick="SCSTournament.assistFinishPlayers()" '+(assistReady(1)?'':'disabled')+'>Done</button></div></section>';
  hydrateTournamentPlayerCards();bindBulkDoubles();
 }
 async function assistFinishPlayers(){if(readonly)return false;
- if(!assistReady(1)){alert('Assign players to every team before completing Step 1.');return}
+ if(!assistReady(1)){alert(entrySize()===1?'Select at least 4 players.':'Assign players to every team before completing Step 1.');return}
  return commitAssistStep(()=>assistBack());
 }
 function assistConfirmAssignments(){if(readonly)return false;
@@ -1480,7 +1500,7 @@ function ensureAssistHeader(){
   header.innerHTML='<div class="scs-ko-header-title-row"><h2 id="scsKoStepTitle">Knockout Assist</h2></div><span id="scsKoSaveFeedback" role="status" aria-live="polite"></span><div class="scs-ko-header-divider" aria-hidden="true"></div>';
   root.insertBefore(header,root.firstChild);
  }
- var titles=['Knockout Assist','Players and Teams','Pattern & Team Assignment','Generate Fixtures','Courts (optional)','Sets & Points','Review','Publish Event'];
+ var titles=['Knockout Assist',entrySize()===1?'Players':'Players and Teams',entrySize()===1?'Pattern & Player Assignment':'Pattern & Team Assignment','Generate Fixtures','Courts (optional)','Sets & Points','Review','Publish Event'];
  var heading=header.querySelector('#scsKoStepTitle');if(heading)heading.textContent=titles[Math.max(0,Math.min(7,assistStep||0))];
  // Step-specific banners were previously duplicated beneath the persistent header.
  // Hide only those banners, never the actual step contents or their controls.
@@ -1497,7 +1517,7 @@ function observeAssistHeader(){
 }
 function legacyKoAssistIndex(){if(root)root.dataset.assistOnly='true';
  if(!root)return;
- var names=['Players and Teams','Pattern & Team Assignment','Generate Fixtures','Start'],colors=['#0f766e','#6d28d9','#2563eb','#15803d'];
+ var names=[entrySize()===1?'Players':'Players and Teams',entrySize()===1?'Pattern & Player Assignment':'Pattern & Team Assignment','Generate Fixtures','Start'],colors=['#0f766e','#6d28d9','#2563eb','#15803d'];
  root.innerHTML=ScsApi.events.assist({title:'Knockout Assist',className:'scs-tm-assist',closeAction:'onclick="SCSTournament.close()"',statusId:'scsAssistSaveStatus',steps:names.map(function(name,i){return {name:name,color:colors[i],available:i===0||(i===1?assistReady(1):i===2?assistReady(3):koFixturesReady()),done:i===3?!!draw.live:assistReady(i===0?1:i===1?3:4),action:'onclick="SCSTournament.assistOpen('+i+')"'}})});
 }
 function legacyKoAssistOpen(i){
@@ -1529,7 +1549,7 @@ function koApproved(step){if(step===4)return koAssistComplete(4);if(step===7)ret
 function koCanOpen(step){if(koAssistHasStarted(draw))return step===5;if(step===4)return true;return koApprovalOrder().slice(0,koApprovalOrder().indexOf(step)).every(koApproved);}
 function koAssistComplete(step){if(step===1)return assistReady(1);if(step===2)return assistReady(3);if(step===3)return koFixturesReady();if(step===4)return Number.isInteger(Number(draw.numCourts??0))&&Number(draw.numCourts??0)>=0;if(step===5)return ScsApi.events.validScoringRules(configuredEventRules());if(step===6)return !!draw.koAssistReviewed;if(step===7)return koAssistPublished();return false;}
 function assistIndex(){if(window.SCSTournamentEntry?.active?.()?.role==='event')return false;if(groupChildMode)return legacyKoAssistIndex();if(!root)return;root.dataset.assistOnly='true';
- const preparation=window.SCSTournamentEntry?.forParent?.(koMain)?.destination==='overview',locked=preparation&&koAssistHasStarted(draw);const names=['Players and Teams','Pattern & Team Assignment','Generate Fixtures','Courts (optional)','Sets & Points','Review','Publish Event'],colors=['#0f766e','#6d28d9','#2563eb','#2563eb','#0f766e','#2563eb','#0f766e'];
+ const preparation=window.SCSTournamentEntry?.forParent?.(koMain)?.destination==='overview',locked=preparation&&koAssistHasStarted(draw);const names=[entrySize()===1?'Players':'Players and Teams',entrySize()===1?'Pattern & Player Assignment':'Pattern & Team Assignment','Generate Fixtures','Courts (optional)','Sets & Points','Review','Publish Event'],colors=['#0f766e','#6d28d9','#2563eb','#2563eb','#0f766e','#2563eb','#0f766e'];
  const complete=[1,2,3,4,5,6].every(koApproved),published=koAssistPublished();
  root.innerHTML='<section class="scs-ko-group-assist">'+(koMain&&koActiveId?ScsApi.events.formatCard('knockout',readonly||published||!!draw.live||tournamentStarted(),'data-change-assist-format onclick="SCSTournament.changeAssistFormat()"',entrySize()):'')+ScsApi.events.assist({title:'Knockout Assist',closeAction:'onclick="SCSTournament.close()"',intro:preparation&&published?'':undefined,steps:names.map((name,i)=>({name,color:colors[i],available:i===6?!locked&&complete&&!published&&!koAssistPublishBusy:koCanOpen(i+1),done:koApproved(i+1),action:i===6?'onclick="SCSTournament.publishKoAssist()"':'onclick="SCSTournament.assistOpen('+i+')"'})).filter((_,i)=>!preparation||i!==3).map((step,i,steps)=>{const prior=steps.slice(0,i).every(item=>item.done);return {...step,done:prior&&step.done,available:prior&&step.available};})}).replace(/<header>[\s\S]*?<\/header>/,'')+(preparation?'':(complete? (published?'<p class="scs-assist-published" role="status"><span>✓</span>Published to server. Ready to start.</p>':'<p role="status">Saved locally. Publish when ready, or start locally.</p>')+'<button type="button" class="scs-gt-primary scs-assist-start" data-event-start onclick="SCSTournament.startSavedTournament()"><span class="scs-assist-play" aria-hidden="true"></span><span class="scs-assist-start-label">Start Event <span aria-hidden="true">→</span></span></button>':''))+(preparation&&published?ScsApi.events.publishedHandover({eventName:draw.title,started:locked,closeAction:'onclick="SCSTournament.close()"'}):'<button type="button" class="scs-gt-primary" onclick="SCSTournament.close()">Done</button>')+'</section>';tournamentActiveTab='main';if(complete&&!preparation)connectKoCourtPool();}
 function assistOpen(i){if(window.SCSTournamentEntry?.active?.()?.role==='event')return false;if(groupChildMode)return legacyKoAssistOpen(i);if(readonly||window.SCSTournamentEntry?.forParent?.(koMain)?.destination==='overview'&&i===3||i<0||i>5||!koCanOpen(i+1))return;if(i<3)return legacyKoAssistOpen(i);assistStep=i+1;root.dataset.assistOnly='true';tournamentActiveTab='main';root.classList.remove('scs-ko-bottom-nav-page');root.classList.add('scs-ko-assist-active');

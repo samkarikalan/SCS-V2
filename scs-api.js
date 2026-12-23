@@ -674,13 +674,19 @@ api.events.changeAssistFormat=async function({host,parent,eventId,state,format,o
 api.events.requestEvent=function({parentTitle='',parentState,onCreate,onCancel,chooseFormat=false}={}){
  const courtTotal=Number(parentState?.courtCount||parentState?.numCourts);if(!Number.isSafeInteger(courtTotal)||courtTotal<1){alert('Set total tournament courts in Tournament Setup → Settings before creating events.');return;}
 
- const backdrop=document.createElement('div');backdrop.className='scs-gt-overlay scs-team-overlay';backdrop.style.zIndex='2147483000';
- backdrop.innerHTML='<div class="scs-gt-sheet scs-team-sheet scs-team-create-sheet" role="dialog" aria-label="'+esc(tx('scsCreateEventHeading','Add Event'))+'"><header><strong>'+esc(parentTitle)+'</strong><button type="button" data-event-cancel aria-label="'+esc(tx('scsTournamentClose','Close'))+'">✕</button></header>'+api.events.eventForm({parentTitle})+'</div>';
+ const backdrop=document.createElement('div');backdrop.className='scs-gt-overlay scs-team-overlay scs-event-create-overlay';backdrop.style.zIndex='2147483000';
+ backdrop.innerHTML='<div class="scs-gt-sheet scs-team-sheet scs-team-create-sheet" role="dialog" aria-modal="true" aria-label="'+esc(tx('scsCreateEventHeading','Add Event'))+'"><header><strong>'+esc(tx('scsCreateEventHeading','Add Event'))+' · '+esc(parentTitle)+'</strong></header>'+api.events.eventForm({parentTitle})+'</div>';
 
+ const sheet=backdrop.querySelector('.scs-team-create-sheet'),form=sheet.querySelector('.scs-team-main-create'),actions=form.querySelector('.scs-team-main-actions');
+ form.querySelector('.scs-team-main-icon')?.remove();form.querySelector('h2')?.remove();form.querySelector('p')?.remove();
+ sheet.append(actions); // only the fields scroll; Cancel and Create stay visible
  document.body.appendChild(backdrop);const input=backdrop.querySelector('[data-event-name]');
- const cancel=()=>{backdrop.remove();onCancel?.()};backdrop.querySelectorAll('[data-event-cancel]').forEach(b=>b.onclick=cancel);
- let submitting=false;const submit=async()=>{if(submitting)return;const name=input.value.trim();if(!name){backdrop.querySelector('[data-event-error]').hidden=false;input.focus();return}const format=chooseFormat?'knockout':(parentState?._scsTournamentFormat||'group');submitting=true;const button=backdrop.querySelector('[data-event-create]');button.disabled=true;button.textContent='Creating…';try{const id=await api.events.prepareEvent(backdrop,JSON.parse(JSON.stringify(parentState||null)),format||'group');if(!id)return;const playersPerEntry=backdrop.querySelector('[data-players-per-entry]')?.value==='1'?1:2;backdrop.remove();onCreate?.(name,format,id,playersPerEntry)}finally{submitting=false;button.disabled=false;button.textContent='Create Event →';}};
- backdrop.querySelector('[data-event-create]').onclick=submit;input.onkeydown=e=>{if(e.key==='Enter')submit()};setTimeout(()=>input.focus(),0);
+ const viewport=window.visualViewport,resize=()=>{if(!backdrop.isConnected)return;if(viewport){backdrop.style.setProperty('--scs-event-create-height',viewport.height+'px');backdrop.style.setProperty('--scs-event-create-top',viewport.offsetTop+'px');}};
+ viewport?.addEventListener('resize',resize);viewport?.addEventListener('scroll',resize);resize();
+ const close=()=>{viewport?.removeEventListener('resize',resize);viewport?.removeEventListener('scroll',resize);backdrop.remove();};
+ let submitting=false;const cancel=()=>{if(submitting)return;close();onCancel?.()};backdrop.querySelectorAll('[data-event-cancel]').forEach(b=>b.onclick=cancel);
+ const submit=async()=>{if(submitting)return;const name=input.value.trim();if(!name){backdrop.querySelector('[data-event-error]').hidden=false;input.focus();return}const format=chooseFormat?'knockout':(parentState?._scsTournamentFormat||'group');submitting=true;const button=backdrop.querySelector('[data-event-create]');button.disabled=true;const cancelButton=backdrop.querySelector('[data-event-cancel]');cancelButton.disabled=true;button.textContent='Creating…';try{const id=await api.events.prepareEvent(backdrop,JSON.parse(JSON.stringify(parentState||null)),format||'group');if(!id)return;const playersPerEntry=backdrop.querySelector('[data-players-per-entry]')?.value==='1'?1:2;close();onCreate?.(name,format,id,playersPerEntry)}finally{submitting=false;button.disabled=false;cancelButton.disabled=false;button.textContent=tx('scsCreateEventButton','Create Event')+' →';}};
+ backdrop.querySelector('[data-event-create]').onclick=submit;input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submit()}};
 };
 api.events.home=function({events=[],activeEventId=null,viewOnly=false}={}){
  const countClubs=new Set(events.flatMap(e=>Array.isArray(e.clubs)?e.clubs:[]).filter(Boolean)).size;

@@ -335,7 +335,7 @@ function groupSlotIds(sizes=groupSizes()){return sizes.flatMap((size,g)=>Array.f
 function groupSizeLabel(){const sizes=groupSizes();return new Set(sizes).size>1?sizes.join(' / '):String(config.per);}
 function groupSetupStatus(groupOnly=false){
  const count=teamDrafts.filter(team=>Array.isArray(team)&&team.length===playersPerEntry&&team.every(name=>String(name||'').trim())).length,groups=Number(config.groups),per=Math.ceil(count/groups),minimum=Math.floor(count/groups),sizes=Number.isInteger(groups)&&groups>0&&groups<=64?Array.from({length:groups},(_,g)=>minimum+(g<count%groups?1:0)):[];
- let message='';if(count<2)message='Form at least 2 complete teams before setting up groups.';else if(!Number.isInteger(groups)||groups<1)message='Enter the number of groups to calculate teams per group.';else if(groups>64||minimum<2||per>64)message='Choose groups with at least 2 actual teams each.';
+ let message='';if(count<2)message=playersPerEntry===1?'Select at least 2 players before setting up groups.':'Form at least 2 complete teams before setting up groups.';else if(!Number.isInteger(groups)||groups<1)message='Enter the number of groups to calculate teams per group.';else if(groups>64||minimum<2||per>64)message='Choose groups with at least 2 actual teams each.';
  const distributionValid=!message;if(distributionValid){const byes=groups*per-count;message=sizes.map((n,g)=>'Group '+groupLabel(g)+': '+n+' teams'+(n<per?' + 1 BYE':'')).join(' · ');if(!byes)message=count+' teams ÷ '+groups+' groups = '+per+' teams per group.';}
  const qualifiersValid=Number(config.knockouts)===0||Number.isInteger(config.knockouts)&&config.knockouts>=1&&config.knockouts<=2&&Number.isInteger(config.top)&&config.top>=1&&(config.knockouts!==2||(Number.isInteger(config.bottom)&&config.bottom>=1))&&(overallQualification()?config.top>=4&&config.top<=64&&(config.knockouts!==2||config.bottom>=4&&config.bottom<=64)&&config.top+(config.knockouts===2?config.bottom:0)<=count:config.top+(config.knockouts===2?config.bottom:0)<=minimum);
  if(distributionValid&&!groupOnly&&!qualifiersValid)message+=overallQualification()?' Each knockout needs 4–64 teams. The combined totals cannot exceed '+count+' actual teams.':' Qualifiers cannot exceed the smallest group ('+minimum+' actual teams).';
@@ -353,7 +353,7 @@ function setup(standalone=false){
  const hasKnockout=Number(config.knockouts)>0;let fields=[['groups','Number of groups',config.groups||''],['per','Group capacity (automatic)',config.per||''],['knockouts','Number of knockouts (1 or 2)',config.knockouts],['top',overallQualification()?'Knockout 1 total teams':config.knockouts===1?'Qualifiers per group':'Top knockout qualifiers per group',config.top]];
  if(standalone||!hasKnockout)fields=fields.slice(0,2);
  if(!standalone&&config.knockouts===2)fields.push(['bottom',overallQualification()?'Knockout 2 total teams':'Bottom knockout qualifiers per group',config.bottom]);
- return card(standalone?'Setup Groups':'Create Group Stage + Knockout',(standalone?'':'<label class="scs-gt-title-field">Tournament name<input type="text" maxlength="120" data-title required value="'+escapeHTML(title)+'" placeholder="e.g. Autumn Club Championship"></label>')+(hasKnockout?'<label>Qualification method<select data-qualification-mode '+(started?'disabled':'')+'><option value="group" '+(!overallQualification()?'selected':'')+'>By group position</option><option value="overall" '+(overallQualification()?'selected':'')+'>Overall ranking</option></select></label>':'')+'<p><strong>'+status.count+' formed teams available</strong></p><div class="scs-gt-fields">'+fields.map(([key,label,val])=>'<label>'+label+'<input type="number" min="1" '+(key==='knockouts'?'max="2"':'max="64"')+' '+(key==='per'?'readonly aria-readonly="true" ':'')+(key!=='groups'&&!status.distributionValid?'disabled ':'')+' data-config="'+key+'" value="'+val+'"></label>').join('')+'</div><p data-group-setup-status role="status" aria-live="polite" class="'+(status.valid?'':'is-invalid')+'">'+escapeHTML(status.message)+'</p>'+(standalone?'':'<p>'+(!hasKnockout?'Teams play group matches only.':overallQualification()?'Rank all teams by wins, set difference, point difference and head-to-head where applicable. Knockout 1 takes the top total; Knockout 2 takes the next total. Exact ties use group and team order.':'Top knockout selects the highest-ranked teams in each group. Bottom knockout selects the next positions, without duplicates.')+'</p>')+'<button class="scs-gt-primary" data-action="create" '+(status.valid?'':'disabled')+'>Create Groups</button>');
+ return card(standalone?'Setup Groups':'Create Group Stage + Knockout',(standalone?'':'<label class="scs-gt-title-field">Tournament name<input type="text" maxlength="120" data-title required value="'+escapeHTML(title)+'" placeholder="e.g. Autumn Club Championship"></label>')+(hasKnockout?'<label>Qualification method<select data-qualification-mode '+(started?'disabled':'')+'><option value="group" '+(!overallQualification()?'selected':'')+'>By group position</option><option value="overall" '+(overallQualification()?'selected':'')+'>Overall ranking</option></select></label>':'')+'<p><strong>'+status.count+(playersPerEntry===1?' players available':' formed teams available')+'</strong></p><div class="scs-gt-fields">'+fields.map(([key,label,val])=>'<label>'+label+'<input type="number" min="1" '+(key==='knockouts'?'max="2"':'max="64"')+' '+(key==='per'?'readonly aria-readonly="true" ':'')+(key!=='groups'&&!status.distributionValid?'disabled ':'')+' data-config="'+key+'" value="'+val+'"></label>').join('')+'</div><p data-group-setup-status role="status" aria-live="polite" class="'+(status.valid?'':'is-invalid')+'">'+escapeHTML(status.message)+'</p>'+(standalone?'':'<p>'+(!hasKnockout?'Teams play group matches only.':overallQualification()?'Rank all teams by wins, set difference, point difference and head-to-head where applicable. Knockout 1 takes the top total; Knockout 2 takes the next total. Exact ties use group and team order.':'Top knockout selects the highest-ranked teams in each group. Bottom knockout selects the next positions, without duplicates.')+'</p>')+'<button class="scs-gt-primary" data-action="create" '+(status.valid?'':'disabled')+'>Create Groups</button>');
 }
 function registry(){
  const names=[];function add(items){(Array.isArray(items)?items:[]).forEach(p=>{let n=typeof p==='string'?p:p&&p.name;if(n&&String(n).trim())names.push(String(n).trim())})}
@@ -432,11 +432,22 @@ let poolExpanded=false,teamsExpanded=false,rosterDetailsExpanded=false;
 function rememberRosterExpanded(kind,expanded){if(kind==='players')poolExpanded=expanded;else if(kind==='teams')teamsExpanded=expanded;else if(kind==='manage')rosterDetailsExpanded=expanded}
 function rosterDisclosure(markup,kind){return ScsApi.cards.expandableRoster(markup,kind,kind==='players'?poolExpanded:teamsExpanded,"SCSGroupTournament.rememberRosterExpanded('"+kind+"',this.open)")}
 
+function singlesRosterEditable(){return playersPerEntry===1&&!viewOnly&&!started&&!startingEvent&&!matches.length&&!Object.keys(assignments).length;}
+function syncSinglesRoster(names){
+ if(!singlesRosterEditable())return false;
+ const chosen=window.SCSTournamentPlayersPage.singlesNames(names);
+ if(chosen.length>64)throw Error('Maximum 64 players per event.');
+ const next=chosen.map(name=>[name]);
+ if(JSON.stringify(teamDrafts)===JSON.stringify(next))return false;
+ teamDrafts=next;assistPatternReady=false;knockoutLayoutApproval=null;created=false;
+ return true;
+}
 function players(){
- const names=pool.length?pool:groupSelectedPlayerDetails.map(p=>p.player||p.name).filter(Boolean);
- return rosterDisclosure('<section class="scs-tm-pool scs-tm-player-pool"><div class="scs-tm-pool-heading"><div><small>TOURNAMENT PLAYERS</small><h3>Players ('+names.length+')</h3></div><div class="scs-tm-pool-actions">'+(!viewOnly?'<button type="button" data-open-manager>+ Players Manager</button>':'')+'</div></div>'+(names.length?'<div class="scs-tm-pool-chips">'+names.map(playerRow).join('')+'</div>':'<p>Select players using Players Manager.</p>')+'</section>','players');
+ const names=pool.length?pool:groupSelectedPlayerDetails.length?groupSelectedPlayerDetails.map(p=>p.player||p.name).filter(Boolean):playersPerEntry===1?teamDrafts.flat():[];
+ return rosterDisclosure('<section class="scs-tm-pool scs-tm-player-pool"><div class="scs-tm-pool-heading"><div><small>TOURNAMENT PLAYERS</small><h3>Players ('+names.length+')</h3></div><div class="scs-tm-pool-actions">'+(!viewOnly&&(playersPerEntry!==1||singlesRosterEditable())?'<button type="button" data-open-manager>+ Players Manager</button>':'')+'</div></div>'+(names.length?'<div class="scs-tm-pool-chips">'+names.map(playerRow).join('')+'</div>':'<p>Select players using Players Manager.</p>')+'</section>','players');
 }
 function teamsCard(){
+ if(playersPerEntry===1)return '';
  const entries=started?Object.values(assignments).filter(team=>Array.isArray(team)&&team.length):teamDrafts;
  return rosterDisclosure('<section class="scs-tm-pool scs-tm-teams-flat"><div class="scs-tm-pool-heading"><div><small>TOURNAMENT TEAMS</small><h3>Teams ('+entries.length+')</h3></div><div class="scs-tm-pool-actions">'+(!viewOnly&&!started?'<button type="button" data-add-team aria-label="Add team" title="Add team">+</button>':'')+'</div></div>'+(entries.length?'<div class="scs-gt-assist-team-list">'+entries.map((team,i)=>{
  const actions=viewOnly||started?'':'<details class="scs-tm-compact-actions"><summary aria-label="Team '+(i+1)+' actions" title="Team actions">⋮</summary><div class="scs-tm-compact-action-menu"><button type="button" data-edit-team="'+i+'">✎ Edit team</button><button type="button" data-remove-team="'+i+'">− Remove team</button></div></details>';
@@ -617,10 +628,13 @@ function groupMatchPlayer(name){
  return SCSSharedMatchCenter.playerIdentity(name,d||{});
 }
 function hydratePlayerCards(){if(window.SCSTournamentPlayerLevel)window.SCSTournamentPlayerLevel.hydrate(el());}
-function openPlayersManager(){if(viewOnly)return false;
+function openPlayersManager(){if(viewOnly||playersPerEntry===1&&!singlesRosterEditable())return false;
  if(viewOnly)return;
  if(!window.ScsApi||!ScsApi.players||typeof ScsApi.players.select!=='function')return;
- window.SCSTournamentPlayersPage.open({host:el(),editorState:{...groupSchedulingState(),_scsEventFormat:'group'},selected:groupSelectedPlayerDetails,onDone:function(players){
+ const origin=groupEventId,host=el();
+ window.SCSTournamentPlayersPage.open({host,editorState:{...groupSchedulingState(),_scsEventFormat:'group'},selected:groupSelectedPlayerDetails,onDone:function(players){
+  if(origin!==groupEventId||host!==el()||viewOnly)return;
+  if(playersPerEntry===1){if(!singlesRosterEditable())return;try{syncSinglesRoster(players);}catch(e){alert(e.message);return;}}
   groupSelectedPlayerDetails=players;pool=[...new Set(players.map(p=>p.player||p.name).filter(Boolean))];save();render();
  }});
 }
@@ -1145,7 +1159,7 @@ function assistComplete(step){
 }
 function assistIndex(){
  if(window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event')return '';
- const preparation=window.SCSTournamentEntry?.forParent?.(groupMain)?.destination==='overview',published=groupAssistPublished();const hasKnockout=Number(config.knockouts)>0,ids=hasKnockout?[1,2,3,7,4,5,6,8]:[1,2,3,4,5,6,8],names=['Players and Teams','Setup Groups','Assign Teams to Groups',...(hasKnockout?['Knockout Chart']:[]),'Courts (optional)','Sets & Points','Review','Publish Event'],colors=['#0f766e','#6d28d9','#b45c24',...(hasKnockout?['#2563eb']:[]),'#2563eb','#0f766e','#2563eb','#0f766e'];
+ const preparation=window.SCSTournamentEntry?.forParent?.(groupMain)?.destination==='overview',published=groupAssistPublished();const hasKnockout=Number(config.knockouts)>0,ids=hasKnockout?[1,2,3,7,4,5,6,8]:[1,2,3,4,5,6,8],names=[playersPerEntry===1?'Players':'Players and Teams','Setup Groups',playersPerEntry===1?'Assign Players to Groups':'Assign Teams to Groups',...(hasKnockout?['Knockout Chart']:[]),'Courts (optional)','Sets & Points','Review','Publish Event'],colors=['#0f766e','#6d28d9','#b45c24',...(hasKnockout?['#2563eb']:[]),'#2563eb','#0f766e','#2563eb','#0f766e'];
  return ScsApi.events.formatCard(Number(config.knockouts)===0?'group-only':'group',viewOnly||started||groupAssistPublished(),'data-change-assist-format',playersPerEntry)+ScsApi.events.assist({title:'Group Stage + Knockout Assist',closeAction:'data-action="close"',intro:preparation&&published?'':undefined,steps:names.map((name,i)=>({name,color:colors[i],available:ids[i]===8?!started&&!published&&groupApprovalOrder().every(groupApproved):groupCanOpen(ids[i]),done:groupApproved(ids[i]),action:ids[i]===8?'data-assist-publish':'data-assist-step="'+ids[i]+'"'})).filter((_,i)=>!preparation||ids[i]!==4).map((step,i,steps)=>{const prior=steps.slice(0,i).every(item=>item.done);return {...step,done:prior&&step.done,available:prior&&step.available};})}).replace(/<header>[\s\S]*?<\/header>/,'')+managerPublishCards()+(preparation&&published?ScsApi.events.publishedHandover({eventName:title,started,closeAction:'data-action="close"'}):groupAssistStart()+'<button type="button" class="scs-gt-primary" data-action="close">Done</button>');
 }
 function groupAssistReview(){
@@ -1171,7 +1185,7 @@ function bindBulkDoubles(){
   apply:async function(pairs,details){
    if(!current())throw Error('Event changed. Reopen Players and Teams.');
    const old={teamDrafts,pool,groupSelectedPlayerDetails,assistPatternReady,knockoutLayoutApproval,created};
-   teamDrafts=teamDrafts.concat(pairs);groupSelectedPlayerDetails=details;pool=[...new Set(pool.concat(details.map(p=>p.player||p.name).filter(Boolean)))];assistPatternReady=false;knockoutLayoutApproval=null;created=false;
+   teamDrafts=teamDrafts.concat(pairs);groupSelectedPlayerDetails=details;pool=[...new Set(pool.concat(details.map(p=>p.player||p.name).filter(Boolean)))];if(playersPerEntry===1)syncSinglesRoster(pool);assistPatternReady=false;knockoutLayoutApproval=null;created=false;
    try{save(true);}catch(e){({teamDrafts,pool,groupSelectedPlayerDetails,assistPatternReady,knockoutLayoutApproval,created}=old);throw e;}
    render();
   }
@@ -1180,9 +1194,13 @@ function bindBulkDoubles(){
 
 function assistView(){
  if(assistStep===7)return knockoutLayoutView();
- if(assistStep===1)return (bulkDoublesAllowed()?window.SCSTournamentPlayersPage?.bulkDoubles?.card('group',playersPerEntry)||'':'')+players()+teamsCard()+'<button class="scs-gt-primary" data-assist-done="1">Done</button>';
+ if(assistStep===1&&singlesRosterEditable()){
+  const names=pool.length?pool:groupSelectedPlayerDetails.length?groupSelectedPlayerDetails:teamDrafts.flat();
+  try{if(syncSinglesRoster(names))save(true);}catch(e){alert(e.message);}
+ }
+ if(assistStep===1)return (bulkDoublesAllowed()?window.SCSTournamentPlayersPage?.bulkDoubles?.card('group',playersPerEntry)||'':'')+players()+teamsCard()+'<button class="scs-gt-primary" data-assist-done="1" '+(playersPerEntry===1&&!assistComplete(1)?'disabled':'')+'>Done</button>';
  if(assistStep===2)return setup(true).replace('data-action="create"','data-assist-done="2"').replace('Create Groups</button>','Done</button>');
- if(assistStep===3)return card('Assign Teams to Groups',groupSwapControls())+groups()+'<button class="scs-gt-primary" data-assist-done="3">Done</button>';
+ if(assistStep===3)return card(playersPerEntry===1?'Assign Players to Groups':'Assign Teams to Groups',groupSwapControls())+groups()+'<button class="scs-gt-primary" data-assist-done="3">Done</button>';
  if(assistStep===4)return card('Courts (optional)','<p>Optional. You can allocate courts later before assigning matches.</p><div class="scs-tm-court-picker"><button type="button" data-event-courts="-1" aria-label="Fewer courts">−</button><b data-event-court-count>'+courtCount+'</b><button type="button" data-event-courts="1" aria-label="More courts">+</button></div><button class="scs-gt-primary" data-assist-done="4">Done</button>');
  if(assistStep===5)return groupRulesSettings().replace(/<button type="button" data-(?:group|knockout)-rule-apply>Apply scoring rules<\/button>/g,'')+'<button class="scs-gt-primary" data-assist-done="5">Done</button>';
  if(assistStep===6)return groupAssistReview();
@@ -1291,7 +1309,7 @@ function groupEventAssistSteps(){
  const scoringReady=assistComplete(5)&&groupStageRuleIssues().length===0;
  return [
   {label:'Event name',done:!!String(title).trim(),run:()=>{const name=prompt('Event name',title);if(name?.trim()){const proposed=name.trim().slice(0,120);if(!ScsApi.events.allowEventName(groupMain,proposed,groupEventId))return;title=proposed;save();render();}}},
-  {label:'Players and Teams',done:teamsReady,run:()=>openGroupEventAssistStep(1)},
+  {label:playersPerEntry===1?'Players':'Players and Teams',done:teamsReady,run:()=>openGroupEventAssistStep(1)},
   {label:'Group settings',done:status.valid,available:teamsReady,run:()=>openGroupEventAssistStep(2)},
   {label:'Assign Teams to Groups',done:assignmentsReady,available:assistComplete(2),run:()=>openGroupEventAssistStep(3)},
   {label:'Knockout Chart',done:assistComplete(7),available:assignmentsReady,run:()=>openGroupEventAssistStep(7)},
