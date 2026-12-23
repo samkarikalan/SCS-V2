@@ -104,13 +104,13 @@ async function renderHistory(list,onView,isCurrent){
   var summary=sets.map(function(x){return (x.score||[]).join('–');}).join(' | ');
   var card=document.createElement('div');
   if(window.SCSSharedMatchCenter&&SCSSharedMatchCenter.completed){
-   card.innerHTML=SCSSharedMatchCenter.completed({number:'',title:(score.sport==='pickleball'?'Pickleball':'Badminton')+' · '+(score.matchTitle||'Friendly Match')+' · '+new Date(r.createdAt).toLocaleString(),left:n.slice(0,2).join(' / '),right:n.slice(2,4).join(' / '),leftPlayers:n.slice(0,2),rightPlayers:n.slice(2,4),score:summary,winner:winner,playerRenderer:function(name){var i=n.indexOf(name),gender=(score.playerGenders||[])[i]||'',icon=gender==='Male'?'male.png':gender==='Female'?'female.png':'';return '<span class="scs-tm-shared-player">'+(icon?'<img class="scs-standalone-gender-icon" src="'+icon+'" alt="'+gender+'">':'<span class="scs-standalone-neutral-icon">◯</span>')+'<span class="scs-tm-shared-name">'+escape(name)+'</span></span>';},action:'data-scs-standalone-view="1"',actionLabel:'View Score',actionClass:'scs-standalone-view'});
+   card.innerHTML=SCSSharedMatchCenter.completed({number:'',title:(score.sport==='pickleball'?'Pickleball':'Badminton')+' · '+(score.matchTitle||'Friendly Match')+' · '+new Date(r.createdAt).toLocaleString(),left:n.slice(0,n.length/2).join(' / '),right:n.slice(n.length/2).join(' / '),leftPlayers:n.slice(0,n.length/2),rightPlayers:n.slice(n.length/2),score:summary,winner:winner,playerRenderer:function(name){var i=n.indexOf(name),gender=(score.playerGenders||[])[i]||'',icon=gender==='Male'?'male.png':gender==='Female'?'female.png':'';return '<span class="scs-tm-shared-player">'+(icon?'<img class="scs-standalone-gender-icon" src="'+icon+'" alt="'+gender+'">':'<span class="scs-standalone-neutral-icon">◯</span>')+'<span class="scs-tm-shared-name">'+escape(name)+'</span></span>';},action:'data-scs-standalone-view="1"',actionLabel:'View Score',actionClass:'scs-standalone-view'});
    var b=card.querySelector('[data-scs-standalone-view]');
    if(b)b.addEventListener('click',function(){view(score);});
    else card.addEventListener('click',function(){view(score);});
   }else{
    card.className='scs-score-live-match';
-   card.innerHTML='<small>'+(score.sport==='pickleball'?'Pickleball':'Badminton')+'</small><strong>'+escape(n.slice(0,2).join(' / '))+' vs '+escape(n.slice(2,4).join(' / '))+'</strong><p>'+escape(summary)+'</p><button type="button">View Score</button>';
+   card.innerHTML='<small>'+(score.sport==='pickleball'?'Pickleball':'Badminton')+'</small><strong>'+escape(n.slice(0,n.length/2).join(' / '))+' vs '+escape(n.slice(n.length/2).join(' / '))+'</strong><p>'+escape(summary)+'</p><button type="button">View Score</button>';
    card.querySelector('button').addEventListener('click',function(){view(score);});
   }
   if(score.tournamentMatch&&score.tournamentSource){

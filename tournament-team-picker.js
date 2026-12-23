@@ -51,9 +51,9 @@ function rosterRow(name,roster){
   return '<div class="scs-api-roster-row">'+SCSSharedMatchCenter.playerIdentity(name,d||{})+'</div>';
  return '<div class="scs-api-roster-row"><span class="scs-tm-shared-player"><span class="scs-tm-ring-slot" data-tm-player="'+esc(name)+'"></span><span class="scs-tm-shared-name">'+esc(name)+'</span></span></div>';
 }
-function compactTeamCard(index,names,roster,actions){
+function compactTeamCard(index,names,roster,actions,size=2){
  const players=(Array.isArray(names)?names:[]).filter(Boolean);
- return '<article class="scs-tm-compact-team"><div class="scs-tm-compact-team-head"><span>Team '+(index+1)+'</span>'+(actions||'')+'</div><div class="scs-tm-compact-players">'+(players.length?players.map(n=>'<div class="scs-tm-compact-player">'+rosterRow(n,roster)+'</div>').join(''):'<span class="scs-tm-roster-empty">Select two players</span>')+'</div></article>';
+ return '<article class="scs-tm-compact-team"><div class="scs-tm-compact-team-head"><span>Team '+(index+1)+'</span>'+(actions||'')+'</div><div class="scs-tm-compact-players">'+(players.length?players.map(n=>'<div class="scs-tm-compact-player">'+rosterRow(n,roster)+'</div>').join(''):'<span class="scs-tm-roster-empty">'+(size===1?'Select one player':'Select two players')+'</span>')+'</div></article>';
 }
 window.SCSTeamPicker={render,bindTeamSelectors,decorate,rosterRow,compactTeamCard};
 })();

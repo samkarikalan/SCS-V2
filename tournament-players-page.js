@@ -8,24 +8,24 @@ const CREATE_CLUB="__scs_bulk_create_club__";
 const key=n=>String(n??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLocaleLowerCase();
 const pairKey=p=>p.map(key).sort().join('\u0000');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function parse(text){
+function parse(text,size=2){
  const pairs=[],seen=new Set();
  String(text??'').split(/\r?\n/).forEach((line,i)=>{
   if(!line.trim())return;
   const parts=line.split(/[/／]/);
-  if(parts.length!==2||parts.some(n=>!n.trim()))throw Error('Line '+(i+1)+': enter exactly two names separated by /.');
+  if(parts.length!==size||parts.some(n=>!n.trim()))throw Error('Line '+(i+1)+(size===1?': enter one player name.':': enter exactly two names separated by /.'));
   const names=parts.map(n=>scsRequireValidPlayerName(n));
   for(const name of names){if(seen.has(key(name)))throw Error('Line '+(i+1)+': '+name+' appears more than once.');seen.add(key(name));}
   pairs.push(names);
  });
- if(!pairs.length)throw Error('Paste at least one doubles team.');
+ if(!pairs.length)throw Error(size===1?'Paste at least one player.':'Paste at least one doubles team.');
  if(pairs.length>64)throw Error('Maximum 64 teams per event.');
  return pairs;
 }
-function plan(pairs,teams,roster,clubId){
+function plan(pairs,teams,roster,clubId,size=2){
  if(!clubId)throw Error('Select a club before previewing.');
  roster=roster.filter(r=>String(r.subClubId)===String(clubId));
- const existing=new Set(teams.filter(p=>p.length===2).map(pairKey)),used=new Set(teams.flat().map(key)),byName=new Map();
+ const existing=new Set(teams.filter(p=>p.length===size).map(pairKey)),used=new Set(teams.flat().map(key)),byName=new Map();
  for(const r of roster){if(!r.player)continue;const k=key(r.player),rows=byName.get(k)||[];if(!rows.some(p=>p.playerId&&p.playerId===r.playerId))rows.push(r);byName.set(k,rows);}
  const additions=[],skipped=[],missing=[],records=[];
  for(const pair of pairs){
@@ -76,11 +76,12 @@ async function loadRoster(clubId){
 function clubOptions(parent,clubs,label){
  return '<option value="">Select '+label.toLowerCase()+'</option>'+clubs.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('');
 }
-function card(format){
+function card(format,size=2){
  const label=format==='team'?'Sub-club':'Sub-event';
- return '<section class="scs-tm-pool scs-bulk-doubles" style="margin-bottom:12px"><button type="button" data-bulk-open style="width:100%;text-align:left;padding:8px 0;background:transparent;color:inherit;border:0;font:inherit" aria-expanded="false"><strong>Bulk Doubles Registration</strong></button><div data-bulk-panel hidden style="padding:12px 0 0"><div style="margin-bottom:12px"><label for="scsBulkClub">'+label+'</label><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><select id="scsBulkClub" data-bulk-club style="flex:1;min-width:0"><option value="">Select '+label.toLowerCase()+'</option></select><button type="button" data-bulk-new>+ New</button></div><small data-bulk-target style="display:block;margin-top:6px"></small></div><div data-bulk-create-panel hidden style="margin:0 0 12px;padding:12px;border:1px solid currentColor;border-radius:10px"><strong>Create New '+label+'</strong><small data-bulk-create-parent style="display:block;margin:4px 0 10px"></small><label style="display:block;margin-bottom:8px">'+label+' name<input data-bulk-create-name type="text" maxlength="100" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><label style="display:block;margin-bottom:10px">Main club administrator password<input data-bulk-create-password type="password" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><div style="display:grid;gap:8px"><button type="button" data-bulk-create-confirm class="scs-tm-primary">Create &amp; Select</button><button type="button" data-bulk-create-cancel>Cancel</button></div><p data-bulk-create-status role="status" aria-live="polite"></p></div><label style="display:block"><strong>Enter player pairs</strong><br><small>One team per line · Separate names with /</small><textarea data-bulk-text rows="6" style="display:block;width:100%;box-sizing:border-box;margin:8px 0;font:inherit;padding:10px;border-radius:8px;background:transparent;color:inherit;border:1px solid currentColor" placeholder="Ajit / Govind&#10;Mohan R / Praneeth B"></textarea></label><div style="display:flex;justify-content:space-between;margin-bottom:10px"><small data-bulk-count>0 teams entered</small><button type="button" data-bulk-clear>Clear</button></div><button type="button" data-bulk-preview class="scs-tm-primary" style="width:100%" disabled>Preview Teams</button><div data-bulk-results></div><p data-bulk-status role="status" aria-live="polite"></p></div></section>';
+ return '<section class="scs-tm-pool scs-bulk-doubles" style="margin-bottom:12px"><button type="button" data-bulk-open style="width:100%;text-align:left;padding:8px 0;background:transparent;color:inherit;border:0;font:inherit" aria-expanded="false"><strong>Bulk '+(size===1?'Singles':'Doubles')+' Registration</strong></button><div data-bulk-panel hidden style="padding:12px 0 0"><div style="margin-bottom:12px"><label for="scsBulkClub">'+label+'</label><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><select id="scsBulkClub" data-bulk-club style="flex:1;min-width:0"><option value="">Select '+label.toLowerCase()+'</option></select><button type="button" data-bulk-new>+ New</button></div><small data-bulk-target style="display:block;margin-top:6px"></small></div><div data-bulk-create-panel hidden style="margin:0 0 12px;padding:12px;border:1px solid currentColor;border-radius:10px"><strong>Create New '+label+'</strong><small data-bulk-create-parent style="display:block;margin:4px 0 10px"></small><label style="display:block;margin-bottom:8px">'+label+' name<input data-bulk-create-name type="text" maxlength="100" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><label style="display:block;margin-bottom:10px">Main club administrator password<input data-bulk-create-password type="password" autocomplete="off" style="display:block;width:100%;box-sizing:border-box"></label><div style="display:grid;gap:8px"><button type="button" data-bulk-create-confirm class="scs-tm-primary">Create &amp; Select</button><button type="button" data-bulk-create-cancel>Cancel</button></div><p data-bulk-create-status role="status" aria-live="polite"></p></div><label style="display:block"><strong>'+(size===1?'Enter player names':'Enter player pairs')+'</strong><br><small>'+(size===1?'One player per line':'One team per line · Separate names with /')+'</small><textarea data-bulk-text rows="6" style="display:block;width:100%;box-sizing:border-box;margin:8px 0;font:inherit;padding:10px;border-radius:8px;background:transparent;color:inherit;border:1px solid currentColor" placeholder="'+(size===1?'Ajit&#10;Mohan R':'Ajit / Govind&#10;Mohan R / Praneeth B')+'"></textarea></label><div style="display:flex;justify-content:space-between;margin-bottom:10px"><small data-bulk-count>0 teams entered</small><button type="button" data-bulk-clear>Clear</button></div><button type="button" data-bulk-preview class="scs-tm-primary" style="width:100%" disabled>Preview '+(size===1?'Players':'Teams')+'</button><div data-bulk-results></div><p data-bulk-status role="status" aria-live="polite"></p></div></section>';
 }
 function bind(host,options){
+ const size=options.state?.playersPerEntry===1?1:2;
  const box=host?.querySelector('[data-bulk-open]')?.closest('.scs-bulk-doubles');if(!box)return;
  const q=s=>box.querySelector(s),panel=q('[data-bulk-panel]'),input=q('[data-bulk-text]'),status=q('[data-bulk-status]'),results=q('[data-bulk-results]');
  const open=q('[data-bulk-open]'),preview=q('[data-bulk-preview]'),clubSelect=q('[data-bulk-club]');
@@ -130,25 +131,25 @@ function bind(host,options){
    // Preview performs a fresh scoped roster lookup before any player registration.
    const clubs=[...before.clubs,created].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
    clubSelect.innerHTML=clubOptions(before.parent,clubs,label);closeCreate(String(created.id));
-   status.textContent=created.name+' created and selected. Preview Teams to continue.';
+   status.textContent=created.name+' created and selected. Preview '+(size===1?'Players':'Teams')+' to continue.';
   }catch(e){
    if(created){directoryReady=false;closeCreate('');status.textContent=label+' created. Reopen Bulk Registration to refresh the list.';}
    else {createStatus.textContent=e.message||String(e);directoryReady=false;}
   }finally{createPassword.value='';freeze(false);}
  };
- input.oninput=()=>{invalidate();status.textContent='';q('[data-bulk-count]').textContent=input.value.split(/\r?\n/).filter(line=>{const p=line.split(/[/／]/);return p.length===2&&p.every(n=>n.trim());}).length+' teams entered';};
+ input.oninput=()=>{invalidate();status.textContent='';q('[data-bulk-count]').textContent=input.value.split(/\r?\n/).filter(line=>{const p=line.split(/[/／]/);return p.length===size&&p.every(n=>n.trim());}).length+' teams entered';};
  q('[data-bulk-clear]').onclick=()=>{input.value='';input.oninput();};
  preview.onclick=async()=>{
   if(busy)return;invalidate();const clubId=clubSelect.value;
   if(!clubId||creating){status.textContent='Select or create a '+label.toLowerCase()+' first.';return;}
   freeze(true);status.textContent='Checking registered players in selected club…';
   try{
-   check();const pairs=parse(input.value),directory=await loadRoster(clubId);check();
+   check();const pairs=parse(input.value,size),directory=await loadRoster(clubId);check();
    if(String(directory.parent.id)!==directoryParent)throw Error('Club changed. Reopen Bulk Registration.');
-   const teams=options.teams(),p=plan(pairs,teams,directory.roster,clubId);mergeDetails(options.selected(),p.records);
+   const teams=options.teams(),p=plan(pairs,teams,directory.roster,clubId,size);mergeDetails(options.selected(),p.records);
    if(!directory.clubs.some(c=>String(c.id)===clubId))throw Error('Select a '+label.toLowerCase()+' first.');
    ready={pairs,directory,p,clubId,signature:JSON.stringify(teams)};
-   results.innerHTML='<div style="margin:12px 0"><strong>'+pairs.length+' teams · '+(pairs.length*2)+' players</strong><p>'+p.records.length+' existing players to add · '+p.missing.length+' new registrations<br>'+p.additions.length+' teams to add · '+p.skipped.length+' already in event</p></div>'+
+   results.innerHTML='<div style="margin:12px 0"><strong>'+pairs.length+' teams · '+(pairs.length*size)+' players</strong><p>'+p.records.length+' existing players to add · '+p.missing.length+' new registrations<br>'+p.additions.length+' teams to add · '+p.skipped.length+' already in event</p></div>'+
     p.additions.map((pair,i)=>'<div style="padding:8px 0;border-bottom:1px solid currentColor"><small>Team '+(teams.length+i+1)+'</small><div>'+pair.map(n=>esc(n)+(p.missing.some(m=>key(m)===key(n))?' <small>· New</small>':' <small>· Existing</small>')).join('<br>')+'</div></div>').join('')+
     (p.missing.length?'<div style="display:grid;gap:8px;margin:12px 0"><strong>New player registration</strong><small>Register only missing players in '+esc(directory.target.name)+'. Individual gender or level can be changed below. Level 1 is strongest.</small><label>Default password<input data-bulk-password type="password" autocomplete="new-password" style="display:block;width:100%"></label><label>Default gender<select data-bulk-default-gender><option value="">Select</option><option value="Male">Male</option><option value="Female">Female</option></select></label><label>Default level<select data-bulk-default-level>'+[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(n===5?'selected':'')+'>'+n+'</option>').join('')+'</select></label><details><summary>Individual player settings ('+p.missing.length+')</summary>'+p.missing.map((name,i)=>'<div style="display:grid;gap:4px;padding:8px 0"><strong>'+esc(name)+'</strong><label>Gender<select data-bulk-gender="'+i+'"><option value="">Use default</option><option value="Male">Male</option><option value="Female">Female</option></select></label><label>Level<select data-bulk-level="'+i+'"><option value="">Use default</option>'+[1,2,3,4,5].map(n=>'<option value="'+n+'">'+n+'</option>').join('')+'</select></label></div>').join('')+'</details></div>':'')+
     (p.additions.length?'<button type="button" data-bulk-confirm class="scs-tm-primary" style="width:100%;margin-top:12px">Confirm &amp; Form '+p.additions.length+' Teams</button>':'');
@@ -168,7 +169,7 @@ function bind(host,options){
   try{
    check();let fresh=await loadRoster(clubId);check();
    if(JSON.stringify(options.teams())!==current.signature||String(fresh.parent.id)!==String(current.directory.parent.id))throw Error('Event or club changed. Preview again.');
-   let p=plan(current.pairs,options.teams(),fresh.roster,clubId);mergeDetails(options.selected(),p.records);
+   let p=plan(current.pairs,options.teams(),fresh.roster,clubId,size);mergeDetails(options.selected(),p.records);
    // A missing name may have been registered since preview. Reuse it; never replace a previously resolved ID.
    if(current.p.records.some(r=>!p.records.some(n=>key(n.player)===key(r.player)&&String(n.playerId)===String(r.playerId)))||p.missing.some(n=>!settings.some(s=>key(s.name)===key(n))))throw Error('Registered player identities changed. Preview again before confirming.');
    if(settings.length&&!fresh.clubs.some(c=>String(c.id)===clubId))throw Error('Registration sub-club is no longer available.');
@@ -185,7 +186,7 @@ function bind(host,options){
    }
    if(settings.length)fresh=await loadRoster(clubId);
    check();if(JSON.stringify(options.teams())!==current.signature||String(fresh.parent.id)!==String(current.directory.parent.id))throw Error('Event or club changed. Preview again.');
-   p=plan(current.pairs,options.teams(),fresh.roster,clubId);
+   p=plan(current.pairs,options.teams(),fresh.roster,clubId,size);
    if(current.p.records.some(r=>!p.records.some(n=>key(n.player)===key(r.player)&&String(n.playerId)===String(r.playerId))))throw Error('Registered player identities changed. Preview again.');
    if(p.missing.length)throw Error('Some registrations could not be verified. Preview again.');
    const selected=mergeDetails(options.selected(),p.records);

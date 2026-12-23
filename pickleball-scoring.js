@@ -1,4 +1,4 @@
-/* Traditional doubles pickleball. No DOM or persistence dependencies. */
+/* Traditional pickleball, singles and doubles. No DOM or persistence dependencies. */
 (function(root,factory){
  var rules=factory();
  if(typeof module==='object'&&module.exports)module.exports=rules;
@@ -10,17 +10,19 @@
  function positions(server,receiver){
   var result=[[],[]];result[team(server)]=[server,partner(server)];result[team(receiver)]=[receiver,partner(receiver)];return result;
  }
+ function singles(state){return state.names?.length===2;}
  function initialise(state){
-  state.sport='pickleball';state.scoringMode='side-out';state.serverNumber=2;
-  state.server=state.initialServer;state.positions=positions(state.initialServer,state.initialReceiver);
+  state.sport='pickleball';state.scoringMode='side-out';state.serverNumber=singles(state)?1:2;
+  state.server=state.initialServer;state.positions=singles(state)?[[0],[1]]:positions(state.initialServer,state.initialReceiver);
  }
- function call(state){var serving=team(state.server);return state.score[serving]+'–'+state.score[1-serving]+'–'+state.serverNumber;}
+ function call(state){var serving=singles(state)?state.server:team(state.server);return state.score[serving]+'–'+state.score[1-serving]+(singles(state)?'':'–'+state.serverNumber);}
  function rally(state,winner){
   if(state.finished||!(winner===0||winner===1))return;
-  var serving=team(state.server),player=state.server,event='point';
+  var single=singles(state),serving=single?state.server:team(state.server),player=state.server,event='point';
   if(winner===serving){
    state.score[serving]++;
-   state.positions[serving].reverse();
+   if(!single)state.positions[serving].reverse();
+  }else if(single){state.server=1-serving;event='side-out';
   }else if(state.serverNumber===1){
    state.server=partner(state.server);state.serverNumber=2;event='second-server';
   }else{

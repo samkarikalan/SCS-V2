@@ -96,7 +96,7 @@ async function submitMain(){if(viewOnly||mainCreating)return false;
 function mainNameForm(){return window.ScsApi.events.createForm('team')}
 
 let creatingEvent=false;
-function eventNameForm(){return window.ScsApi.events.eventForm({parentTitle:main.title})}
+function eventNameForm(){return window.ScsApi.events.eventForm({parentTitle:main.title,allowSingles:false})}
 
 function addEvent(){if(viewOnly)return false;
  if(viewOnly||!main)return;

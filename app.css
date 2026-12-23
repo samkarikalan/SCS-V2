@@ -44468,8 +44468,8 @@ body.light-mode .scs-team-sheet .scs-team-match-shell .scs-team-inline-club-pill
 .scs-team-main-create h2{font-size:1.28rem;margin:0 0 10px;color:#f2f7ff}
 .scs-team-main-create p{color:#c1d1e6;font-size:.94rem;line-height:1.5;margin:0 0 24px}
 .scs-team-main-create label{display:block;font-weight:700;color:#e8f0ff;margin-bottom:9px}
-.scs-team-main-create input{display:block;box-sizing:border-box;width:100%;min-height:50px;border-radius:12px;border:1px solid #607a9e;background:#14233b;color:#fff;padding:12px 14px;font:inherit;font-size:1rem}
-.scs-team-main-create input:focus{outline:2px solid #70a9ff;outline-offset:2px}
+.scs-team-main-create input,.scs-team-main-create select[data-players-per-entry]{display:block;box-sizing:border-box;width:100%;min-height:50px;border-radius:12px;border:1px solid #607a9e;background:#14233b;color:#fff;padding:12px 14px;font:inherit;font-size:1rem}
+.scs-team-main-create input:focus,.scs-team-main-create select[data-players-per-entry]:focus{outline:2px solid #70a9ff;outline-offset:2px}
 .scs-team-main-create input::placeholder{color:#9eb1ce}
 .scs-team-main-create [data-main-error]{display:block;color:#ffb8b8;margin-top:7px}
 .scs-team-main-create [data-main-error][hidden]{display:none}

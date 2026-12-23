@@ -2,7 +2,7 @@
 'use strict';
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 // Manual/summary-only results are valid final scores but have no rally-by-rally scoreboard.
-function hasDetailedScore(score){return !!(score&&Array.isArray(score.names)&&score.names.length>=4&&score.manualResult!==true&&(Array.isArray(score.entries)&&score.entries.length>0||Array.isArray(score.completedSets)&&score.completedSets.some(set=>Array.isArray(set?.entries)&&set.entries.length>0)));}
+function hasDetailedScore(score){return !!(score&&Array.isArray(score.names)&&[2,4].includes(score.names.length)&&score.manualResult!==true&&(Array.isArray(score.entries)&&score.entries.length>0||Array.isArray(score.completedSets)&&score.completedSets.some(set=>Array.isArray(set?.entries)&&set.entries.length>0)));}
 // Hold only the visual court card; assignments, scoring and server sync continue normally.
 const approvalHolds=new Map();let approvalObserver=null,approvalTimer=null,approvalPaintQueued=false;
 const approvalOwner=()=>[typeof authGetUser==='function'?authGetUser()?.id||'':'',typeof getMyClub==='function'?getMyClub()?.id||'':''].join('|');

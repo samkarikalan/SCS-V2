@@ -124,7 +124,7 @@ function assignmentModel(options,states,sessions){
   const stage=state._scsGroupKnockoutStage;
   const numbers=options.courtAllocations?.[event.id]||state.courtNumbers||Array.from({length:Number(state.courtCount||state.numCourts)||0},(_,i)=>i+1);
   const free=numbers.filter(n=>!(courts.byCourt.get(Number(n))||[]).length);
-  const players=names(pairs),valid=pairs.length===2&&pairs.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>String(n||'').trim()))&&new Set(players).size===4;
+  const players=names(pairs),valid=pairs.length===2&&pairs.every(p=>Array.isArray(p)&&p.length===(state.playersPerEntry===1?1:2)&&p.every(n=>String(n||'').trim()))&&new Set(players).size===(state.playersPerEntry===1?2:4);
   const started=kind==='knockout'?state.live===true:kind==='group'?state.started===true:true;
   let reason=!started?'Start event first':!valid?'Select players first':players.some(n=>busyNames.has(n))?'Players unavailable: '+[...new Set(players.flatMap(n=>busyNames.get(n)||[]).map(({m,court})=>{const matching=(m.pairs||[]).flat().filter(n=>players.includes(String(n).trim().toLowerCase()));return matching.join(' / ')+' — '+m.event+' · '+m.match+' · Court '+court+' · '+(m.ready?'Awaiting approval (assignment retained)':m.status);}))].join('; '):!numbers.length?'Allocate courts first':!free.length?'No free event courts':'';
   if(extra.unresolved)reason='Waiting for earlier results';
@@ -222,7 +222,7 @@ function workloadModel(options,states,sessions,live=[],now=Date.now()){
  const base=estimate(defaults);let minutes=Math.max(0,b.total-b.cards.length)*base.minutes;for(const c of b.cards){if(c.status==='finished'||c.status==='approval')continue;const score=c.score||{},rules=score.matchSets?score:c.remote?.event?.scoringRules||c.state.scoringRules||defaults,est=estimate(rules);let fraction=1;if(c.status==='playing'){const count=Number(rules.matchSets)||3,expectedSets=count===1?1:2.5,finished=score.completedSets?.length||0,current=score.currentScore||[0,0],target=Number(rules.setRules?.[Math.min(finished,count-1)]?.win)||15,partial=Math.min(.95,Math.max(...current)/target),progress=Math.min(.95,(finished+partial)/expectedSets);fraction=1-progress;const started=Number(score.timing?.startedAt)||Date.parse(c.remote?.data?.started_at||'');if(Number.isFinite(started)&&started>0){const elapsed=Math.max(0,(now-started)/60000);fraction=Math.min(fraction,Math.max(.1,1-elapsed/est.minutes));}}minutes+=est.minutes*fraction;}
  return {key:b.key,name:b.name,total:b.total,minutes,estimate:base.minutes,source:base.source,format:(Number(defaults.matchSets)||3)===1?'1 set':'Best of 3'};});
  e.minutes=e.stages.reduce((n,b)=>n+b.minutes,0);const allocated=(alloc[e.id]||[]).map(Number),occupied=new Set(own.filter(c=>c.court&&c.status!=='finished'&&c.status!=='waiting').map(c=>Number(c.court)));e.allocated=allocated.length;e.occupied=occupied.size;e.idle=Math.max(0,allocated.filter(n=>!occupied.has(n)).length);
- const candidates=own.filter(c=>!c.court&&!['playing','finished','approval'].includes(c.status)&&(c.kind==='group'?c.state.started===true:c.kind==='knockout'?c.state.live===true:true));const used=new Set(busy);let simultaneous=0;for(const c of candidates){const names=c.pairs.flat().map(n=>String(n).trim().toLowerCase());if(names.length!==4||new Set(names).size!==4||names.some(n=>!n||used.has(n)))continue;names.forEach(n=>used.add(n));simultaneous++;}e.extra=Math.max(0,simultaneous-e.idle);e.ready=simultaneous;
+ const candidates=own.filter(c=>!c.court&&!['playing','finished','approval'].includes(c.status)&&(c.kind==='group'?c.state.started===true:c.kind==='knockout'?c.state.live===true:true));const used=new Set(busy);let simultaneous=0;for(const c of candidates){const names=c.pairs.flat().map(n=>String(n).trim().toLowerCase());if(names.length!==(c.state.playersPerEntry===1?2:4)||new Set(names).size!==names.length||names.some(n=>!n||used.has(n)))continue;names.forEach(n=>used.add(n));simultaneous++;}e.extra=Math.max(0,simultaneous-e.idle);e.ready=simultaneous;
  }
  data.minutes=data.events.reduce((n,e)=>n+e.minutes,0);data.courts=positive(options.courtCount||parent.courtCount);data.occupied=new Set(cards.filter(c=>c.court&&c.status!=='finished'&&c.status!=='waiting').map(c=>Number(c.court))).size;data.free=Math.max(0,data.courts-data.occupied);return data;
 }
@@ -331,8 +331,8 @@ function overviewFinal(st,live,selected){
  const key=v=>name(v).split(' / ').map(x=>x.trim()).sort().join(' / ');
  let scores=['',''];
  for(const score of [row?.data?.score,result.score,st.matchScores?.[final.id],final.scoreboard,selected.find(c=>String(c.matchId)===String(final.id))?.score]){
-  if(!Array.isArray(score?.completedSets)||!score.completedSets.length||!Array.isArray(score.names)||score.names.length!==4)continue;
-  const sides=[key(score.names.slice(0,2)),key(score.names.slice(2))],index=sides.indexOf(key(result.winner));
+  if(!Array.isArray(score?.completedSets)||!score.completedSets.length||!Array.isArray(score.names)||![2,4].includes(score.names.length))continue;
+  const sides=[key(score.names.slice(0,score.names.length/2)),key(score.names.slice(score.names.length/2))],index=sides.indexOf(key(result.winner));
   const sets=score.completedSets.map(x=>x?.score??[x?.a,x?.b]);
   if(index<0||sides[1-index]!==key(runner)||!sets.every(x=>Array.isArray(x)&&x.length===2&&x.every(n=>/^\d+$/.test(String(n)))))continue;
   scores=[index,1-index].map(i=>sets.map(x=>Number(x[i])).join(' | '));break;
