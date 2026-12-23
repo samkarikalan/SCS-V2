@@ -90,19 +90,19 @@ function bind(host,options){
  const label=options.state?._scsEventFormat==='team'?'Sub-club':'Sub-event';
  let creating=false;
  let busy=false,ready=null,directoryReady=false,directoryParent='',directoryName='',previousClub='';
- const allowed=()=>box.isConnected&&options.isCurrent()&&host.dataset.tournamentMode!=='viewer'&&!!grant&&grant();
- const check=()=>{if(!allowed())throw Error('This event is no longer editable. Reopen Players and Teams.');};
- const freeze=on=>{busy=on;box.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=on||el.hasAttribute('data-editor-disabled');});if(!on){const blocked=!directoryReady||!allowed();preview.disabled=blocked||creating||!clubSelect.value;clubSelect.disabled=blocked;q('[data-bulk-new]').disabled=blocked;}};
+ const allowed=()=>box.isConnected&&options.isCurrent()&&host.dataset.tournamentMode!=='viewer'&&grant?.current?.()===true;
+ const check=()=>{if(!allowed())throw Error('Tournament, event or sign-in changed. Reopen Players and Teams.');};
+ const checkEdit=()=>{check();if(!grant())throw Error('Event editing access changed. No additional players were registered. Confirm again.');};
+ const freeze=on=>{busy=on;box.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=on||el.hasAttribute('data-editor-disabled');});if(!on){const blocked=!directoryReady||!allowed();preview.disabled=blocked||creating||!clubSelect.value;clubSelect.disabled=blocked;q('[data-bulk-new]').disabled=blocked;input.disabled=blocked;q('[data-bulk-clear]').disabled=blocked;}};
  const invalidate=()=>{ready=null;results.replaceChildren();};
  open.onclick=async()=>{
   if(busy)return;
   panel.hidden=!panel.hidden;open.setAttribute('aria-expanded',String(!panel.hidden));
   if(panel.hidden){if(creating)closeCreate(previousClub);return;}
   if(directoryReady&&allowed())return;
-  directoryReady=false;freeze(true);status.textContent='Checking editing access…';
+  directoryReady=false;freeze(true);status.textContent='Loading sub-events…';
   try{
-   if(!grant?.prepare||!await grant.prepare())throw Error('Editing access could not be confirmed. Reopen Bulk Registration to retry.');
-   check();status.textContent='Loading clubs…';const {parent,clubs}=await loadDirectory();check();directoryParent=String(parent.id);directoryName=parent.name;
+   check();const {parent,clubs}=await loadDirectory();check();directoryParent=String(parent.id);directoryName=parent.name;
    clubSelect.innerHTML=clubOptions(parent,clubs,label);
    if(clubs.length===1)clubSelect.value=String(clubs[0].id);
    previousClub=clubSelect.value;directoryReady=true;status.textContent='';updateTarget();
@@ -110,11 +110,11 @@ function bind(host,options){
  };
  function closeCreate(selection){
   creating=false;createPanel.hidden=true;createName.value='';createPassword.value='';createStatus.textContent='';
-  clubSelect.value=selection||'';previousClub=clubSelect.value;preview.disabled=!clubSelect.value;updateTarget();
+  clubSelect.value=selection||'';previousClub=clubSelect.value;preview.disabled=!directoryReady||!allowed()||!clubSelect.value;updateTarget();
  }
  function updateTarget(){q('[data-bulk-target]').textContent=clubSelect.value?'Register players under '+clubSelect.selectedOptions[0].textContent:'Select or create a '+label.toLowerCase()+' first.';}
  clubSelect.onchange=()=>{if(busy)return;invalidate();status.textContent='';closeCreate(clubSelect.value);};
- q('[data-bulk-new]').onclick=()=>{if(busy||!directoryReady)return;if(!allowed()){status.textContent='Editing access changed. Reopen Bulk Registration to retry.';freeze(false);return;}invalidate();creating=true;previousClub=clubSelect.value;createParent.textContent='Under '+directoryName;createStatus.textContent='';createPanel.hidden=false;preview.disabled=true;createName.focus();};
+ q('[data-bulk-new]').onclick=()=>{if(busy||!directoryReady)return;if(!allowed()){status.textContent='Tournament, event or sign-in changed. Reopen Bulk Registration.';freeze(false);return;}invalidate();creating=true;previousClub=clubSelect.value;createParent.textContent='Under '+directoryName;createStatus.textContent='';createPanel.hidden=false;preview.disabled=true;createName.focus();};
  q('[data-bulk-create-cancel]').onclick=()=>{if(!busy)closeCreate(previousClub);};
  q('[data-bulk-create-confirm]').onclick=async()=>{
   if(busy||!creating)return;
@@ -131,11 +131,11 @@ function bind(host,options){
    // The verified create response is sufficient to select the new club even if a fresh list request fails.
    // Preview performs a fresh scoped roster lookup before any player registration.
    const clubs=[...before.clubs,created].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
-   clubSelect.innerHTML=clubOptions(before.parent,clubs,label);closeCreate(String(created.id));
+   clubSelect.innerHTML=clubOptions(before.parent,clubs,label);directoryReady=true;closeCreate(String(created.id));
    status.textContent=created.name+' created and selected. Preview '+(size===1?'Players':'Teams')+' to continue.';
   }catch(e){
    if(created){directoryReady=false;closeCreate('');status.textContent=label+' created. Reopen Bulk Registration to refresh the list.';}
-   else {createStatus.textContent=e.message||String(e);directoryReady=false;}
+   else {createStatus.textContent=e.message||String(e);}
   }finally{createPassword.value='';freeze(false);}
  };
  input.oninput=()=>{invalidate();status.textContent='';q('[data-bulk-count]').textContent=input.value.split(/\r?\n/).filter(line=>{const p=line.split(/[/／]/);return p.length===size&&p.every(n=>n.trim());}).length+' '+(size===1?'players':'teams')+' entered';};
@@ -166,32 +166,33 @@ function bind(host,options){
   if(clubSelect.value!==clubId){invalidate();status.textContent='Club changed. Preview again.';return;}
   const settings=current.p.missing.map((name,i)=>({name,gender:q('[data-bulk-gender="'+i+'"]')?.value||q('[data-bulk-default-gender]')?.value,level:Number(q('[data-bulk-level="'+i+'"]')?.value||q('[data-bulk-default-level]')?.value)}));
   if(settings.length&&(!password||!current.directory.clubs.some(c=>String(c.id)===clubId)||settings.some(s=>!['Male','Female'].includes(s.gender)||!Number.isInteger(s.level)||s.level<1||s.level>5))){status.textContent='Select a sub-club, enter the default password, and confirm gender and level for all new players.';return;}
-  freeze(true);status.textContent='Verifying registration…';
+  freeze(true);status.textContent='Verifying event editing access…';
   try{
-   check();let fresh=await loadRoster(clubId);check();
+   check();if(!grant?.prepare||!await grant.prepare())throw Error('Event editing access was not confirmed. No players were registered.');
+   checkEdit();status.textContent='Verifying registration…';let fresh=await loadRoster(clubId);checkEdit();
    if(JSON.stringify(options.teams())!==current.signature||String(fresh.parent.id)!==String(current.directory.parent.id))throw Error('Event or club changed. Preview again.');
    let p=plan(current.pairs,options.teams(),fresh.roster,clubId,size);mergeDetails(options.selected(),p.records);
    // A missing name may have been registered since preview. Reuse it; never replace a previously resolved ID.
    if(current.p.records.some(r=>!p.records.some(n=>key(n.player)===key(r.player)&&String(n.playerId)===String(r.playerId)))||p.missing.some(n=>!settings.some(s=>key(s.name)===key(n))))throw Error('Registered player identities changed. Preview again before confirming.');
    if(settings.length&&!fresh.clubs.some(c=>String(c.id)===clubId))throw Error('Registration sub-club is no longer available.');
    for(const s of settings.filter(s=>p.missing.some(n=>key(n)===key(s.name)))){
-    check();if(JSON.stringify(options.teams())!==current.signature)throw Error('Event teams changed. Preview again.');
+    checkEdit();if(JSON.stringify(options.teams())!==current.signature)throw Error('Event teams changed. Preview again.');
     status.textContent='Registering '+s.name+'…';
     attempted=true;
     const response=await window.scsTournamentRosterV2('register',{clubId,password,name:s.name,gender:s.gender,level:s.level,rating:1});
     if(response?.duplicate){
-     const refreshed=await loadRoster(clubId);check();
+     const refreshed=await loadRoster(clubId);checkEdit();
      if(String(refreshed.parent.id)!==String(current.directory.parent.id)||!refreshed.roster.some(r=>key(r.player)===key(s.name)))throw Error('Could not verify existing player '+s.name+'. Preview again.');
     }else if(!response?.id)throw Error('Could not confirm registration of '+s.name+'. Preview again.');
     else registered++;
    }
    if(settings.length)fresh=await loadRoster(clubId);
-   check();if(JSON.stringify(options.teams())!==current.signature||String(fresh.parent.id)!==String(current.directory.parent.id))throw Error('Event or club changed. Preview again.');
+   checkEdit();if(JSON.stringify(options.teams())!==current.signature||String(fresh.parent.id)!==String(current.directory.parent.id))throw Error('Event or club changed. Preview again.');
    p=plan(current.pairs,options.teams(),fresh.roster,clubId,size);
    if(current.p.records.some(r=>!p.records.some(n=>key(n.player)===key(r.player)&&String(n.playerId)===String(r.playerId))))throw Error('Registered player identities changed. Preview again.');
    if(p.missing.length)throw Error('Some registrations could not be verified. Preview again.');
    const selected=mergeDetails(options.selected(),p.records);
-   await options.apply(p.additions,selected,p.records);
+   checkEdit();await options.apply(p.additions,selected,p.records);
   }catch(e){invalidate();status.textContent=(e.message||String(e))+(attempted?' Some player registrations may already be saved ('+registered+' confirmed). Preview again to reuse them.':'');}
   finally{freeze(false);}
  }

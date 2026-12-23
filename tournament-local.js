@@ -22,12 +22,12 @@ async function ensure(state){if(window.SCSTournamentEntry?.allowsState?.(state)=
 function rootVisible(root){return root?.isConnected&&!root.hidden&&root.getClientRects().length>0&&getComputedStyle(root).display!=='none';}
 function view(state,root){if(window.SCSSportContext?.appModule==='scoreboard'||!root)return;const target=identity(state);if(!target)return;homePage=null;current={...target,root};root._scsEditorContext={...target};const entry=entryFor(state);queueMicrotask(()=>window.SCSTournamentCourts?.mountEventIassign?.(root,state));enabled().then(async()=>{if(capability){await check(entry);await autoCurrent();window.SCSTournamentCourts?.mountEventIassign?.(root,state);}}).catch(e=>{entry.message=e.message;paint();});paint();}
 function home(root,scopes){if(window.SCSSportContext?.appModule==='scoreboard')return;homePage={root,scopes:scopes.filter(x=>identity(x.state))};const first=homePage.scopes[0];if(!first)return;current={...identity(first.state),root};for(const item of homePage.scopes)entryFor(item.state);mountPasswords();enabled().then(async()=>{if(!capability)return;mountPasswords();for(const item of homePage?.scopes||[]){const entry=entryFor(item.state);if(entry&&!entry.flight)try{await check(entry);}catch(e){entry.message=e.message;}}}).then(autoCurrent).catch(()=>{});paint();}
-function targetFor(node){const bulk=node.closest?.('.scs-bulk-doubles');if(bulk)return bulk._scsEditorContext||null;const picker=node.closest?.('.scs-api-player-selector');if(picker?._scsEditorContext)return picker._scsEditorContext;if(homePage&&rootVisible(homePage.root)){const card=node.closest('[data-event-card-id],[data-editor-event-id]'),id=card?.dataset.eventCardId||card?.dataset.editorEventId;return homePage.scopes.find(x=>id&&String(x.eventId)===String(id))||homePage.scopes[0];}return current;}
+function targetFor(node){const picker=node.closest?.('.scs-api-player-selector');if(picker?._scsEditorContext)return picker._scsEditorContext;if(homePage&&rootVisible(homePage.root)){const card=node.closest('[data-event-card-id],[data-editor-event-id]'),id=card?.dataset.eventCardId||card?.dataset.editorEventId;return homePage.scopes.find(x=>id&&String(x.eventId)===String(id))||homePage.scopes[0];}return current;}
 function localDraft(state){return window.SCSTournamentLocal?.isLocalDraft?.(state)===true;}
 function passwordEditor(entry){const o=owner();return !!entry&&!entry.deleted&&!entry.userViewOnly&&!viewerChoices.has(entry.key)&&entry.account===o?.account&&entry.club===o?.club&&!!accessFor(entry);}
 function isLocked(entry){if(entry?.deleted||entry?.userViewOnly||viewerChoices.has(entry?.key))return true;if(passwordEditor(entry))return false;if(entry&&localDraft({...entry.state,_scsCloudTournamentId:entry.id})&&(!passwords||entry.state._scsMainTournament))return false;if(passwords)return true;return capability!==false&&(!entry?.owned||!entry.ready||entry.rebasing||entry.expires<=Date.now());}
 
-function mutating(node){if(node.closest('[data-master-assignment-controls],[data-master-assignment-action],[data-progress-view-controls],[data-password-controls],[data-access-dialog],[data-editor-home-control]'))return false;if(node.matches('[data-select-event-card],[data-open-event-stage],[data-rev1-open],[role="tab"],nav button,[data-editor-action],[data-editor-home-control]'))return false;if(node.matches('input,textarea,[contenteditable]'))return true;if(node.matches('select'))return !node.matches('[data-results-group-select],[data-assignment-event],[data-match-status-filter],[data-subclub]');if(node.matches('[data-courts],[data-event-courts],[data-choose],[data-choose-court],[data-assign],[data-start-match],.scs-match-action-courts button,[data-start],[data-approve],[data-add-event],[data-config],[data-slot],[data-team-remove],[data-remove],[data-tournament-assign],[data-save-tournament-courts],[data-player-toggle],[data-player-done]'))return true;if(/\bAssign\s*\+\s*Start\b/i.test(node.textContent||''))return true;return /^(save|delete|edit|remove|add|create|generate|start|approve|assign|reassign|unassign|mark winner|submit result|apply scoring|clear|reset|confirm|finish|complete|build|auto.assign|shuffle|set password|change password|import)\b/i.test((node.textContent||'').trim().replace(/^[^A-Za-z]+/,''));}
+function mutating(node){if(node.closest('.scs-bulk-doubles'))return false;if(node.closest('[data-master-assignment-controls],[data-master-assignment-action],[data-progress-view-controls],[data-password-controls],[data-access-dialog],[data-editor-home-control]'))return false;if(node.matches('[data-select-event-card],[data-open-event-stage],[data-rev1-open],[role="tab"],nav button,[data-editor-action],[data-editor-home-control]'))return false;if(node.matches('input,textarea,[contenteditable]'))return true;if(node.matches('select'))return !node.matches('[data-results-group-select],[data-assignment-event],[data-match-status-filter],[data-subclub]');if(node.matches('[data-courts],[data-event-courts],[data-choose],[data-choose-court],[data-assign],[data-start-match],.scs-match-action-courts button,[data-start],[data-approve],[data-add-event],[data-config],[data-slot],[data-team-remove],[data-remove],[data-tournament-assign],[data-save-tournament-courts],[data-player-toggle],[data-player-done]'))return true;if(/\bAssign\s*\+\s*Start\b/i.test(node.textContent||''))return true;return /^(save|delete|edit|remove|add|create|generate|start|approve|assign|reassign|unassign|mark winner|submit result|apply scoring|clear|reset|confirm|finish|complete|build|auto.assign|shuffle|set password|change password|import)\b/i.test((node.textContent||'').trim().replace(/^[^A-Za-z]+/,''));}
 function unlock(node,was){if(node.isConnected&&'disabled'in node&&node.disabled&&!was.disabled)node.disabled=false;node.removeAttribute('data-editor-disabled');if(was.title===null)node.removeAttribute('title');else node.setAttribute('title',was.title);if(was.aria===null)node.removeAttribute('aria-label');else node.setAttribute('aria-label',was.aria);node.querySelector('[data-editor-lock-icon]')?.remove();}
 function restore(){for(const [node,was] of disabled)unlock(node,was);disabled.clear();}
 function refreshControls(item){let hosts=[...item.element.querySelectorAll('[data-open-event-stage]')];if(!item.eventId){const overview=current.root.querySelector('[data-rev1-open="overview"]');hosts=overview?[overview]:[];}item.element.querySelector('[data-editor-access-toolbar]')?.remove();return hosts.map(host=>{let wrap=host.parentElement;if(!wrap?.hasAttribute('data-editor-refresh-wrap')){wrap=document.createElement('div');wrap.dataset.editorRefreshWrap='';wrap.style.cssText='position:relative;width:100%;min-width:0;box-sizing:border-box';host.before(wrap);wrap.append(host);}wrap.querySelector(':scope > [data-editor-action="refresh"]')?.remove();let status=wrap.querySelector('[data-editor-refresh-status]');if(!status){status=document.createElement('small');status.dataset.editorRefreshStatus='';status.setAttribute('role','status');status.style.cssText='display:none;padding:6px 2px;color:#ffd08a;font:13px/1.4 system-ui';wrap.append(status);}const copy=host.querySelector('.scs-event-stage-copy');if(!copy&&host.style.paddingInlineEnd!=='0px')host.style.paddingInlineEnd='0';return {host,refresh:document.createElement('button'),status};});}
@@ -168,44 +168,66 @@ function bindPlayerSelector(modal,root,state){
  const canEdit=()=>{const o=owner(),t=modal._scsEditorContext;if(root?.dataset.tournamentMode==='viewer'&&!passwordEditor(t&&entries.get(t.key)))return false;if(!t)return capability===false;const entry=entries.get(t.key);if(passwordEditor(entry))return true;return t.account===o?.account&&t.club===o?.club&&!isLocked(entries.get(t.key));};
  return canEdit;
 }
-// Bulk registration is mounted during Assist rendering, before the local
-// event identity may be restored. Never borrow another page's editor context.
+// Club directory access and sub-club creation use the roster API's own
+// session/club/password policies. Event access is checked before applying
+// a registration to the selected event, not before reading the directory.
 function bindBulkPlayerSelector(modal,root,options){
- const {parent,event,isCurrent,getState}=options,initial=owner(),selection=window.SCSTournamentEntry?.active?.();
- const parentIds=new Set([parent?._scsClientTournamentId,parent?.id,parent?._scsCloudTournamentId].filter(Boolean).map(String));
+ const {parent,event,isCurrent,getState}=options,initial=owner(),session=_getLocalToken(),selection=window.SCSTournamentEntry?.active?.();
  const eventId=String(event?.id||'');let verified=null;
+ const parentIds=()=>new Set([parent?._scsClientTournamentId,parent?.id,parent?._scsCloudTournamentId].filter(Boolean).map(String));
  function currentScope(){
   const o=owner(),active=window.SCSTournamentEntry?.active?.();
-  return !!initial&&o?.account===initial.account&&o?.club===initial.club&&active===selection&&
-   (!active||active.role==='admin'&&window.SCSTournamentEntry.forParent(parent)===active)&&
-   root?.dataset.tournamentMode!=='viewer'&&modal.isConnected&&isCurrent()&&
-   !!eventId&&parentIds.size>0&&parent?.events?.some(e=>String(e.id)===eventId);
+  return !!initial&&o?.account===initial.account&&o?.club===initial.club&&_getLocalToken()===session&&active===selection&&
+   active?.role!=='event'&&root?.dataset.tournamentMode!=='viewer'&&modal.isConnected&&isCurrent();
  }
+ function eventScope(){
+  const active=window.SCSTournamentEntry?.active?.();
+  return currentScope()&&(!active||active.role==='admin'&&window.SCSTournamentEntry.forParent(parent)===active)&&
+   !!eventId&&parentIds().size>0&&parent?.events?.some(e=>String(e.id)===eventId);
+ }
+ function assertCurrent(){if(!eventScope())throw error('Tournament, event or sign-in changed. Return to Tournament Setup and reopen this event.','BULK_CONTEXT_CHANGED');}
  function matches(state){
-  const id=state?._scsCourtPoolEventId||state?._scsGroupEventId||state?._scsKoEventId||state?._scsClientTournamentId;
-  const ref=state?._scsParentTournamentId||state?._scsKoMainId||state?._scsTeamMainId;
-  return !!state?._scsCloudTournamentId&&!state._scsMainTournament&&String(id)===eventId&&parentIds.has(String(ref))&&window.SCSTournamentEntry?.allowsState?.(state)!==false;
+  const ids=[state?._scsCourtPoolEventId,state?._scsGroupEventId,state?._scsKoEventId,state?._scsClientTournamentId].filter(Boolean).map(String);
+  const refs=[state?._scsParentTournamentId,state?._scsKoMainId,state?._scsTeamMainId].filter(Boolean).map(String);
+  return !!state?._scsCloudTournamentId&&!state._scsMainTournament&&state._scsGroupKnockoutStage==null&&ids.includes(eventId)&&refs.some(ref=>parentIds().has(ref))&&window.SCSTournamentEntry?.allowsState?.(state)!==false;
  }
  const canEdit=()=>{
-  if(!currentScope()||!verified||!matches(verified))return false;
+  if(!eventScope()||!verified||!matches(verified))return false;
   const target=identity(verified),entry=target&&entries.get(target.key);
   return !!entry&&passwordEditor(entry);
  };
+ canEdit.current=currentScope;
  canEdit.prepare=async()=>{
-  if(!currentScope())return false;
-  await enabled();
-  if(!passwords||!currentScope())return false;
-  await window.SCSTournamentLocal.settled();
-  if(!currentScope())return false;
+  assertCurrent();await enabled();assertCurrent();
+  if(!passwords)throw error('Tournament password service is unavailable. No players were registered.','BULK_PASSWORD_SERVICE');
+  await window.SCSTournamentLocal.settled();assertCurrent();
   let state=window.SCSTournamentLocal.playerEditorState(getState());
-  if(!matches(state))state=await window.SCSTournamentLocal.ensureEvent(parent,event);
-  if(!currentScope()||!matches(state))return false;
+  // Reuse the same verified event resolution as opening Assist, including
+  // unpublished drafts. Do not use a stale root/other event as a substitute.
+  if(!matches(state))state=await window.SCSTournamentLocal.ensureEvent(parent,event,{openSelected:true});
+  assertCurrent();
+  if(!matches(state))throw error('Could not verify this event’s saved identity. Reopen the event from Tournament Setup.','BULK_EVENT_ID');
   const entry=entryFor(state);
-  if(!entry||entry.deleted||entry.userViewOnly||viewerChoices.has(entry.key))return false;
-  if(!passwordEditor(entry)&&!await resumePage(state))return false;
-  if(!currentScope()||!passwordEditor(entry))return false;
-  verified=state;modal._scsEditorContext={...identity(state)};paint();
-  return canEdit();
+  if(!entry||entry.deleted)throw error('This event is no longer available.','BULK_EVENT_DELETED');
+  // If the event grant is missing, verify the existing tournament admin
+  // grant against the exact event. The Worker decides whether it applies.
+  if(!passwordEditor(entry)){
+   const admin=entryFor(parent);
+   if(admin&&selection?.role==='admin'){
+    if(!accessFor(admin)?.admin&&(!await enterAccess(admin,true,true)||!accessFor(admin)?.admin))throw error('Tournament admin access was not confirmed. No players were registered.','BULK_ADMIN_ACCESS');
+    assertCurrent();
+    const g=accessFor(admin);
+    const info=await accessCall(entry,'status','',g.accessToken);assertCurrent();
+    if(info.authorized){
+     entry.scope=info.scope||entry.scope;
+     entry.userViewOnly=false;viewerChoices.delete(entry.key);
+    }
+   }
+   if(!passwordEditor(entry)&&!await enterAccess(entry,false,true))throw error('Event editing access was not confirmed. No players were registered.','BULK_EVENT_ACCESS');
+  }
+  assertCurrent();
+  if(!passwordEditor(entry))throw error('Event editing access could not be verified. No players were registered.','BULK_EVENT_ACCESS');
+  verified=state;modal._scsEditorContext={...identity(state)};return canEdit();
  };
  return canEdit;
 }
