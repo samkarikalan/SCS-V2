@@ -1316,8 +1316,8 @@ async function scsTournamentRegisterLoadClubs(){
    const c=rows.find(x=>x.id===select.value);
    window.__scsTournamentRegistrationClub=c?{id:c.id,name:c.name}:null;
    window.__scsTournamentPreferredSubclub=c?.id||null;
-   const label=document.getElementById('scsTournamentRegisterTargetLabel');
-   if(label)label.textContent=c?.name||'Select a '+label.toLowerCase()+' above';
+   const targetLabel=document.getElementById('scsTournamentRegisterTargetLabel');
+   if(targetLabel)targetLabel.textContent=c?.name||'Select a '+label.toLowerCase()+' above';
    root.querySelector('#scsTournamentRegMessage').textContent=c?'Registering to '+c.name:rows.length?'Select a '+label.toLowerCase()+' before registering.':'No '+label.toLowerCase()+'s yet. Create one above.';
   };
   select.onchange=sync;sync();
