@@ -1982,22 +1982,24 @@ JOIN CLUB PAGE -- Viewer mode tile & full page
 ══════════════════════════════════════════════ */
 
 /* Called every time home screen opens -- show/hide tile, refresh status */
-async function vclSetActiveClub(clubId, clubName) {
-try { await window.SCSClubSport?.ensure(clubId); } catch(error) { alert(error.message); return false; }
-if (typeof setMyClub === 'function') setMyClub(clubId, clubName);
-// The Clubs page owns the centralized app selection. An explicit switch here
-// updates both manager workspaces as well; background manager restoration does
-// not get to overwrite this choice.
-if (typeof syncRoundAndSlotManagerClub === 'function') syncRoundAndSlotManagerClub(clubId, clubName);
-localStorage.setItem('kbrr_club_mode', 'user');
-// Sync players from the newly active club
-if (typeof syncToLocal === 'function') syncToLocal();
-// Refresh join club tile first to re-render active highlight immediately
-await homeRefreshJoinClubTile();
-// Then refresh full home screen -- updates My Card rating to active club
-if (typeof homeRefreshScreen === 'function') await homeRefreshScreen();
-// Also update profile button in top bar
-if (typeof updateProfileBtn === 'function') updateProfileBtn();
+async function vclSetActiveClub(clubId, clubName, selectionContext) {
+  await window.SCSClubSport?.ensure(clubId);
+  // A card rendered for a previous account/session must never switch this one.
+  if (!jcClubSelectionCurrent(selectionContext)) throw Error('Your login changed. Reopen My Clubs.');
+  if (typeof setMyClub !== 'function') throw Error('Club selection is unavailable.');
+  setMyClub(clubId, clubName);
+  if (typeof syncRoundAndSlotManagerClub === 'function') syncRoundAndSlotManagerClub(clubId, clubName);
+  localStorage.setItem('kbrr_club_mode', 'user');
+  // The selection is committed locally. Refresh existing views without waiting
+  // for the network before showing the active tick.
+  void (async function(){
+    if (typeof syncToLocal === 'function') Promise.resolve(syncToLocal()).catch(function(){});
+    await homeRefreshJoinClubTile();
+    if (!jcClubSelectionCurrent(selectionContext) || String(getMyClub()?.id||'')!==String(clubId)) return;
+    if (typeof homeRefreshScreen === 'function') await homeRefreshScreen();
+    if (jcClubSelectionCurrent(selectionContext) && String(getMyClub()?.id||'')===String(clubId) && typeof updateProfileBtn === 'function') updateProfileBtn();
+  })().catch(function(){});
+  return true;
 }
 
 /* ── QC dot indicators ── */
@@ -2168,30 +2170,46 @@ function clubsPageCreateClub() {
   }
 }
 
+// Selections must originate from the authenticated My Clubs snapshot, not
+// from arbitrary club IDs or pending join requests.
+var jcClubSelectionContexts = new WeakMap();
+var jcClubSelectionBusy = false;
+function jcClubSelectionCurrent(context) {
+  return !!(context && context.token && authGetUser()?.id===context.accountId && _getLocalToken()===context.token);
+}
 async function jcActivateClub(row) {
-  var id   = row.getAttribute('data-cid');
+  var context = jcClubSelectionContexts.get(row);
+  if (!jcClubSelectionCurrent(context)) { alert('Your login changed. Reopen My Clubs.'); return; }
+  if (jcClubSelectionBusy || !row.isConnected) return;
+  var id = row.getAttribute('data-cid');
   var name = row.getAttribute('data-cname');
-  if (!id) return;
-  try { await window.SCSClubSport?.ensure(id); } catch(error) { alert(error.message); return; }
-  // Update all rows instantly
-  document.querySelectorAll('.jc-club-item').forEach(function(r) {
-    var rid         = r.getAttribute('data-cid');
-    var isNowActive = rid === id;
-    var badge       = r.querySelector('.jc-club-badge');
-    r.classList.toggle('jc-selected', isNowActive);
-    r.querySelector('.jc-club-icon').textContent = isNowActive ? '✓' : '›';
-    if(badge&&r.dataset.managementRole){
-      badge.className='jc-club-badge jc-badge-active';badge.style.background='';badge.style.color='';badge.textContent=r.dataset.managementRole==='owner'?(t('scsOwner')||'Owner'):'Admin';
-    }else if (badge) {
-      badge.style.background = '';
-      badge.style.color = '';
-      badge.className = isNowActive ? 'jc-club-badge jc-badge-active' : 'jc-club-badge jc-badge-member';
-      badge.textContent = isNowActive ? (t('active')||'Active') : (t('badgeMember')||'Member');
-    }
-    if (isNowActive) { r.removeAttribute('onclick'); r.style.cursor = ''; }
-    else { r.setAttribute('onclick', 'jcActivateClub(this)'); r.style.cursor = 'pointer'; }
-  });
-  if (typeof vclSetActiveClub === 'function') vclSetActiveClub(id, name);
+  if (!id || id!==context.clubId) return;
+  jcClubSelectionBusy = true;
+  try {
+    // Owners, verified managers and approved members all use this same path.
+    // No additional club password, player membership or role grant is created.
+    if (!await vclSetActiveClub(id, name, context)) return;
+    if (!jcClubSelectionCurrent(context) || String(getMyClub()?.id||'')!==id) return;
+    document.querySelectorAll('.jc-club-item').forEach(function(r) {
+      if (!jcClubSelectionCurrent(jcClubSelectionContexts.get(r))) return;
+      var isNowActive = r.getAttribute('data-cid') === id;
+      var badge = r.querySelector('.jc-club-badge');
+      r.classList.toggle('jc-selected', isNowActive);
+      var icon = r.querySelector('.jc-club-icon');
+      if (icon) icon.textContent = isNowActive ? '✓' : '›';
+      if(badge&&r.dataset.managementRole){
+        badge.className='jc-club-badge jc-badge-active';badge.style.background='';badge.style.color='';badge.textContent=r.dataset.managementRole==='owner'?(t('scsOwner')||'Owner'):'Admin';
+      }else if (badge) {
+        badge.style.background = '';
+        badge.style.color = '';
+        badge.className = isNowActive ? 'jc-club-badge jc-badge-active' : 'jc-club-badge jc-badge-member';
+        badge.textContent = isNowActive ? (t('active')||'Active') : (t('badgeMember')||'Member');
+      }
+      if (isNowActive) { r.removeAttribute('onclick'); r.style.cursor = ''; }
+      else { r.setAttribute('onclick', 'jcActivateClub(this)'); r.style.cursor = 'pointer'; }
+    });
+  } catch(error) { alert(error.message || 'Could not select the club. Please retry.'); }
+  finally { jcClubSelectionBusy = false; }
 }
 
 function jcEscapeHtml(value) {
@@ -2324,8 +2342,12 @@ return;
 }
 
 try {
+const selectionToken = _getLocalToken();
 const snap = await window.scsV2MyClubs(user.id);
-if(authGetUser()?.id !== user.id)return;
+if(!jcClubSelectionCurrent({accountId:user.id,token:selectionToken}))return;
+// The authenticated snapshot already includes sport metadata; no extra lookup
+// is needed when selecting a club that was just displayed.
+window.SCSClubSport?.remember(snap.clubs);
 const label=document.getElementById('clubsAccountName');
 const avatar=document.getElementById('clubsAccountAvatar');
 if(snap.profile.nickname){
@@ -2361,7 +2383,7 @@ var html = '', ownedHtml = '';
 // Member clubs — tick on active, tap others to activate
 (memberships || []).forEach(function(m) {
   var cname    = clubMap[m.club_id] || m.club_id;
-  var isActive = m.club_id === activeClubId2;
+  var isActive = String(m.club_id) === String(activeClubId2);
   var icon     = isActive ? '✓' : '›';
   var badge    = isActive
     ? '<span class="jc-club-badge jc-badge-active">' + (t('active')||'Active') + '</span>'
@@ -2386,7 +2408,8 @@ var html = '', ownedHtml = '';
 
 clubs.filter(function(c){return managedIds.has(String(c.id)) && !(memberships||[]).some(function(m){return String(m.club_id)===String(c.id)})}).forEach(function(c){
   var owner=ownedIds.has(String(c.id));
-  ownedHtml += '<div class="jc-club-row jc-club-item" data-cid="'+jcEscapeHtml(c.id)+'" data-cname="'+jcEscapeHtml(c.name)+'"><div class="jc-club-icon">›</div><div class="jc-club-info"><div class="jc-club-name">'+jcEscapeHtml(c.name)+'</div><div class="jc-club-nick">'+(owner?jcEscapeHtml(t('scsClubOwner')):'Club login')+'</div></div><div class="jc-club-actions"><span class="jc-club-badge jc-badge-active">'+(owner?jcEscapeHtml(t('scsOwner')):'Admin')+'</span></div></div>';
+  var isActive=String(c.id)===String(activeClubId2);
+  ownedHtml += '<div class="jc-club-row jc-club-item'+(isActive?' jc-selected':'')+'"'+(isActive?'':' style="cursor:pointer" onclick="jcActivateClub(this)"')+' data-cid="'+jcEscapeHtml(c.id)+'" data-cname="'+jcEscapeHtml(c.name)+'"><div class="jc-club-icon">'+(isActive?'✓':'›')+'</div><div class="jc-club-info"><div class="jc-club-name">'+jcEscapeHtml(c.name)+'</div><div class="jc-club-nick">'+(owner?jcEscapeHtml(t('scsClubOwner')):'Club login')+'</div></div><div class="jc-club-actions"><span class="jc-club-badge jc-badge-active">'+(owner?jcEscapeHtml(t('scsOwner')):'Admin')+'</span></div></div>';
 });
 
 // Pending clubs
@@ -2409,6 +2432,13 @@ pendingIds.forEach(function(cid) {
 inner.innerHTML = html || '<div class="jc-empty">' + t('noClubsYet') + '</div>';
 if (ownedInner) ownedInner.innerHTML = ownedHtml || '<div class="jc-empty">You do not manage any clubs yet.</div>';
 if(ownedInner)ownedInner.querySelectorAll('.jc-club-item[data-cid]').forEach(function(card){card.dataset.managementRole=ownedIds.has(String(card.dataset.cid))?'owner':'admin';});
+// Bind only the approved, rendered club cards to this verified login.
+[inner,ownedInner].forEach(function(host){
+  if(!host)return;
+  host.querySelectorAll('.jc-club-item[data-cid]').forEach(function(card){
+    jcClubSelectionContexts.set(card,{accountId:user.id,token:selectionToken,clubId:String(card.dataset.cid)});
+  });
+});
 window.SCSClubSport?.decorate(inner,clubs,ownedIds);
 window.SCSClubSport?.decorate(ownedInner,clubs,ownedIds);
 // Approval actions require a separate verified server route.
