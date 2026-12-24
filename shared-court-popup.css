@@ -20,3 +20,15 @@
 .scs-scoring-password-controls input{min-width:0;width:100%;padding:10px;border:1px solid #888;border-radius:7px;background:var(--card-bg,#fff);color:var(--text-color,#222)}
 .scs-scoring-password-buttons{display:flex;flex-wrap:wrap;gap:8px}
 .scs-scoring-password-buttons button{padding:8px 12px;border-radius:7px;border:1px solid #888;background:transparent;color:inherit}
+
+/* Rev151: optional, match-specific scoring rules inside the existing court picker. */
+.scs-match-rule-override{display:block;border:1px solid #6382b1;border-radius:11px;padding:12px;margin:12px 0}
+.scs-match-rule-override summary{font-weight:650;cursor:pointer;line-height:1.4;overflow-wrap:anywhere}
+.scs-match-rule-override label{display:grid;gap:5px;min-width:0;font-size:.88rem}
+.scs-match-rule-override>label{margin:12px 0}
+.scs-match-rule-override input,.scs-match-rule-override select{box-sizing:border-box;width:100%;min-width:0;padding:9px;border:1px solid #6382b1;border-radius:8px;background:#15253e;color:#f5f7ff;font:inherit}
+.scs-match-rule-row{display:grid;align-items:end;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:8px;margin:10px 0}
+.scs-match-rule-row[hidden]{display:none!important}
+.scs-match-rule-row strong{padding-bottom:10px;white-space:nowrap}
+.scs-match-rule-override>button{padding:8px 10px;margin:4px 0;border:1px solid #6382b1;border-radius:8px;background:transparent;color:inherit;font:inherit}
+.scs-match-rule-override small{display:block;color:#bdcde7;line-height:1.4;margin-top:8px}

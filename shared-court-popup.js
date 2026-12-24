@@ -24,6 +24,34 @@ function open(opts){
  const h=document.createElement('h3');h.textContent=o.startOnAssign?'Assign + Start':(typeof t === 'function' ? t('scsAssignCourt') : "Assign Court");head.appendChild(h);
  const x=document.createElement('button');x.type='button';x.textContent='×';x.setAttribute('aria-label','Close');x.onclick=()=>close();;head.appendChild(x);modal.appendChild(head);
  const subtitle=document.createElement('p');subtitle.textContent=String(o.title||'');modal.appendChild(subtitle);
+ // Optional, match-only override. Unchanged fields use the existing assignment defaults.
+ let readOverride=()=>undefined;
+ if(window.ScsApi?.events?.validScoringRules?.(o.scoringRules)){
+  const original=JSON.parse(JSON.stringify(o.scoringRules)),panel=document.createElement('details');
+  panel.className='scs-match-rule-override';
+  const summary=document.createElement('summary');panel.append(summary);
+  const label=document.createElement('label');label.textContent='Match format';
+  const count=document.createElement('select');
+  for(const n of [1,3]){const opt=document.createElement('option');opt.value=String(n);opt.textContent=n===1?'1 set':'Best of 3 sets';count.append(opt);}
+  count.value=String(original.matchSets);label.append(count);panel.append(label);
+  const inputs=[];
+  for(let i=0;i<3;i++){
+   const r=original.setRules[i]||original.setRules[0],row=document.createElement('div');row.className='scs-match-rule-row';
+   const title=document.createElement('strong');title.textContent='Set '+(i+1);row.append(title);
+   const pair=['win','max'].map((key,j)=>{const l=document.createElement('label');l.textContent=j?'Maximum':'Points to win';const field=document.createElement('input');field.type='number';field.min='1';field.step='1';field.inputMode='numeric';field.value=String(r[key]);l.append(field);row.append(l);return field;});
+   inputs.push({row,win:pair[0],max:pair[1]});panel.append(row);
+  }
+  const reset=document.createElement('button');reset.type='button';reset.textContent='Use event default';panel.append(reset);
+  const note=document.createElement('small');note.textContent='Changes apply to this match only. Win by 2 up to the maximum; equal values mean first-to scoring.';panel.append(note);
+  const getRules=()=>({...original,matchSets:Number(count.value),setRules:inputs.slice(0,Number(count.value)).map(r=>({win:Number(r.win.value),max:Number(r.max.value)}))});
+  const originalRules=JSON.stringify({matchSets:Number(original.matchSets),setRules:original.setRules.slice(0,Number(original.matchSets)).map(r=>({win:Number(r.win),max:Number(r.max)}))});
+  const changed=rules=>JSON.stringify({matchSets:rules.matchSets,setRules:rules.setRules})!==originalRules;
+  const update=()=>{const rules=getRules();inputs.forEach((r,i)=>r.row.hidden=i>=rules.matchSets);summary.textContent='Sets & Points · '+(rules.matchSets===1?'1 set':'Best of 3')+' · '+rules.setRules.map(r=>r.win+'/'+r.max).join(', ')+(changed(rules)?' · Custom':' · Default');};
+  count.addEventListener('change',update);inputs.forEach(r=>{r.win.addEventListener('input',update);r.max.addEventListener('input',update);});
+  reset.onclick=()=>{count.value=String(original.matchSets);inputs.forEach((r,i)=>{const v=original.setRules[i]||original.setRules[0];r.win.value=String(v.win);r.max.value=String(v.max);});update();};
+  readOverride=()=>{const rules=getRules();if(!window.ScsApi.events.validScoringRules(rules)){panel.open=true;throw Error('Enter positive whole numbers. Maximum must be at least Points to win.');}return changed(rules)?rules:undefined;};
+  update();modal.append(panel);
+ }
  let preparePassword=async()=>{};
  // Optional organizer password controls. The trusted worker will provide the
  // load/save callbacks; never persist credentials in browser storage or match state.
@@ -51,7 +79,7 @@ function open(opts){
   if(b.disabled||pending||active!==overlay)return;
   pending=true;cancel.textContent='Close · saving continues';errorStatus.textContent=o.startOnAssign?'Saving on this device…':'';modal.setAttribute('aria-busy','true');choices.querySelectorAll('button').forEach(button=>button.disabled=true);
   const finish=ok=>{if(active!==overlay)return;if(ok!==false){close('assigned');showConfirmation(o.title,c.number,o.startOnAssign?{started:true,synced:ok?.synced!==false,delivery:ok?.delivery}:null)}else{pending=false;cancel.textContent='Cancel';modal.removeAttribute('aria-busy');choices.querySelectorAll('button').forEach((button,i)=>{button.disabled=!!o.courts[i].occupied})}};
-  try{const result=Promise.resolve().then(()=>preparePassword()).then(()=>active===overlay?o.onChoose&&o.onChoose(c.number):false);if(result&&typeof result.then==='function')result.then(finish).catch(error=>{errorStatus.textContent=error?.message||'Could not assign this match. Please retry.';finish(false);});else finish(result)}catch(e){console.error('Court assignment failed:',e);errorStatus.textContent=e.message||'Could not assign this match.';finish(false)}
+  try{const result=Promise.resolve().then(()=>readOverride()).then(async rules=>{await preparePassword();return active===overlay?o.onChoose&&o.onChoose(c.number,rules):false;});if(result&&typeof result.then==='function')result.then(finish).catch(error=>{errorStatus.textContent=error?.message||'Could not assign this match. Please retry.';finish(false);});else finish(result)}catch(e){console.error('Court assignment failed:',e);errorStatus.textContent=e.message||'Could not assign this match.';finish(false)}
  };choices.appendChild(b)});
  modal.appendChild(choices);
  const cancel=document.createElement('button');cancel.type='button';cancel.className='scs-court-popup-cancel';cancel.textContent='Cancel';cancel.onclick=()=>close();;modal.appendChild(cancel);

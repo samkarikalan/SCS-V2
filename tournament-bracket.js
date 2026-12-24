@@ -2008,17 +2008,18 @@ async function assignPublishedKnockout(id,flow){
  const eventId=draw._scsCloudTournamentId,host=root,initial=manualKnockoutCandidate(draw,id),expected=JSON.stringify(initial.item.pairs);
  const current=()=>!readonly&&root===host&&host?.isConnected&&!host.hidden&&draw?.live&&draw._scsCloudTournamentId===eventId;
  const selected=initial.item,free=new Set(selected.freeCourts.map(Number));
+ const initialFixture=(selected.state.matches||[]).find(m=>String(m.id)===String(id));
  const numbers=SCSEventCourtPool.schedulingOptions(initial.context.options).courtAllocations?.[selected.event.id]||SCSEventCourtPool.ids(selected.state);
- return SCSCourtAssignmentPopup.open({startOnAssign:true,title:'Match '+matchDisplayLabel(id),onClose:flow?.onClose,
+ return SCSCourtAssignmentPopup.open({startOnAssign:true,title:'Match '+matchDisplayLabel(id),onClose:flow?.onClose,scoringRules:initialFixture?.scoringRules||selected.state.scoringRules,
   loadScoringPassword:()=>window.scsMatchScoringPassword('get',eventId,String(id)),
   saveScoringPassword:value=>window.scsMatchScoringPassword('set',eventId,String(id),value),
   courts:numbers.map(n=>({number:Number(n),occupied:!free.has(Number(n))})),
-  onChoose:async n=>{
+  onChoose:async (n,override)=>{
    if(!current())throw Error('The selected event changed. Reopen the match.');
    const latest=manualKnockoutCandidate(draw,id);
    if(JSON.stringify(latest.item.pairs)!==expected)throw Error('The match players changed. Reopen the match.');
    if(!latest.item.freeCourts.map(Number).includes(Number(n)))throw Error('This court is no longer free. Reopen the match.');
-   await SCSTournamentLocal.assignManually(latest.context.parent,latest.item,Number(n),current);
+   await SCSTournamentLocal.assignManually(latest.context.parent,latest.item,Number(n),current,override);
    if(current())renderLiveSafe();
    return {synced:true};
   }
