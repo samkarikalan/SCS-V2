@@ -1994,8 +1994,41 @@ async function queueMatch(id){if(readonly)return false;
   render();
  }catch(e){draw.matchCenterQueue=old;alert(e.message||'Could not send match to Match Center.')}
 }
+// Manual knockout selection uses the same current fixtures and available courts as iAssign.
+function manualKnockoutCandidate(state,id){
+ const context=SCSTournamentLocal.automaticEventContext(state);
+ if(!context)throw Error('The tournament is not available locally. Refresh the event and retry.');
+ const model=SCSTournamentCourts.assignmentModel({...context.options,rankingEventId:context.eventId},context.rows,context.sessions);
+ const item=model.items.find(m=>m.kind==='knockout'&&m.state._scsCloudTournamentId===state._scsCloudTournamentId&&String(m.matchId)===String(id));
+ if(!item||item.reason||!item.freeCourts?.length)throw Error(item?.reason||'This match is no longer ready to assign. Refresh the event.');
+ if(item._koResting&&model.items.some(m=>m.state._scsCloudTournamentId===state._scsCloudTournamentId&&!m.reason&&m.freeCourts?.length&&!m._koResting))throw Error('Give these players one match of rest. Assign another ready match first.');
+ return {context,item};
+}
+async function assignPublishedKnockout(id,flow){
+ const eventId=draw._scsCloudTournamentId,host=root,initial=manualKnockoutCandidate(draw,id),expected=JSON.stringify(initial.item.pairs);
+ const current=()=>!readonly&&root===host&&host?.isConnected&&!host.hidden&&draw?.live&&draw._scsCloudTournamentId===eventId;
+ const selected=initial.item,free=new Set(selected.freeCourts.map(Number));
+ const numbers=SCSEventCourtPool.schedulingOptions(initial.context.options).courtAllocations?.[selected.event.id]||SCSEventCourtPool.ids(selected.state);
+ return SCSCourtAssignmentPopup.open({startOnAssign:true,title:'Match '+matchDisplayLabel(id),onClose:flow?.onClose,
+  loadScoringPassword:()=>window.scsMatchScoringPassword('get',eventId,String(id)),
+  saveScoringPassword:value=>window.scsMatchScoringPassword('set',eventId,String(id),value),
+  courts:numbers.map(n=>({number:Number(n),occupied:!free.has(Number(n))})),
+  onChoose:async n=>{
+   if(!current())throw Error('The selected event changed. Reopen the match.');
+   const latest=manualKnockoutCandidate(draw,id);
+   if(JSON.stringify(latest.item.pairs)!==expected)throw Error('The match players changed. Reopen the match.');
+   if(!latest.item.freeCourts.map(Number).includes(Number(n)))throw Error('This court is no longer free. Reopen the match.');
+   await SCSTournamentLocal.assignManually(latest.context.parent,latest.item,Number(n),current);
+   if(current())renderLiveSafe();
+   return {synced:true};
+  }
+ });
+}
 async function assign(id,flow){if(readonly)return false;
  if(readonly||!draw)return;
+ if(draw.live&&draw._scsCloudTournamentId&&window.SCSSportContext?.appModule==='tournaments'&&window.SCSTournamentLocal?.assignManually){
+  try{return await assignPublishedKnockout(id,flow);}catch(error){alert(error.message||'Could not open court assignment.');return false;}
+ }
  var unavailable=SCSTournamentOrder.check(draw,id);if(unavailable){alert(unavailable);return false;}
  var info=matchInfo(id),cc=window.SCSCourtCenter;if(!info||!cc||!cc.assignTournamentMatch){alert('Tournament courts unavailable.');return;}
  if(!draw.live){alert('Start the event from the Event page before assigning courts.');return false}
