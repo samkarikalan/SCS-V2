@@ -5,7 +5,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#09121e">
-<meta name="scs-release" content="Rev2-20261224-Revision-147">
+<meta name="scs-release" content="Rev2-20261224-KnockoutPreview-148">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SCS Viewer">
@@ -141,7 +141,7 @@ footer{text-align:center;font-size:.78rem;color:#9faec4;margin:26px auto;padding
 <nav id="stage-tabs" aria-label="Tournament stage" hidden></nav>
 <div id="results"></div>
 </section>
-<footer>Read only · Scores update live · Refresh for schedule changes<br><small id="viewerRevision">Rev2-147</small></footer></main>
+<footer>Read only · Scores update live · Refresh for schedule changes<br><small id="viewerRevision">Rev2-148</small></footer></main>
 <script>
 {
  const release=document.querySelector('meta[name="scs-release"]')?.content||'';
@@ -225,6 +225,18 @@ function groupResults(root,event){
 function provisionalEntryPlayers(event,ko,entry){
  const name=String(entry.name||'').trim();
  if(!ko.provisional||!event.groups?.length)return null;
+ // Actual published entries are named; only saved qualifier placeholders can move.
+ const placeholder=/^(?:Rank\s+\d+|[A-Z]+[1-9]\d*)$/i.test(name);
+ if(!placeholder)return null;
+ const rankedPreview=event.provisionalKnockouts?.[ko.key],needsPreview=event.qualification?.mode==='overall'||ko.chart?.entries?.some(e=>e.bye);
+ if(needsPreview){
+  const chartEntries=ko.chart?.entries||[];
+  const valid=Array.isArray(rankedPreview)&&rankedPreview.length===chartEntries.length&&chartEntries.every(e=>rankedPreview.some(p=>p.id===e.id&&p.bye===e.bye&&Array.isArray(p.players)&&p.players.length&&p.players.every(n=>typeof n==='string'&&n.trim())));
+  if(valid)return rankedPreview.find(p=>p.id===entry.id).players;
+  if(event.standings?.some(g=>g.rows?.some(r=>Number(r.played)>0)))return ['Awaiting provisional draw'];
+  // Before any result, retain the initial draw substitution (all teams tied).
+ }
+
  const overall=/^Rank\s+(\d+)$/i.exec(name), group=/^([A-Z]+)([1-9]\d*)$/.exec(name);
  let ranked;
  if(overall&&event.qualification?.mode==='overall'){
@@ -329,7 +341,7 @@ function disconnect(){clearTimeout(retry);const old=socket;socket=null;if(old)ol
 function ended(){stopped=true;disconnect();clearTimeout(snapshotTimer);needSnapshot=false;rows=[];events=[];results.replaceChildren();el('content').hidden=true;el('progress').hidden=true;el('totals').replaceChildren();el('title').textContent='SCS';el('stamp').textContent='';indicator.textContent='';el('phase').textContent='SCS · Player view';message.textContent='This link has expired or sharing has stopped.';}
 function stamp(time){version=time;el('stamp').textContent='Updated '+new Date(time).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',second:'2-digit'});}
 function requestSnapshot(){if(stopped)return;needSnapshot=true;clearTimeout(snapshotTimer);snapshotTimer=setTimeout(()=>{if(needSnapshot&&!loading){needSnapshot=false;load();}},200);}
-function connect(){if(document.hidden||socket||stopped||!version||location.origin!=='https://scs-app.com')return;clearTimeout(retry);indicator.textContent='Connecting to live scores…';const ws=socket=new WebSocket('wss://scs-app-v2.karikalan-indo.workers.dev/v2/schedule/live',['scs-live',location.hash.slice(1)]);ws.onmessage=({data})=>{if(socket!==ws)return;let update;try{update=JSON.parse(data);}catch{return;}attempt=0;indicator.textContent='● Live scores connected';if(!Number.isFinite(update.time)||update.time<=version)return;if(!Array.isArray(update.changes)){requestSnapshot();return;}const changes=new Map(update.changes),affected=new Set();for(const m of rows){const patch=changes.get(JSON.stringify([m.event,m.stage,m.label,...m.names]));if(!patch)continue;if(m.status==='finished'||patch.status==='finished')affected.add(m.event);Object.assign(m,patch);}if(affected.size){for(const e of events)if(affected.has(e.name)){delete e.standings;delete e.overall;delete e.teamStandings;}requestSnapshot();}stamp(update.time);choices(court,'All courts',[...new Set(rows.map(m=>m.court).filter(Boolean))].sort((a,b)=>a-b).map(String));paint();};ws.onclose=e=>{if(socket!==ws)return;socket=null;if(e.code===4001){ended();return;}indicator.textContent='Live scores disconnected · Tap Refresh';if(!document.hidden&&attempt<6)retry=setTimeout(connect,1000*2**attempt++ +Math.random()*500);};}
+function connect(){if(document.hidden||socket||stopped||!version||location.origin!=='https://scs-app.com')return;clearTimeout(retry);indicator.textContent='Connecting to live scores…';const ws=socket=new WebSocket('wss://scs-app-v2.karikalan-indo.workers.dev/v2/schedule/live',['scs-live',location.hash.slice(1)]);ws.onmessage=({data})=>{if(socket!==ws)return;let update;try{update=JSON.parse(data);}catch{return;}attempt=0;indicator.textContent='● Live scores connected';if(!Number.isFinite(update.time)||update.time<=version)return;if(!Array.isArray(update.changes)){requestSnapshot();return;}const changes=new Map(update.changes),affected=new Set();for(const m of rows){const patch=changes.get(JSON.stringify([m.event,m.stage,m.label,...m.names]));if(!patch)continue;if(m.status==='finished'||patch.status==='finished')affected.add(m.event);Object.assign(m,patch);}if(affected.size){for(const e of events)if(affected.has(e.name)){delete e.standings;delete e.overall;delete e.teamStandings;delete e.provisionalKnockouts;}requestSnapshot();}stamp(update.time);choices(court,'All courts',[...new Set(rows.map(m=>m.court).filter(Boolean))].sort((a,b)=>a-b).map(String));paint();};ws.onclose=e=>{if(socket!==ws)return;socket=null;if(e.code===4001){ended();return;}indicator.textContent='Live scores disconnected · Tap Refresh';if(!document.hidden&&attempt<6)retry=setTimeout(connect,1000*2**attempt++ +Math.random()*500);};}
 document.addEventListener('visibilitychange',()=>document.hidden?disconnect():connect());window.addEventListener('pagehide',disconnect);window.addEventListener('pageshow',connect);window.addEventListener('online',()=>{attempt=0;connect();});
 async function load(){
  if(loading||stopped)return;
