@@ -224,6 +224,31 @@ function singlesEntries(names,existing=[],details=[]){
   return {...(old||{id:++id}),name,playerDetails:playerDetails.length?playerDetails:old?.playerDetails||[]};
  });
 }
+// The minus button removes an event selection only; never call the club roster API.
+function rosterRemoveRow(name,markup,assigned=false){
+ return '<div class="scs-event-roster-row">'+markup+'<button type="button" class="scs-event-roster-minus" data-remove-roster-player="'+esc(name)+'" aria-label="Remove '+esc(name)+' from this event" title="'+(assigned?'Remove this player from their team first':'Remove from this event')+'" '+(assigned?'disabled':'')+'>−</button></div>';
+}
+function rosterWithoutPlayer(name,names,details,teams=[],size=1){
+ const k=key(name),same=p=>key(typeof p==='string'?p:p?.player||p?.name)===k;
+ if(!k||!names.some(same))return null;
+ if(size!==1&&teams.some(t=>t.some(same)))return null;
+ const ids=new Set((details||[]).filter(same).map(p=>p.playerId).filter(Boolean).map(String));
+ if(ids.size>1)throw Error('Multiple player records share this name. Use Players Manager to resolve the selection.');
+ return {names:names.filter(p=>!same(p)),details:(details||[]).filter(p=>!same(p)),same};
+}
+function bindRosterRemoval(host,state,remove){
+ if(!host)return;
+ host.querySelectorAll('[data-remove-roster-player]').forEach(button=>{
+  const canEdit=window.SCSEventEditor?.bindPlayerSelector?.(button,host,state)||(()=>host.dataset.tournamentMode!=='viewer');
+  button.onclick=event=>{
+   event.stopPropagation();
+   if(button.disabled||!button.isConnected||!host.contains(button))return;
+   if(!canEdit()){alert('Editing access is required. Reopen this event and enter its password.');return;}
+   remove(button.dataset.removeRosterPlayer);
+  };
+ });
+}
+api.rosterRemoveRow=rosterRemoveRow;api.rosterWithoutPlayer=rosterWithoutPlayer;api.bindRosterRemoval=bindRosterRemoval;
 api.singlesNames=singlesNames;api.singlesEntries=singlesEntries;
 api.bulkDoubles={card,bind,parse,plan,mergeDetails};
 })();

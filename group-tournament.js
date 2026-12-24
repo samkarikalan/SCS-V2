@@ -442,9 +442,29 @@ function syncSinglesRoster(names){
  teamDrafts=next;assistPatternReady=false;knockoutLayoutApproval=null;created=false;
  return true;
 }
+function canRemovePoolPlayer(){return !!(assistMode&&assistStep===1&&!viewOnly&&!started&&!startingEvent&&!matches.length&&!Object.keys(assignments).length&&window.SCSTournamentEntry?.active?.()?.role!=='event'&&(playersPerEntry!==1||singlesRosterEditable()));}
+function groupPoolNames(){return pool.length?pool:groupSelectedPlayerDetails.length?groupSelectedPlayerDetails.map(p=>p.player||p.name).filter(Boolean):playersPerEntry===1?teamDrafts.flat():[];}
+function groupPoolRow(name){
+ const markup=playerRow(name);
+ if(!canRemovePoolPlayer())return markup;
+ const assigned=playersPerEntry!==1&&teamDrafts.some(t=>t.some(n=>String(n).trim().toLowerCase()===String(name).trim().toLowerCase()));
+ return window.SCSTournamentPlayersPage.rosterRemoveRow(name,markup,assigned);
+}
+function removeGroupPoolPlayer(name){
+ if(!canRemovePoolPlayer())return;
+ const old={teamDrafts,pool,groupSelectedPlayerDetails,assistPatternReady,knockoutLayoutApproval,created};
+ try{
+  const next=window.SCSTournamentPlayersPage.rosterWithoutPlayer(name,groupPoolNames(),groupSelectedPlayerDetails,teamDrafts,playersPerEntry);
+  if(!next)return;
+  if(playersPerEntry===1)syncSinglesRoster(next.names);
+  pool=next.names;groupSelectedPlayerDetails=next.details;
+  save(true);
+ }catch(e){({teamDrafts,pool,groupSelectedPlayerDetails,assistPatternReady,knockoutLayoutApproval,created}=old);alert(e.message||'Unable to remove player');return;}
+ render();
+}
 function players(){
- const names=pool.length?pool:groupSelectedPlayerDetails.length?groupSelectedPlayerDetails.map(p=>p.player||p.name).filter(Boolean):playersPerEntry===1?teamDrafts.flat():[];
- return rosterDisclosure('<section class="scs-tm-pool scs-tm-player-pool"><div class="scs-tm-pool-heading"><div><small>TOURNAMENT PLAYERS</small><h3>Players ('+names.length+')</h3></div><div class="scs-tm-pool-actions">'+(!viewOnly&&(playersPerEntry!==1||singlesRosterEditable())?'<button type="button" data-open-manager>+ Players Manager</button>':'')+'</div></div>'+(names.length?'<div class="scs-tm-pool-chips">'+names.map(playerRow).join('')+'</div>':'<p>Select players using Players Manager.</p>')+'</section>','players');
+ const names=groupPoolNames();
+ return rosterDisclosure('<section class="scs-tm-pool scs-tm-player-pool"><div class="scs-tm-pool-heading"><div><small>TOURNAMENT PLAYERS</small><h3>Players ('+names.length+')</h3></div><div class="scs-tm-pool-actions">'+(!viewOnly&&(playersPerEntry!==1||singlesRosterEditable())?'<button type="button" data-open-manager>+ Players Manager</button>':'')+'</div></div>'+(names.length?'<div class="scs-tm-pool-chips">'+names.map(groupPoolRow).join('')+'</div>':'<p>Select players using Players Manager.</p>')+'</section>','players');
 }
 function teamsCard(){
  if(playersPerEntry===1)return '';
@@ -1385,7 +1405,7 @@ el().querySelector('[data-group-rule-count]')?.addEventListener('change',event=>
  input.oninput=update;input.onchange=()=>{update();if(input.dataset.config==='knockouts')render()};
 });
  const titleInput=el().querySelector('[data-title]');if(titleInput)titleInput.onchange=()=>{const proposed=titleInput.value.trim().slice(0,120);if(!ScsApi.events.allowEventName(groupMain,proposed,groupEventId)){titleInput.value=title;return}title=proposed;save();render()};
- const toggle=el().querySelector('[data-toggle-pool]');if(toggle)toggle.onclick=()=>{poolExpanded=!poolExpanded;render()};const manager=el().querySelector('[data-open-manager]');if(manager)manager.onclick=openPlayersManager;hydratePlayerCards();bindBulkDoubles();
+ const toggle=el().querySelector('[data-toggle-pool]');if(toggle)toggle.onclick=()=>{poolExpanded=!poolExpanded;render()};const manager=el().querySelector('[data-open-manager]');if(manager)manager.onclick=openPlayersManager;hydratePlayerCards();bindBulkDoubles();if(canRemovePoolPlayer())window.SCSTournamentPlayersPage?.bindRosterRemoval(el(),{...groupSchedulingState(),_scsEventFormat:'group'},removeGroupPoolPlayer);
  el().querySelectorAll('[data-edit-team]').forEach(x=>x.onclick=()=>editor('draft:'+x.dataset.editTeam));
  const addTeam=el().querySelector('[data-add-team]');if(addTeam)addTeam.onclick=()=>{if(teamDrafts.length>=64){alert('Maximum 64 teams.');return}editor('draft:new')};
  el().querySelectorAll('[data-remove-team]').forEach(x=>x.onclick=e=>{e.stopPropagation();teamDrafts.splice(Number(x.dataset.removeTeam),1);save();render()});
