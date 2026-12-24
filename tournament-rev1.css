@@ -2018,3 +2018,22 @@ html body .scs-finance-panel .scs-finance-form>button{border-radius:11px!importa
 :is(#scsTournamentOverlay,#scsGroupTournament) .scs-tm-player-pool .scs-event-roster-row>.scs-match-player-identity{min-height:36px!important;padding:5px 0!important;margin:0!important;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;min-width:0}
 html body :is(#scsTournamentOverlay#scsTournamentOverlay,#scsGroupTournament#scsGroupTournament) .scs-tm-player-pool .scs-event-roster-minus{display:grid!important;place-items:center!important;width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;padding:0!important;margin:0!important;border-radius:50%!important;border:1px solid #b95c6d!important;background:#692e40!important;color:#fff!important;box-shadow:none!important;font-size:23px!important;font-weight:700;line-height:1!important;cursor:pointer}
 html body :is(#scsTournamentOverlay#scsTournamentOverlay,#scsGroupTournament#scsGroupTournament) .scs-tm-player-pool .scs-event-roster-minus:disabled{opacity:.35;cursor:not-allowed}
+
+/* V144: tournament entry page title — separate from the action cards. */
+html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-titlebar{
+  display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:12px;
+  margin:0 0 18px;padding:0 0 16px;border-bottom:1px solid #365173;background:transparent;
+}
+html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-titlebar [data-entry-cancel]{
+  width:44px;min-width:44px;height:44px;min-height:44px;margin:0;padding:0;
+  border:1px solid #537095!important;border-radius:12px!important;background:#12243c!important;
+  color:#e6f1ff!important;font-size:1.85rem;line-height:1;font-weight:600;box-shadow:none!important;
+}
+html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-titlebar [data-entry-title]{
+  margin:0;padding:0;min-width:0;font-size:clamp(1.65rem,7vw,2.15rem)!important;
+  font-weight:800;line-height:1.15;letter-spacing:-.025em;color:#f7fbff!important;
+  white-space:normal;overflow-wrap:anywhere;max-width:none;
+}
+html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-titlebar [data-entry-cancel]:focus-visible{
+  outline:2px solid #8fbaff;outline-offset:3px;
+}
