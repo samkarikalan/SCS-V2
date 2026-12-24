@@ -580,8 +580,10 @@ api.events.styleCards=function(root,options={}){
   header?.querySelectorAll(':scope>span:not(.scs-event-card-status)').forEach(el=>el.remove());
   if(header&&title){header.prepend(title);title.textContent='';const toggle=document.createElement('button');toggle.type='button';toggle.className='scs-event-select';toggle.dataset.selectEventCard=id;toggle.textContent=event.title||'Event';toggle.setAttribute('aria-label','Select '+(event.title||'Event'));title.append(toggle);const label=document.createElement('small');label.className='scs-event-selected-label';label.textContent='Selected event';title.append(label);}
   if(root.dataset.managerCards==='true'){
+   const preparation=window.SCSTournamentEntry?.forParent?.(parent)?.destination==='overview';
    card.classList.add('scs-manager-card');
-   const eyebrow=document.createElement('small');eyebrow.className='scs-manager-eyebrow';eyebrow.textContent=window.SCSTournamentEntry?.forParent?.(parent)?.destination==='overview'?'Event Settings':'Run Event';card.prepend(eyebrow);
+   card.classList.toggle('scs-event-settings-card',preparation);
+   const eyebrow=document.createElement('small');eyebrow.className='scs-manager-eyebrow';eyebrow.textContent=preparation?'Event Settings':'Run Event';card.prepend(eyebrow);
    card.querySelectorAll('.scs-event-selected-label').forEach(n=>n.remove());
    const draft=savedEvent&&!savedEvent.started&&!savedEvent.live&&event.status!=='completed'&&savedEvent.status!=='completed'&&!(savedEvent.encounters||[]).some(e=>(e.matches||[]).some(m=>m.status!=='pending'));
    card.dataset.managerDraft=String(!!draft);
@@ -592,7 +594,7 @@ api.events.styleCards=function(root,options={}){
    const setup=card.querySelector('[data-event-setup-assist]');
    if(draft&&setup){const action=setup.querySelector('[data-open-event-stage]');if(action){action.classList.add('scs-manager-setup-button');action.textContent='Setup Assist →';setup.replaceChildren(action);}}
    const open=card.querySelector('[data-ko-open-event],[data-open-event]');
-   if(open){const preparation=window.SCSTournamentEntry?.forParent?.(parent)?.destination==='overview';open.classList.add('scs-manager-open');open.style.setProperty('display',draft&&card.querySelector('[data-event-setup-assist]')?'none':'flex','important');open.textContent=preparation?'Open Event Settings →':draft?'Open Setup Assist →':'Run Event →';if(preparation){open.style.setProperty('display','flex','important');open.setAttribute('data-open-assist','');card.querySelectorAll('[data-open-event-stage],[data-event-setup-assist]').forEach(n=>n.remove());}card.append(open);}
+   if(open){open.classList.add('scs-manager-open');open.style.setProperty('display',draft&&card.querySelector('[data-event-setup-assist]')?'none':'flex','important');open.textContent=preparation?'Open Event Settings →':draft?'Open Setup Assist →':'Run Event →';if(preparation){open.style.setProperty('display','flex','important');open.setAttribute('data-open-assist','');card.querySelectorAll('[data-open-event-stage],[data-event-setup-assist]').forEach(n=>n.remove());}card.append(open);}
   }
   return card;
  }).filter(Boolean);
