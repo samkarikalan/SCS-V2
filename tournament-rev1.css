@@ -1996,3 +1996,19 @@ html body .scs-finance-panel .scs-finance-form>button{border-radius:11px!importa
 :is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-finance-nav>button{border:0!important;border-radius:9px!important;min-height:46px!important;background:transparent!important;color:var(--scs-ui-text,var(--text))!important;box-shadow:none!important}
 :is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-finance-nav>button[aria-pressed="true"]{background:var(--scs-ui-button,#2863a5)!important;color:var(--scs-ui-buttonText,#fff)!important}
 :is(html:root[data-scs-sport],html:root) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-finance-form>button{border-radius:11px!important;min-height:48px!important}
+
+/* V142: Bulk event registration — full-width mobile fields, one visual section. */
+.scs-bulk-doubles .scs-bulk-registration-settings{display:grid;gap:12px;margin:14px 0 8px;padding:14px 0 0;border:0;border-top:1px solid var(--scs-ui-border,var(--border,#526487));background:transparent;min-width:0;text-align:left}
+.scs-bulk-doubles .scs-bulk-settings-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.scs-bulk-doubles .scs-bulk-settings-heading>strong{font-size:1.08rem;font-weight:750}
+.scs-bulk-doubles .scs-bulk-settings-heading>span{font-size:.82rem;font-weight:650;color:var(--scs-ui-accent,var(--text,#b8d5ec));border:1px solid var(--scs-ui-border,var(--border,#526487));padding:4px 9px;border-radius:999px;white-space:nowrap}
+.scs-bulk-doubles .scs-bulk-settings-hint{font-size:.86rem;line-height:1.45;color:var(--scs-ui-muted,var(--muted,#b9cce1));margin:0;padding:0;overflow-wrap:anywhere}
+.scs-bulk-doubles .scs-bulk-registration-settings .scs-bulk-field{display:grid!important;grid-template-columns:minmax(0,1fr);gap:6px;width:100%;min-width:0;margin:0!important;padding:0;background:transparent;border:0}
+.scs-bulk-doubles .scs-bulk-field>span{font-size:.88rem;font-weight:650;line-height:1.35}
+.scs-bulk-doubles .scs-bulk-registration-settings .scs-bulk-field>select{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:44px!important;box-sizing:border-box;margin:0!important;padding:10px 12px!important;border-radius:10px!important;border:1px solid var(--scs-ui-border,var(--border,#526487));font:inherit;line-height:1.35;background:var(--scs-ui-input,var(--surface,#14263b));color:var(--scs-ui-text,var(--text,#f3f6ff))}
+.scs-bulk-doubles .scs-bulk-individual{border:0;border-top:1px solid var(--scs-ui-border,var(--border,#526487));border-bottom:1px solid var(--scs-ui-border,var(--border,#526487));padding:0;background:transparent}
+.scs-bulk-doubles .scs-bulk-individual>summary{min-height:44px;padding:12px 0;box-sizing:border-box;cursor:pointer;font-size:.9rem;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+.scs-bulk-doubles .scs-bulk-player-settings{display:grid;gap:10px;padding:12px 0;border-top:1px solid var(--scs-ui-border,var(--border,#526487));min-width:0}
+.scs-bulk-doubles .scs-bulk-player-settings>strong{overflow-wrap:anywhere}
+.scs-bulk-doubles .scs-bulk-confirm{min-height:48px;padding:12px 10px;white-space:normal;line-height:1.35}
+.scs-bulk-doubles [data-bulk-status]:empty{display:none}
