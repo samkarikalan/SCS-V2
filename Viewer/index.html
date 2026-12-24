@@ -5,7 +5,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#09121e">
-<meta name="scs-release" content="Rev2-20261224-KnockoutOrder-140">
+<meta name="scs-release" content="Rev2-20261224-ViewerResults-141">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SCS Viewer">
@@ -128,6 +128,7 @@ footer{text-align:center;font-size:.78rem;color:#9faec4;margin:26px auto;padding
 .scs-team-matrix-cell small{opacity:.75}
 .scs-team-matrix-cell strong{font-size:.92em}
 .group-matrix-card{min-width:0}.published-group-matrix .scs-team-matrix-scroll{max-width:100%}.published-group-matrix .scs-team-matrix-table{font-size:.86rem}.published-group-matrix .scs-team-matrix-table th,.published-group-matrix .scs-team-matrix-table td{min-width:114px;max-width:145px;overflow-wrap:anywhere;vertical-align:middle}.published-group-matrix .scs-team-matrix-sticky{min-width:108px!important;max-width:125px; background:#263c53}.published-group-matrix .scs-team-matrix-cell{padding:8px 5px;min-height:65px;cursor:default;background:#182638}.published-group-matrix .scs-team-matrix-cell[data-result="won"]{background:#1b3c33;border-left:4px solid #77d8a3;color:#a8e9c5}.published-group-matrix .scs-team-matrix-cell[data-result="lost"]{background:#3b2934;border-left:4px solid #e58b99;color:#f5b0bb}.published-group-matrix .scs-team-matrix-cell small{font-size:.74rem}.published-group-matrix .scs-team-matrix-cell strong{font-size:.88rem}
+.final-result{background:#192b3a;border-color:#d8b76b66;padding:12px 15px}.final-result-line{display:flex;flex-direction:column;gap:4px;padding:8px 0}.final-result-line+ .final-result-line{border-top:1px solid #ffffff20}.final-result-line small{font-size:.78rem;color:#bacbdf}.final-result-line strong{font-size:1.08rem;overflow-wrap:anywhere}.final-winner strong{color:#ffcf7f}.final-runner strong{color:#d6e3f4}
 </style>
 <main>
 <header><span class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m3 0h3m-9 3h3"/></svg>Tournament Viewer</span><button id="refresh">↻ Refresh</button></header>
@@ -140,7 +141,7 @@ footer{text-align:center;font-size:.78rem;color:#9faec4;margin:26px auto;padding
 <nav id="stage-tabs" aria-label="Tournament stage" hidden></nav>
 <div id="results"></div>
 </section>
-<footer>Read only · Scores update live · Refresh for schedule changes<br><small>Rev2-063</small></footer></main>
+<footer>Read only · Scores update live · Refresh for schedule changes<br><small>Rev2-064</small></footer></main>
 <script>
 'use strict';
 const el=id=>document.getElementById(id),refresh=el('refresh'),message=el('message'),eventFilter=el('event'),court=el('court'),search=el('search'),tabs=[...el('match-tabs').querySelectorAll('button')],results=el('results'),viewTabs=[...el('viewer-tabs').querySelectorAll('button')],stageTabs=el('stage-tabs');
@@ -230,6 +231,32 @@ function provisionalEntryPlayers(event,ko,entry){
  const players=String(ranked?.name||'').split(/\s*(?:\/|／)\s*/).map(n=>n.trim()).filter(Boolean);
  return players.length?players:['Awaiting standings'];
 }
+// Use the stored approved final's winner side; do not calculate from scores.
+function publishedKnockoutFinal(ko,ownRows){
+ if(!ko||ko.provisional)return null;
+ const finalNode=ko.chart?.nodes?.find(n=>n.final===true);
+ const finals=ownRows.filter(m=>m.view?.final===true||(finalNode&&String(m.view?.node)===String(finalNode.id)));
+ const validName=v=>typeof v==='string'&&v.trim()&&!/^(?:Winner of |Loser of |Qualifier pending$|To be confirmed$|Awaiting standings$|Entry \d+$)/i.test(v.trim());
+ if(finals.length){
+  const m=finals[0];
+  if(finals.length!==1||m.status!=='finished'||![0,1].includes(m.winner)||!Array.isArray(m.names)||m.names.length!==2||!m.names.every(validName)||m.names[0]===m.names[1])return null;
+  return {winner:m.names[m.winner],runnerUp:m.names[1-m.winner]};
+ }
+ // Older snapshots may contain the published result without a final row.
+ return validName(ko.champion)&&validName(ko.runnerUp)&&ko.champion!==ko.runnerUp?{winner:ko.champion,runnerUp:ko.runnerUp}:null;
+}
+function knockoutFinalCard(root,final){
+ if(!final)return;
+ const card=add(root,'section',null,'info-card final-result');
+ for(const [label,name,cls] of [['Winner',final.winner,'final-winner'],['Runner-up',final.runnerUp,'final-runner']]){
+  const line=add(card,'div',null,'final-result-line '+cls);add(line,'small',label);add(line,'strong',name);
+ }
+}
+function completedKnockoutOrder(matches,ko){
+ const numbers=new Map((ko?.chart?.nodes||[]).map(n=>[String(n.id),Number(n.number)]));
+ const rank=m=>{const n=numbers.get(String(m.view?.node));if(Number.isInteger(n)&&n>0)return n;const legacy=String(m.label||'').match(/-KN(?:[12])?-(\d+)(?:\s|$)/i);return legacy?Number(legacy[1]):Infinity;};
+ return matches.slice().sort((a,b)=>(rank(a)-rank(b))||String(a.label||'').localeCompare(String(b.label||''),undefined,{numeric:true}));
+}
 function knockoutDraw(root,event,ko){
  const chart=ko.chart;
  if(!ko.formed||chart?.layout!=='template-center'||!chart.entries?.length||!chart.nodes?.length){add(root,'p','The official knockout chart has not been published yet.');return;}
@@ -257,8 +284,8 @@ function infoPaint(){
   const ownRows=rows.filter(m=>m.event===event.name&&m.view?.kind===stage);
   if(stage==='group'){if(view===1)groupDraw(results,event);else groupResults(results,event);}
   else if(stage==='team'){if(view===1){const c=add(results,'section',null,'info-card');add(c,'strong','Teams');for(const n of event.teams||[])add(c,'div',n,'draw-team');}else teamResults(results,event);}
-  else{const ko=event.knockouts.find(k=>k.key===stage);if(view===1)knockoutDraw(results,event,ko);else{if(ko.champion){const c=add(results,'section',null,'info-card');add(c,'strong','Winner · '+ko.champion,'winner');if(ko.runnerUp)add(c,'p','Runner-up · '+ko.runnerUp);}else add(results,'p','Official final result has not been published yet.','muted');}}
-  if(view===2){const completed=ownRows.filter(m=>m.status==='finished');add(results,'h2','Match results');if(!completed.length)add(results,'p','No approved results yet.');for(const m of completed)matchCard(results,m);}
+  else{const ko=event.knockouts.find(k=>k.key===stage),final=publishedKnockoutFinal(ko,ownRows);knockoutFinalCard(results,final);if(view===1)knockoutDraw(results,event,ko);else if(!final)add(results,'p','Official final result has not been published yet.','muted');}
+  if(view===2){let completed=ownRows.filter(m=>m.status==='finished');if(stage==='ko1'||stage==='ko2')completed=completedKnockoutOrder(completed,event.knockouts.find(k=>k.key===stage));add(results,'h2','Match results');if(!completed.length)add(results,'p','No approved results yet.');for(const m of completed)matchCard(results,m);}
  }
 }
 function paint(){
@@ -275,7 +302,13 @@ function paint(){
  court.hidden=search.hidden=el('match-tabs').hidden=view!==0;stageTabs.hidden=view===0;eventFilter.classList.toggle('full-event',view!==0);
  if(view!==0){results.replaceChildren();infoPaint();return;}
  tabs.forEach((t,i)=>t.setAttribute('aria-pressed',String(mode===i)));
- const visible=filtered.filter(m=>!mode||(mode===1?m.status==='playing':mode===3?m.status==='finished':!['playing','finished','approval'].includes(m.status)));
+ let visible=filtered.filter(m=>!mode||(mode===1?m.status==='playing':mode===3?m.status==='finished':!['playing','finished','approval'].includes(m.status)));
+ if(mode===3){
+  // Sort only within each event/knockout; keep other schedule buckets in place.
+  const buckets=new Map();for(const m of visible){if(!['ko1','ko2'].includes(m.view?.kind))continue;const key=JSON.stringify([m.event,m.view.kind]);if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(m);}
+  for(const [key,list] of buckets){const [name,kind]=JSON.parse(key),ko=events.find(e=>e.name===name)?.knockouts?.find(k=>k.key===kind);buckets.set(key,completedKnockoutOrder(list,ko));}
+  visible=visible.map(m=>buckets.get(JSON.stringify([m.event,m.view?.kind]))?.shift()||m);
+ }
  if(!visible.length)add(results,'p','No matches to show for these filters.');
  let stage='';
  for(const m of visible){
