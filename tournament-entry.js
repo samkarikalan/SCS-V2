@@ -53,8 +53,15 @@
   for(const selector of ['.scs-entry-event-label','[data-entry-event-open]','[data-entry-event-password]'])eventChoice.append(eventFields.querySelector(selector));
   // Ordinary access choices, not a sequential creation wizard.
   const events=parent.events||[],progress=window.SCSTournamentLocal?.eventSetupProgress?.(parent)||[];
-  form.querySelector('[data-entry-card="admin"] strong').textContent='Tournament Setup';
-  form.querySelector('[data-entry-card="event"] strong').textContent='Run Event';
+  form.querySelector('[data-entry-card="admin"] strong').textContent='Prepare Tournament';
+  form.querySelector('[data-entry-card="event"] strong').textContent='Conduct Tournament';
+  const overviewCard=form.querySelector('[data-entry-card="overview"]');
+  form.querySelector('[data-entry-card="event"]').after(overviewCard);
+  for(const [key,description] of [['admin','Create events, teams and draws'],['event','Assign courts, play and score'],['overview','Live progress, draws and results']]){
+   form.querySelector('[data-entry-card="'+key+'"] .scs-entry-copy small').textContent=description;
+  }
+  const titleCaption=document.createElement('span');titleCaption.className='scs-entry-title-caption';titleCaption.textContent='Tournament Manager';form.querySelector('.scs-entry-titlebar').append(titleCaption);
+
   form.querySelector('[data-entry-event]').disabled=!events.length;form.querySelector('[data-entry-palette="event"]').disabled=!events.length;
 
   scheduleButton.onclick=()=>{if(!busy)window.SCSTournamentCourts.openSchedule(overlay,form,parent,scheduleButton);};
