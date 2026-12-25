@@ -2088,3 +2088,150 @@ html body #scsGroupTournament .scs-assist-publish-control>.scs-assist-publish-bu
 html body #scsGroupTournament .scs-assist-publish-control>.scs-assist-publish-button:disabled{
  opacity:.55;cursor:not-allowed;
 }
+
+/* Rev154 — compact Assign + Start and manual-result dialogs only.
+   These selectors target the existing markup; no state, actions or fields change. */
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override),
+html body .scs-match-action-dialog:has(.scs-manual-result-form){
+ max-height:min(88dvh,calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 28px));
+ padding:12px 14px;border-radius:16px;line-height:1.35;
+ overscroll-behavior:contain;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override)> .scs-court-popup-head,
+html body .scs-match-action-dialog:has(.scs-manual-result-form)>header{gap:8px;background:transparent}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override) .scs-court-popup-head h3,
+html body .scs-match-action-dialog:has(.scs-manual-result-form)>header h3{
+ font-size:20px;line-height:1.25;margin:0;min-width:0;overflow-wrap:anywhere;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override) .scs-court-popup-head button,
+html body .scs-match-action-dialog:has(.scs-manual-result-form) .scs-match-action-close{
+ flex:0 0 44px;width:44px;height:44px;min-height:44px;min-width:44px;margin:0;padding:0!important;
+ border-radius:10px;line-height:1;font-size:26px!important;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override)>p{
+ margin:6px 0;font-size:14px;line-height:1.35;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override)>.scs-court-assignment-error:empty{display:none}
+html body .scs-court-popup[aria-label="Assign Court"]>.scs-match-rule-override{
+ display:block;min-width:0;box-sizing:border-box;margin:8px 0;padding:10px;
+ border:1px solid #6382b1;border-radius:10px;
+}
+html body .scs-court-popup[aria-label="Assign Court"]>.scs-match-rule-override>summary{
+ font-size:14px;font-weight:700;line-height:1.4;cursor:pointer;overflow-wrap:anywhere;
+ padding:4px 0;
+}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-override>label{
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);
+ align-items:center;gap:8px;margin:8px 0;font-size:13px;font-weight:600;
+}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-row{
+ display:grid;grid-template-columns:42px repeat(2,minmax(0,1fr));
+ align-items:end;gap:7px;margin:6px 0;
+}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-row[hidden]{display:none!important}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-row>strong{
+ font-size:13px;white-space:nowrap;align-self:end;padding:0 0 11px;
+}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-row>label{
+ display:grid;gap:3px;min-width:0;font-size:12px;line-height:1.2;
+}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-override :is(input,select),
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override) .scs-scoring-password-controls>input{
+ display:block;width:100%;min-width:0;box-sizing:border-box;min-height:40px;height:40px;
+ margin:0;padding:6px 8px;border:1px solid #6382b1;border-radius:8px;
+ background:#101f34;color:#f5f7ff;font:600 16px/1.25 system-ui,sans-serif;
+}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-override input{
+ text-align:center;appearance:textfield;-moz-appearance:textfield;
+}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-override input::-webkit-inner-spin-button{
+ -webkit-appearance:none;margin:0;
+}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-override>button{
+ display:block;width:100%;min-height:40px;margin:8px 0 4px;padding:6px 10px;
+ background:#29435e;color:#fff;border:1px solid #6382b1;border-radius:8px;
+ font:650 13px/1.3 system-ui,sans-serif;
+}
+html body .scs-court-popup[aria-label="Assign Court"] .scs-match-rule-override>small,
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override) .scs-scoring-password-controls>small{
+ display:block;font-size:12px;line-height:1.4;color:#bdcde7;margin:4px 0 0;overflow-wrap:anywhere;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override)>.scs-scoring-password-controls{
+ display:grid;gap:6px;margin:8px 0;padding:10px;border:1px solid #6382b1;border-radius:10px;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override) .scs-scoring-password-controls>label{
+ font-size:14px;font-weight:700;margin:0;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override) .scs-scoring-password-buttons{
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.7fr);gap:6px;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override) .scs-scoring-password-buttons>button{
+ min-width:0;min-height:40px;margin:0;padding:5px 4px;border-radius:8px;
+ border:1px solid #6382b1;background:transparent;color:inherit;font:600 12px/1.3 system-ui,sans-serif;
+ white-space:normal;overflow-wrap:anywhere;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override)>.scs-court-popup-choices{
+ display:grid;gap:6px;margin:10px 0 6px;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override) :is(.scs-court-popup-option,.scs-court-popup-cancel){
+ box-sizing:border-box;min-height:44px;padding:8px 10px;margin:0;
+ border-radius:9px;font:650 14px/1.3 system-ui,sans-serif;
+ white-space:normal;overflow-wrap:anywhere;
+}
+html body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override) :is(button,input,select,summary):focus-visible{
+ outline:2px solid #76e0dd;outline-offset:2px;
+}
+/* Result entry: use the same score columns as the team headers. */
+html body .scs-match-action-dialog:has(.scs-manual-result-form)>.scs-match-action-body{
+ padding:6px 0 0;
+}
+html body .scs-match-action-dialog:has(.scs-manual-result-form) .scs-manual-result-intro{
+ font-size:13px;line-height:1.35;margin:0 0 8px!important;
+}
+html body .scs-match-action-dialog .scs-manual-result-form{
+ --scs-result-label-width:58px;
+ display:grid;gap:8px;margin:0;min-width:0;
+}
+html body .scs-match-action-dialog .scs-manual-result-teams,
+html body .scs-match-action-dialog .scs-manual-result-row{
+ display:grid;grid-template-columns:var(--scs-result-label-width) repeat(2,minmax(0,1fr));
+ gap:6px;align-items:center;margin:0;
+}
+html body .scs-match-action-dialog .scs-manual-result-teams{align-items:stretch}
+html body .scs-match-action-dialog .scs-manual-result-teams>div:first-child{grid-column:2}
+html body .scs-match-action-dialog .scs-manual-result-teams>div{
+ padding:8px;gap:3px;border-radius:9px;min-width:0;
+}
+html body .scs-match-action-dialog .scs-manual-result-teams small{font-size:11px;line-height:1.2;letter-spacing:0}
+html body .scs-match-action-dialog .scs-manual-result-teams strong{font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+html body .scs-match-action-dialog .scs-manual-result-grid{display:grid;gap:7px}
+html body .scs-match-action-dialog .scs-manual-result-row>span{
+ grid-column:auto;font-size:12px;line-height:1.25;overflow-wrap:normal;
+}
+html body .scs-match-action-dialog .scs-manual-result-row>input{
+ box-sizing:border-box;width:100%;min-width:0;height:44px;min-height:44px;margin:0;
+ padding:5px;text-align:center;border-radius:9px;font:750 22px/1.2 system-ui,sans-serif;
+}
+html body .scs-match-action-dialog .scs-manual-result-summary{
+ gap:4px;padding:10px;margin:0;border-radius:10px;
+}
+html body .scs-match-action-dialog .scs-manual-result-summary>small{font-size:11px;line-height:1.2}
+html body .scs-match-action-dialog .scs-manual-result-summary>strong{font-size:16px;line-height:1.3}
+html body .scs-match-action-dialog .scs-manual-result-summary>span{font-size:13px;line-height:1.3}
+html body .scs-match-action-dialog .scs-manual-result-approval{font-size:12px;line-height:1.35;margin:0!important}
+html body .scs-match-action-dialog .scs-manual-result-actions{
+ grid-template-columns:minmax(0,1fr) minmax(0,2.2fr);gap:8px;padding-top:8px;
+}
+html body .scs-match-action-dialog .scs-manual-result-actions>button{
+ min-height:44px;padding:8px;border-radius:9px;font:700 14px/1.3 system-ui,sans-serif;
+}
+html body .scs-match-action-dialog:has(.scs-manual-result-form)>.scs-match-action-status{
+ flex-shrink:0;font-size:12px;margin:6px 0 0;
+}
+html body .scs-match-action-dialog:has(.scs-manual-result-form)>.scs-match-action-status:empty{display:none}
+/* Readable hints for the existing light theme; preserve semantic result colors. */
+html.app-light body .scs-court-popup[aria-label="Assign Court"] :is(.scs-match-rule-override>small,.scs-scoring-password-controls>small),
+html.app-light body .scs-court-popup[aria-label="Assign Court"]:has(>.scs-match-rule-override)>p,
+html.app-light body .scs-match-action-dialog:has(.scs-manual-result-form) :is(.scs-manual-result-intro,.scs-manual-result-row>span,.scs-manual-result-approval,.scs-match-action-status){
+ color:#43556c;
+}
