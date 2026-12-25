@@ -110,11 +110,11 @@ api.events.assist=function({title,steps,closeAction,statusId='',className='',int
 };
 // Publication ends setup, not the event-manager access check. Done retains
 // its original parent navigation; starting requires the normal manager entry.
-api.events.publishedHandover=function({eventName='',started=false,closeAction}){
- const event=esc(String(eventName||'').trim()||'your event');
- return '<section data-published-handover aria-label="Event published" style="box-sizing:border-box;margin:16px 0 4px;padding:16px;border:1px solid var(--scs-ui-border,var(--border,#477174));border-radius:15px;background:var(--scs-ui-surface,var(--surface,#143c3b));color:var(--scs-ui-text,var(--text,#fff));overflow-wrap:anywhere">'+
- '<div role="status" style="display:flex;gap:12px;align-items:center;text-align:left"><span aria-hidden="true" style="display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:50%;background:#15803d;color:#fff;font-size:25px;font-weight:800">✓</span><div style="min-width:0"><strong style="display:block;font-size:19px;line-height:1.3">Event published successfully</strong></div></div>'+
- '<p style="margin:14px 0 16px;text-align:left;font-size:16px;line-height:1.45">Access <b>'+event+'</b> from <b>Run Event</b>'+(started?'.':' and start live.')+'</p>'+
+api.events.publishedHandover=function({eventName='',started=false,closeAction,stageName='Event',hint=''}){
+ const event=esc(String(eventName||'').trim()||'your event'),stage=esc(stageName);
+ return '<section data-published-handover aria-label="'+stage+' published" style="box-sizing:border-box;margin:16px 0 4px;padding:16px;border:1px solid var(--scs-ui-border,var(--border,#477174));border-radius:15px;background:var(--scs-ui-surface,var(--surface,#143c3b));color:var(--scs-ui-text,var(--text,#fff));overflow-wrap:anywhere">'+
+ '<div role="status" style="display:flex;gap:12px;align-items:center;text-align:left"><span aria-hidden="true" style="display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:50%;background:#15803d;color:#fff;font-size:25px;font-weight:800">✓</span><div style="min-width:0"><strong style="display:block;font-size:19px;line-height:1.3">'+stage+' published successfully</strong></div></div>'+
+ '<p style="margin:14px 0 16px;text-align:left;font-size:16px;line-height:1.45">Access <b>'+event+'</b> from <b>Run Event</b>'+(started?'.':' and start live.')+'</p>'+(hint?'<p style="margin:0 0 16px;text-align:left;font-size:14px;line-height:1.45;color:var(--scs-ui-muted,var(--text,#fff))">'+esc(hint)+'</p>':'')+
  '<button type="button" class="scs-gt-primary" style="display:block;width:100%;min-height:48px;margin:0;box-sizing:border-box" '+closeAction+'>Done</button></section>';
 };
 api.events.revealPublishedHandover=function(root){

@@ -2068,3 +2068,23 @@ html body #scsGroupTournament .scs-assist-knockout-card>.scs-em-card{
 html body #scsGroupTournament .scs-assist-knockout-card>.scs-em-card>button{
  width:100%;min-height:48px;margin:4px 0 0;
 }
+
+/* Rev153: Make Assist publication the primary action, independently of other buttons. */
+html body #scsGroupTournament .scs-assist-publish-control{
+ display:grid;gap:8px;min-width:0;width:100%;box-sizing:border-box;
+ padding:2px 0;margin:4px 0 8px;
+}
+html body #scsGroupTournament .scs-assist-publish-control>.scs-assist-publish-button{
+ display:block;width:100%;min-height:54px;box-sizing:border-box;
+ margin:0!important;padding:12px 16px!important;border-radius:14px!important;
+ font:750 17px/1.35 system-ui,sans-serif!important;text-align:center;
+ white-space:normal;overflow-wrap:anywhere;
+}
+:is(html:root[data-scs-sport],html:root) body:is(body,[class]) #scsGroupTournament#scsGroupTournament[data-scs-tournament-theme] .scs-assist-publish-control>.scs-assist-publish-button:not(:disabled){
+ background:var(--scs-ui-selected,#2563eb)!important;
+ color:var(--scs-ui-selectedText,#fff)!important;
+ border:1px solid var(--scs-ui-accent,#60a5fa)!important;
+}
+html body #scsGroupTournament .scs-assist-publish-control>.scs-assist-publish-button:disabled{
+ opacity:.55;cursor:not-allowed;
+}

@@ -1120,9 +1120,9 @@ function koPublishable(stage){
 function groupPublishControl(){
  const published=groupAssistPublished(),count=Number(config.knockouts)||0;
  if(!published)return {label:'Publish Group',action:'data-assist-publish',enabled:!started&&!assistPublishBusy&&groupApprovalOrder().every(groupApproved),hint:''};
- if(!count||!groupKnockoutReady({started,matches}))return {label:'✓ Group Published',enabled:false,hint:count?'Knockout publishing opens after the group stage is completed.':''};
+ if(!count||!groupKnockoutReady({started,matches}))return {label:'✓ Group Published',publishedStage:'Group',enabled:false,hint:count?'Knockout publishing opens after the group stage is completed.':''};
  const stage=Array.from({length:count},(_,i)=>i).find(i=>{const d=knockoutLayoutSaved(i);return !d||!window.SCSTournamentLocal?.confirmedGroupKnockoutPublication(d);});
- if(stage===undefined)return {label:'✓ Knockout Published',enabled:false,hint:''};
+ if(stage===undefined)return {label:'✓ Knockout Published',publishedStage:'Knockout',enabled:false,hint:''};
  const enabled=koPublishable(stage)&&!publishingKO;
  return {label:'Publish Knockout'+(count>1?' '+(stage+1):''),action:'data-publish-ko="'+stage+'"',enabled,hint:enabled?'':'Review and confirm the Knockout Chart before publishing.'};
 }
@@ -1189,8 +1189,9 @@ function assistIndex(){
  const rows=markup.match(/<button type="button" class="scs-shared-assist-step"[\s\S]*?<\/button>/g);
  const groupCard='<section class="scs-assist-stage-card"><h3>Group</h3>'+rows.slice(1,hasKnockout?-2:undefined).join('')+'</section>';
  const knockoutCard=hasKnockout?'<section class="scs-assist-stage-card scs-assist-knockout-card"><h3>Knockout</h3>'+rows.slice(-2).join('')+'</section>':'';
- const publish=groupPublishControl(),control='<section class="scs-assist-stage-card"><button type="button" class="scs-gt-primary" '+(publish.action||'')+' '+(publish.enabled?'':'disabled')+'>'+escapeHTML(publish.label)+'</button>'+(publish.hint?'<p class="scs-assist-stage-note">'+escapeHTML(publish.hint)+'</p>':'')+'</section>';
- return format+markup.replace(rows.join(''),rows[0]+groupCard+knockoutCard+control)+(preparation&&published?ScsApi.events.publishedHandover({eventName:title,started,closeAction:'data-action="close"'}):groupAssistStart()+'<button type="button" class="scs-gt-primary" data-action="close">Done</button>');
+ const publish=groupPublishControl(),handover=preparation&&published&&publish.publishedStage;
+ const control=handover?'':'<section class="scs-assist-publish-control"><button type="button" class="scs-gt-primary scs-assist-publish-button" '+(publish.action||'')+' '+(publish.enabled?'':'disabled')+'>'+escapeHTML(publish.label)+'</button>'+(publish.hint?'<p class="scs-assist-stage-note">'+escapeHTML(publish.hint)+'</p>':'')+'</section>';
+ return format+markup.replace(rows.join(''),rows[0]+groupCard+knockoutCard+control)+(handover?ScsApi.events.publishedHandover({eventName:title,started,closeAction:'data-action="close"',stageName:publish.publishedStage,hint:publish.hint}):(preparation&&published?'':groupAssistStart())+'<button type="button" class="scs-gt-primary" data-action="close">Done</button>');
 }
 function groupAssistReview(){
  const icon=kind=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'+(kind==='knockout'?'<path d="M7 3h10v6a5 5 0 0 1-10 0V3Zm0 2H3v3a4 4 0 0 0 4 4m10-7h4v3a4 4 0 0 1-4 4M12 14v6m-4 1h8"/>':'<circle cx="12" cy="7" r="3"/><path d="M6 21v-3a6 6 0 0 1 12 0v3M5 4a3 3 0 0 0 0 6m14-6a3 3 0 0 1 0 6M2 20v-3a5 5 0 0 1 3-4m17 7v-3a5 5 0 0 0-3-4"/>')+'</svg>';
