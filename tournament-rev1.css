@@ -2249,3 +2249,10 @@ html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-copy{display:flex
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-heading small{margin:4px 0 0!important;text-align:center!important}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-heading .scs-soft-action{display:none!important}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-icon{width:32px;height:32px;flex:0 0 32px;padding:0;background:transparent;box-shadow:none;border-radius:0}
+
+/* Rev2-156: compact tournament Overview only. */
+:is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="landing"] .scs-team-main-sheet>header{display:none!important}
+:is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="landing"] .scs-rev1-overview .scs-progress-heading>p,:is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="landing"] .scs-rev1-overview .scs-progress-heading>h2{display:none!important}
+:is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="landing"] .scs-rev1-overview .scs-progress-heading{margin:0 0 8px!important}
+:is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="landing"] .scs-rev1-overview .scs-progress-heading small{margin:0!important}
+:is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="landing"] .scs-rev1-overview .scs-progress-heading+.scs-progress-summary{margin-top:8px!important}
