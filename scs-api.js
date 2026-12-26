@@ -144,13 +144,13 @@ api.buttons.render=function({label='',action='',className='',disabled=false}={})
 api.navigation.bottom=function({active='home',attribute='data-team-nav',ariaLabel='Tournament sections',tournamentName='',eventName=''}={}){
  const icons={
  home:'<svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-7H9v7H3Z"/></svg>',
- event:'<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1"/><path d="M8 12h8M8 16h6"/></svg>',
- tournament:'<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5"/><rect x="2" y="17" width="6" height="5"/><rect x="16" y="17" width="6" height="5"/><path d="M12 7v5M5 17v-5h14v5"/></svg>',
- match:'<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><rect x="8" y="8" width="8" height="8"/></svg>'
+ event:'<svg viewBox="0 0 24 24"><path d="M4 22V3m0 1c5-4 10 4 16 0v12c-6 4-11-4-16 0"/></svg>',
+ tournament:'<svg viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M3 4h1v5M3 9h3M3 13c4-3 5 1 2 3l-2 2h4"/></svg>',
+ match:'<svg viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="22" rx="1"/><path d="M16 5V27M3 9H29M3 23H29M11 9V23M21 9V23M3 16H11M21 16H29"/></svg>'
  };
  if(active==='clubs'||active==='teams')active='event';
  if(active==='home')return '';
- const items=[['event','Event',icons.event],['tournament','Draw & Results',icons.tournament],['match','Assign & Approve',icons.match]];
+ const items=[['event','Event',icons.event],['tournament','Results',icons.tournament],['match','Courts',icons.match]];
  return '<nav style="grid-template-columns:repeat(3,minmax(0,1fr))!important" class="scs-tm-organized-tabs scs-tm-bottom-nav scs-gt-bottom-nav scs-team-bottom-nav scs-four-tab-nav scs-three-tab-nav" aria-label="'+esc(ariaLabel)+'">'+items.map(([key,label,icon])=>'<button type="button" '+esc(attribute)+'="'+key+'" class="'+(active===key?'active':'')+'"'+(active===key?' aria-current="page"':'')+'><span class="scs-tm-nav-icon" aria-hidden="true">'+icon+'</span><span class="scs-tm-nav-label">'+label+'</span></button>').join('')+'<button type="button" hidden style="display:none!important" data-event-return-home '+esc(attribute)+'="home" aria-label="Return to Tournament"></button></nav>';
 };
 api.events.overview=function({name='Event',parent='',format='',sport='',rules='',teams=[],matches=[],courts=null,status='',sharedProgress=''}={}){
