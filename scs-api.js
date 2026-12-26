@@ -281,7 +281,6 @@ function mainCreatePageStyles(){
  [data-main-compact]>.scs-create-type{justify-self:start;border-radius:8px;background:#194b43;color:#e1f5e9;padding:5px 10px;font:650 12px/1.3 system-ui}
  [data-main-compact]>.scs-create-type[data-create-type=team]{background:#49375e;color:#f0e6ff}
  [data-main-compact]>.scs-create-setting{box-sizing:border-box;margin:0!important;padding:9px 12px!important;border:0!important;border-radius:12px!important;background:var(--scs-ui-surface,#142b43)!important;color:var(--scs-ui-text,#eef7ff)!important}
- [data-main-compact]>.scs-create-setting[data-create-kind=password]{--scs-ui-text:#f5e9d4;--scs-ui-muted:#d8c4a4;--scs-ui-accent:#efc477;--scs-ui-border:#80643d;--scs-ui-input:#302619;background:#44351f!important}
  [data-main-compact]>.scs-create-setting[data-create-kind=backup]{--scs-ui-text:#e1f1e7;--scs-ui-muted:#b8dbca;--scs-ui-accent:#86d6a0;background:#193f32!important}
  [data-main-compact]>.scs-create-setting>summary{list-style:none;display:flex!important;align-items:center;gap:10px;min-height:44px;margin:0!important;padding:0!important;cursor:pointer;color:var(--scs-ui-text,#eef7ff)!important}
  [data-main-compact]>.scs-create-setting>summary::-webkit-details-marker{display:none}
