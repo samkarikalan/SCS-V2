@@ -2256,3 +2256,19 @@ html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-icon{width:32px;h
 :is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="landing"] .scs-rev1-overview .scs-progress-heading{margin:0 0 8px!important}
 :is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="landing"] .scs-rev1-overview .scs-progress-heading small{margin:0!important}
 :is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="landing"] .scs-rev1-overview .scs-progress-heading+.scs-progress-summary{margin-top:8px!important}
+
+/* Rev166: shared Assist registration action; theme tokens only. */
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-bulk-doubles.scs-tm-pool {
+ background:var(--scs-ui-raised,var(--scs-ui-surface))!important;border:0!important;border-radius:14px!important;padding:0!important;overflow:hidden;margin:0 0 10px!important;
+}
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-bulk-doubles > button[data-bulk-open] {
+ display:flex!important;align-items:center;gap:12px;text-align:left!important;padding:14px!important;min-height:64px!important;box-sizing:border-box;border:0!important;background:transparent!important;color:var(--scs-ui-text,var(--text))!important;
+}
+.scs-bulk-icon{width:26px;height:26px;flex:none;color:var(--scs-ui-accent,var(--text))}
+.scs-bulk-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}
+.scs-bulk-copy strong{font-size:16px;line-height:1.25}
+.scs-bulk-copy small{font-size:13px;color:var(--scs-ui-muted,var(--text));font-weight:400}
+.scs-bulk-arrow{font-size:26px;line-height:1;color:var(--scs-ui-accent,var(--text))}
+[data-bulk-open][aria-expanded=true] .scs-bulk-arrow{transform:rotate(90deg)}
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-bulk-doubles > [data-bulk-panel]:not([hidden]){padding:12px 14px!important}
+html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-bulk-doubles ~ details.scs-roster-disclosure{background:var(--scs-ui-surface,var(--surface))!important;border:0!important;border-radius:14px!important}
