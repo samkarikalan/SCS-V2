@@ -146,7 +146,7 @@
 :is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="overview"] .scs-team-event-home,
 :is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="courts"] .scs-team-event-home,
 :is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay)[data-rev1-home-view="assign"] .scs-team-event-home{padding-top:0!important}
-:is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay) .scs-tournament-home-tabs{position:sticky!important;top:0!important;z-index:20;background:#102d4b!important;margin-top:0!important;box-shadow:0 1px 0 #45617f}
+:is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay) .scs-tournament-home-tabs{position:sticky!important;top:0!important;z-index:20;background:var(--scs-ui-header,var(--bg))!important;margin-top:0!important;box-shadow:0 1px 0 var(--scs-ui-border,var(--border))}
 
 :is(#scsGroupTournament,#scsTeamTournament,#scsTournamentOverlay) > .scs-tournament-home-tabs{position:absolute!important;top:var(--scs-workspace-top,0px)!important;left:8px;right:8px;margin:0!important}
 

@@ -47206,10 +47206,10 @@ html[data-scs-app="scoreboard"] #scsScoreboardAppHome h1{display:none}
 
 
 /* V960: tournament Events / Courts dashboard tabs. */
-.scs-tournament-home-tabs{display:flex;gap:0;border-bottom:1px solid #45617f;margin:18px 0}
-.scs-tournament-home-tabs [role="tab"]{flex:1;min-height:48px;padding:12px;font:600 16px system-ui;color:var(--sport-muted,#b6c8df);border:0!important;border-bottom:3px solid transparent!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
-.scs-tournament-home-tabs [aria-selected="true"]{color:#6bd9d1;border-bottom-color:#6bd9d1!important}
-.scs-tournament-home-tabs [role="tab"]:focus-visible{outline:2px solid #6bd9d1;outline-offset:-3px}
+.scs-tournament-home-tabs{display:flex;gap:0;border-bottom:1px solid var(--scs-ui-border,var(--border));margin:18px 0}
+.scs-tournament-home-tabs [role="tab"]{flex:1;min-height:48px;padding:12px;font:600 16px system-ui;color:var(--scs-ui-muted,var(--sport-muted));border:0!important;border-bottom:3px solid transparent!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+.scs-tournament-home-tabs [aria-selected="true"]{color:var(--scs-ui-accent,var(--sport-accent));border-bottom-color:var(--scs-ui-accent,var(--sport-accent))!important}
+.scs-tournament-home-tabs [role="tab"]:focus-visible{outline:2px solid var(--scs-ui-accent,var(--sport-accent));outline-offset:-3px}
 .scs-tournament-home-tabs~[role="tabpanel"][hidden]{display:none!important}
 .scs-tournament-courts-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .scs-tournament-courts-heading h2{margin:0}.scs-tournament-courts-heading button{min-height:44px;font-size:16px}
