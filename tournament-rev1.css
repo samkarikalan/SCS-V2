@@ -1241,7 +1241,7 @@ html body #scsTournamentAccessChoice .scs-tournament-access-content>.scs-entry-c
 html body #scsTournamentAccessChoice .scs-tournament-access-content>.scs-entry-card:not([hidden]):has(+ .scs-entry-card:not([hidden]))::after{content:"";position:absolute;display:block;left:0;right:0;top:auto;bottom:-14px;height:3px;width:auto;border:0;border-radius:99px;background:var(--scs-major-separator);opacity:1;pointer-events:none;z-index:1;}
 html body #scsTournamentAccessChoice .scs-tournament-access-content>.scs-entry-card:not([hidden])+.scs-entry-card:not([hidden]){margin-top:24px!important;}
 :is(html:root[data-scs-sport],html) body:is(body,[class]) :is(#scsGroupTournament#scsGroupTournament,#scsTeamTournament#scsTeamTournament,#scsTournamentOverlay#scsTournamentOverlay)[data-scs-tournament-theme] .scs-em-overview>section.scs-em-card:has(+ [data-stage-workspace-content])::after{content:"";display:block;position:absolute;left:0;right:0;bottom:-14px;height:3px;border-radius:99px;background:var(--scs-major-separator);pointer-events:none;}
-html.app-light body :is(#scsTournamentHomeLive,#scsTournamentContinue) .scs-tmgr-tournament-list>.scs-tmgr-tournament-card,html.app-light body #scsTournamentAccessChoice .scs-entry-card{background:#fff!important;color:#182a40!important}
+html.app-light body :is(#scsTournamentHomeLive,#scsTournamentContinue) .scs-tmgr-tournament-list>.scs-tmgr-tournament-card,html.app-light body #scsTournamentAccessChoice .scs-entry-card{background:#fff!important;color:var(--scs-ui-text)!important}
 :is(#scsTournamentAccessChoice,.scs-tournament-theme-controls) .scs-colour-palette{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;flex-wrap:wrap}
 :is(#scsTournamentAccessChoice,.scs-tournament-theme-controls) .scs-colour-palette select{min-height:36px;max-width:100%;min-width:0;width:auto;box-sizing:border-box;border-radius:8px;padding:5px 8px;background:var(--scs-ui-input,var(--surface,#182b40));color:var(--scs-ui-text,var(--text,#fff));border:1px solid var(--scs-ui-border,var(--border,#65839a));font:inherit;font-size:13px}
 html body #scsTournamentAccessChoice .scs-entry-colour-row{flex-wrap:wrap;gap:8px}
@@ -1369,7 +1369,7 @@ html body #scsTournamentAccessChoice{background:#000!important;color:#fff!import
 html body #scsTournamentAccessChoice .scs-entry-titlebar{display:flex;align-items:flex-start;gap:12px;margin:0 0 20px;padding:0;min-width:0;background:#000}
 html body #scsTournamentAccessChoice .scs-entry-titlebar [data-entry-cancel]{flex:0 0 32px;min-height:36px;margin:0;padding:0;font-size:2rem;line-height:1;color:#fff;background:none;box-shadow:none}
 html body #scsTournamentAccessChoice .scs-entry-titlebar [data-entry-title]{flex:1;min-width:0;margin:0;padding:3px 0;font-size:1.35rem;line-height:1.35;white-space:normal;overflow-wrap:anywhere;word-break:normal;color:#fff!important;max-width:none;max-height:none;overflow:visible;text-overflow:clip}
-html body #scsTournamentAccessChoice .scs-tournament-access-content>.scs-entry-card{background:#171717!important;color:#fff!important;overflow:hidden!important;border:0!important;box-shadow:none!important;border-radius:12px!important;margin:0!important;--entry-module:#1755b5}
+html body #scsTournamentAccessChoice .scs-tournament-access-content>.scs-entry-card{background:var(--scs-ui-surface)!important;color:#fff!important;overflow:hidden!important;border:0!important;box-shadow:none!important;border-radius:12px!important;margin:0!important;--entry-module:#1755b5}
 html body #scsTournamentAccessChoice .scs-tournament-access-content>.scs-entry-card[data-entry-card="admin"]{--entry-module:#087443}
 html body #scsTournamentAccessChoice .scs-tournament-access-content>.scs-entry-card[data-entry-card="event"]{--entry-module:#7135b5}
 html body #scsTournamentAccessChoice .scs-tournament-access-content>.scs-entry-card:not([hidden]):has(+ .scs-entry-card:not([hidden]))::after{display:none!important;content:none!important}
@@ -1379,7 +1379,7 @@ html body #scsTournamentAccessChoice .scs-entry-icon{width:30px;height:30px;flex
 html body #scsTournamentAccessChoice .scs-entry-copy{flex:1;min-width:0;overflow-wrap:anywhere}
 html body #scsTournamentAccessChoice .scs-entry-heading strong{font-size:1.08rem;color:#fff!important}
 html body #scsTournamentAccessChoice .scs-entry-heading small{color:#fff!important;opacity:1;font-size:.85rem}
-html body #scsTournamentAccessChoice .scs-entry-body{background:#171717;color:#fff;padding:16px}
+html body #scsTournamentAccessChoice .scs-entry-body{background:var(--scs-ui-surface);color:#fff;padding:16px}
 html body #scsTournamentAccessChoice .scs-entry-colour-row>strong{color:#fff!important}
 html body #scsTournamentAccessChoice select{background:#000!important;color:#fff!important;border:1px solid #555!important;box-shadow:none!important}
 html body #scsTournamentAccessChoice .scs-entry-enter{background:var(--entry-module)!important;color:#fff!important;border:0!important;box-shadow:none!important}
@@ -1449,24 +1449,24 @@ html body #scsTournamentAccessChoice .scs-tournament-access-content:has(> .scs-e
 .scs-compact-court [data-scs-approved-hold] > .scs-compact-match-copy {padding:11px 13px;}
 
 /* Staging 016 — Soft tournament entry */
-html body #scsTournamentAccessChoice.scs-soft-entry{background:radial-gradient(ellipse at 0 25%,#0c2546,transparent 60%),#050911!important}
+html body #scsTournamentAccessChoice.scs-soft-entry{background:var(--scs-ui-bg)!important}
 html body #scsTournamentAccessChoice.scs-soft-entry form.scs-tournament-access-content{max-width:540px;margin-inline:auto!important}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-titlebar{background:transparent;align-items:center}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-titlebar [data-entry-cancel]{background:transparent!important;min-height:44px;min-width:44px;margin-left:-8px}
-html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card]{--wash:#20416c;--ink:#8cbfff;background:linear-gradient(115deg,var(--wash),transparent 81%),#191c22!important;border:1px solid #ffffff14!important;border-radius:32px!important;box-shadow:0 8px 22px #0002!important;margin-bottom:14px!important;filter:none!important}
-html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=admin]{--wash:#10483f;--ink:#65e0bd}
-html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=event]{--wash:#422965;--ink:#c6a6ff}
+html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card]{--wash:var(--scs-ui-surface);--ink:var(--scs-ui-accent);background:var(--scs-ui-surface)!important;border:1px solid #ffffff14!important;border-radius:32px!important;box-shadow:0 8px 22px #0002!important;margin-bottom:14px!important;filter:none!important}
+html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=admin]{--wash:var(--scs-ui-surface);--ink:var(--scs-ui-accent)}
+html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=event]{--wash:var(--scs-ui-surface);--ink:var(--scs-ui-accent)}
 html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card.is-expanded{border-color:var(--ink)!important}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-card button.scs-entry-heading{background:transparent!important;gap:clamp(10px,4vw,17px);padding:21px clamp(12px,4.5vw,19px);text-align:left;white-space:normal;height:auto}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-icon{color:var(--ink)!important;box-sizing:border-box;width:48px;height:48px;flex:0 0 48px;padding:9px;border-radius:16px;background:#ffffff09;box-shadow:inset 0 0 0 1px #ffffff10}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-heading strong{font-size:clamp(1rem,4.95vw,1.25rem);letter-spacing:-.35px}
-html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-heading small{color:#cbd2df!important;font-size:.93rem;margin:6px 0 14px}
+html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-heading small{color:var(--scs-ui-text)!important;font-size:.93rem;margin:6px 0 14px}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-soft-action{display:flex;gap:7px;align-items:center;color:var(--ink)!important;font-size:.94rem;font-weight:600;line-height:1.4}
 html body #scsTournamentAccessChoice.scs-soft-entry [aria-expanded=true] .scs-soft-action svg{transform:rotate(180deg)}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-body{background:transparent;border-top:1px solid #ffffff20;padding:18px}
-html body #scsTournamentAccessChoice.scs-soft-entry select[data-entry-event-select]{background:#101822!important;border-color:#8091aa!important;font-size:16px;max-width:100%;border-radius:15px!important}
-html body #scsTournamentAccessChoice.scs-soft-entry button.scs-entry-enter{background:var(--ink)!important;color:#08111c!important;border-radius:16px!important;white-space:normal}
-html body #scsTournamentAccessChoice.scs-soft-entry .scs-tournament-access-content>small{display:flex;align-items:center;justify-content:center;gap:7px;font-size:.83rem;color:#abbaCF!important;margin:20px 0}
+html body #scsTournamentAccessChoice.scs-soft-entry select[data-entry-event-select]{background:var(--scs-ui-input)!important;border-color:var(--scs-ui-border)!important;font-size:16px;max-width:100%;border-radius:15px!important}
+html body #scsTournamentAccessChoice.scs-soft-entry button.scs-entry-enter{background:var(--ink)!important;color:var(--scs-ui-on-accent)!important;border-radius:16px!important;white-space:normal}
+html body #scsTournamentAccessChoice.scs-soft-entry .scs-tournament-access-content>small{display:flex;align-items:center;justify-content:center;gap:7px;font-size:.83rem;color:var(--scs-ui-text)!important;margin:20px 0}
 @media(max-width:360px){html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-icon{width:36px;height:36px;flex-basis:36px;padding:5px} html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-card button.scs-entry-heading{gap:10px;padding:17px 12px}}
 
 /* Staging 017 — Tournament Manager and My Tournaments */
@@ -1633,13 +1633,13 @@ html body :is(#scsGroupTournament#scsGroupTournament#scsGroupTournament,#scsTour
 .scs-event-overview > .scs-prestart-actions ~ :where(section,div,p,details):not(:focus-within,:active,:hover,[role=alert],[role=status]):not(:has([role=alert],[role=status],[role=dialog],dialog[open])) {opacity:.66}
 .scs-draft-stack {min-width:0;width:100%}.scs-draft-stack>details>article {margin-block:12px}.scs-draft-stack>details>summary {color:var(--scs-ui-text,inherit);font-weight:600}
 
-html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=schedule]{--wash:#624019;--ink:#ffca77}
+html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=schedule]{--wash:var(--scs-ui-surface);--ink:var(--scs-ui-accent)}
 #scsTournamentAccessChoice form[hidden]{display:none!important}
-#scsTournamentAccessChoice .ts-page{max-width:580px;margin:auto;color:#f7f9ff;line-height:1.4;font-size:16px}
+#scsTournamentAccessChoice .ts-page{max-width:580px;margin:auto;color:var(--scs-ui-text);line-height:1.4;font-size:16px}
 .ts-page *{box-sizing:border-box;min-width:0}
 .ts-page .ts-bar,.ts-meta,.ts-side{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .ts-page .ts-bar{position:sticky;top:0;background:#0c1420;z-index:2;border-radius:16px;padding:4px;text-align:center;font-size:clamp(15px,4.6vw,20px)}
-#scsTournamentAccessChoice .ts-page :is(button,select,input){font:inherit;min-height:44px;border:1px solid #ffffff24;border-radius:12px;color:#f7f9ff;background:#182638;box-shadow:none;padding:7px;width:100%;margin:0}
+#scsTournamentAccessChoice .ts-page :is(button,select,input){font:inherit;min-height:44px;border:1px solid #ffffff24;border-radius:12px;color:var(--scs-ui-text);background:var(--scs-ui-surface);box-shadow:none;padding:7px;width:100%;margin:0}
 #scsTournamentAccessChoice .ts-bar button{flex:0 0 44px;font-size:23px;line-height:1}
 .ts-page h2,.ts-page h3{margin:18px 0 10px;overflow-wrap:anywhere}
 .ts-page h3{font-size:16px;color:#d4dfed}
@@ -1647,7 +1647,7 @@ html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-en
 .ts-filters input{grid-column:1/-1}
 .ts-page .ts-tabs{margin:12px 0;grid-template-columns:.65fr .75fr 1.3fr 1.4fr;gap:4px}
 #scsTournamentAccessChoice .ts-tabs button{font-size:clamp(12px,3.4vw,15px);padding:3px 1px;overflow-wrap:anywhere}
-#scsTournamentAccessChoice .ts-tabs button[aria-pressed=true]{color:#251903;background:#ffce82;font-weight:700}
+#scsTournamentAccessChoice .ts-tabs button[aria-pressed=true]{color:var(--scs-ui-text);background:var(--scs-ui-surface);font-weight:700}
 .ts-page p:empty{display:none}
 .ts-count{color:#c5d1df;font-size:14px}
 .ts-count progress{display:block;width:100%;height:10px;accent-color:#70dec0;margin-top:6px}
@@ -2237,13 +2237,13 @@ html.app-light body .scs-match-action-dialog:has(.scs-manual-result-form) :is(.s
 }
 
 /* Rev155: centered tournament entry presentation only. */
-html body #scsTournamentAccessChoice.scs-soft-entry{background:#090f19!important}
+html body #scsTournamentAccessChoice.scs-soft-entry{background:var(--scs-ui-bg)!important}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-titlebar{grid-template-columns:44px minmax(0,1fr) 44px;gap:3px 8px}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-titlebar [data-entry-title]{grid-column:2;text-align:center!important}
-html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-title-caption{grid-column:2;text-align:center;color:#a9b7ca;font-size:.85rem}
-html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card]{background:#172638!important;border-radius:16px!important;box-shadow:none!important;margin-bottom:12px!important}
-html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=admin]{background:#142923!important}
-html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=event]{background:#242035!important}
+html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-title-caption{grid-column:2;text-align:center;color:var(--scs-ui-text);font-size:.85rem}
+html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card]{background:var(--scs-ui-surface)!important;border-radius:16px!important;box-shadow:none!important;margin-bottom:12px!important}
+html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=admin]{background:var(--scs-ui-surface)!important}
+html body #scsTournamentAccessChoice.scs-soft-entry form>.scs-entry-card[data-entry-card=event]{background:var(--scs-ui-surface)!important}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-card button.scs-entry-heading{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;width:100%;gap:8px!important;padding:16px 12px!important}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-copy{display:flex!important;flex-direction:column;align-items:center;text-align:center!important;flex:none!important;width:100%}
 html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-heading small{margin:4px 0 0!important;text-align:center!important}
