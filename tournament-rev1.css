@@ -2272,3 +2272,27 @@ html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-bulk-doubles > but
 [data-bulk-open][aria-expanded=true] .scs-bulk-arrow{transform:rotate(90deg)}
 html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-bulk-doubles > [data-bulk-panel]:not([hidden]){padding:12px 14px!important}
 html body :is(#scsGroupTournament,#scsTournamentOverlay) .scs-bulk-doubles ~ details.scs-roster-disclosure{background:var(--scs-ui-surface,var(--surface))!important;border:0!important;border-radius:14px!important}
+
+/* Rev2-168: single-page knockout assist; existing theme tokens only. */
+html body #scsGroupTournament .scs-ko-simple-page{display:grid;gap:12px;background:none;border:0;padding:0;min-width:0}
+html body #scsGroupTournament .scs-ko-simple-page [hidden]{display:none!important}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-compact{margin:0;gap:10px}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-playing{background:none;padding:4px 0;text-align:center;color:var(--scs-ui-muted,inherit)}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-settings{background:var(--scs-ui-surface,var(--surface));padding:12px;gap:12px}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-summary{background:none;border-top:1px solid var(--scs-ui-border,currentColor);border-radius:0;padding:10px 0 0}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-summary :is([data-knockout-progress],[data-knockout-total]){display:none}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-guidance.is-invalid{background:none;border:1px solid var(--scs-ui-border,currentColor)}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-count-field{grid-template-columns:minmax(0,1fr) 116px;align-items:center}
+html body #scsGroupTournament .scs-ko-simple-page [data-knockout-feasibility]{grid-column:1/-1;font-size:.8rem}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-qualifiers label{grid-template-columns:minmax(0,1fr) 136px}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-stepper{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;align-items:center;gap:4px}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-stepper button{padding:0;min-height:40px;margin:0;color:var(--scs-ui-text,inherit);background:var(--scs-ui-raised,var(--surface2));border:1px solid var(--scs-ui-border,currentColor)}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-stepper input{padding:4px;text-align:center;appearance:textfield;min-height:40px}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-stepper input::-webkit-inner-spin-button{appearance:none}
+html body #scsGroupTournament .scs-ko-simple-page .scs-ko-settings:has([data-knockout-bottom][hidden]) .scs-ko-qualifiers h4{display:none}
+html body #scsGroupTournament .scs-ko-simple-page [data-knockout-detail]{display:none}
+html body #scsGroupTournament .scs-ko-simple-page [data-ko-preview-panel]{display:grid;gap:8px;min-width:0}
+html body #scsGroupTournament .scs-ko-simple-page [data-ko-preview-panel]>section{padding:0;background:none;border:0;min-width:0}
+html body #scsGroupTournament .scs-ko-simple-page [data-ko-preview-panel]>section>h3{margin:4px 0}
+html body #scsGroupTournament .scs-ko-simple-page [data-ko-preview-panel]>section>p.scs-ko-muted:not([role]){display:none}
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page .scs-tm-template-junction{white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important}
