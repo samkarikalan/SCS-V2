@@ -47368,3 +47368,17 @@ html body #scsTournamentPlayersListPage .sheet-header>.sheet-close-btn{
 #scsTournamentPlayersListPage .scs-tplayer-clear-form p:empty{display:none}
 
 #scsTournamentPlayersListPage .scs-tplayer-clear:disabled{opacity:.5;cursor:not-allowed}
+
+/* Rev2-161: organizer theme takes precedence over sport defaults, only on these two pages. */
+html:root[data-scs-sport] body:is(body,[class]) #scsTournamentManager[data-scs-tournament-theme="organizer"],
+html:root[data-scs-sport] body:is(body,[class]) #scsTournamentTypePicker[data-scs-tournament-theme="organizer"] {
+ background:var(--scs-ui-bg,var(--sport-bg))!important;color:var(--scs-ui-text,var(--sport-text))!important;
+}
+html:root body #scsTournamentTypePicker[data-scs-tournament-theme] > .scs-tournament-type-card {width:100%!important;max-width:520px!important;margin:0 auto!important;padding:16px 12px 24px!important;background:transparent!important;}
+html:root body #scsTournamentTypePicker[data-scs-tournament-theme] button.scs-tournament-type-option {display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;gap:8px!important;width:100%!important;min-height:132px!important;height:auto!important;padding:16px!important;margin:0 0 12px!important;border:0!important;border-radius:16px!important;background:var(--scs-ui-surface,var(--surface))!important;color:var(--scs-ui-text,var(--text))!important;box-shadow:none!important;}
+html:root body #scsTournamentTypePicker[data-scs-tournament-theme] .scs-tournament-type-icon {display:grid!important;place-items:center;width:32px;height:32px;color:var(--scs-ui-accent,var(--text))!important;}
+html:root body #scsTournamentTypePicker[data-scs-tournament-theme] .scs-tournament-type-icon svg {width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+html:root body #scsTournamentTypePicker[data-scs-tournament-theme] .scs-tournament-type-option strong {display:block;font-size:1.125rem!important;line-height:1.3;color:var(--scs-ui-text,var(--text))!important;}
+html:root body #scsTournamentTypePicker[data-scs-tournament-theme] .scs-tournament-type-option small {display:block;margin-top:4px!important;font-size:.85rem!important;line-height:1.45;color:var(--scs-ui-muted,var(--muted))!important;}
+html:root body #scsTournamentTypePicker[data-scs-tournament-theme] .scs-tournament-type-option small span {display:block;}
+html:root body #scsTournamentTypePicker[data-scs-tournament-theme] .scs-tournament-type-cancel {width:100%;padding:12px!important;margin-top:8px!important;background:transparent!important;border:1px solid var(--scs-ui-border,var(--border))!important;color:var(--scs-ui-text,var(--text))!important;box-shadow:none!important;border-radius:12px!important;}
