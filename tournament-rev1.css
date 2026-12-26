@@ -2296,3 +2296,16 @@ html body #scsGroupTournament .scs-ko-simple-page [data-ko-preview-panel]>sectio
 html body #scsGroupTournament .scs-ko-simple-page [data-ko-preview-panel]>section>h3{margin:4px 0}
 html body #scsGroupTournament .scs-ko-simple-page [data-ko-preview-panel]>section>p.scs-ko-muted:not([role]){display:none}
 html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page .scs-tm-template-junction{white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important}
+
+/* Rev2-169: scoped Knockout Assist controls; existing theme tokens only. */
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page :is([data-apply-knockout-options],[data-confirm-layout],[data-layout-reset],[data-knockout-count],[data-ko-step],.scs-tm-zoom-bar button){
+ appearance:none!important;box-sizing:border-box!important;min-height:44px!important;padding:10px 12px!important;border-radius:10px!important;border:1px solid var(--scs-ui-border)!important;background:var(--scs-ui-raised)!important;color:var(--scs-ui-text)!important;box-shadow:none!important;font:600 15px/1.25 system-ui,sans-serif!important;margin:0!important;
+}
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page :is([data-apply-knockout-options],[data-confirm-layout]){width:100%;background:var(--scs-ui-button)!important;color:var(--scs-ui-buttonText,var(--scs-ui-text))!important}
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page [data-knockout-count][aria-pressed=true]{background:var(--scs-ui-selected,var(--scs-ui-button))!important;box-shadow:inset 0 0 0 1px var(--scs-ui-accent)!important}
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page :is([data-apply-knockout-options],[data-confirm-layout],[data-layout-reset],[data-knockout-count],[data-ko-step],.scs-tm-zoom-bar button):disabled{opacity:.45!important;cursor:not-allowed!important;background:var(--scs-ui-surface)!important;color:var(--scs-ui-muted)!important;box-shadow:none!important}
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page [data-ko-step]{padding:0!important;min-width:0!important}
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page .scs-ko-stepper input{min-height:44px!important;border-radius:10px!important;box-sizing:border-box}
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page [data-layout-reset]{width:100%;margin-top:8px!important}
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page [data-layout-status]:empty{display:none!important}
+html:root body:is(body,[class]) #scsGroupTournament#scsGroupTournament .scs-ko-simple-page .scs-group-layout-preview{margin-bottom:0!important}
