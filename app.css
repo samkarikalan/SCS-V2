@@ -47390,3 +47390,11 @@ html:root body #scsTournamentSideMenu#scsTournamentSideMenu[data-scs-tournament-
 html:root body #scsTournamentSideMenu#scsTournamentSideMenu[data-scs-tournament-theme] > .scs-switch-workspace-footer{background:var(--scs-ui-surface)!important;}
 html:root body #scsTournamentPersistentHeader#scsTournamentPersistentHeader[data-scs-tournament-theme] :is(button,span){color:var(--scs-ui-accent)!important;}
 html:root body #scsTournamentPersistentHeader#scsTournamentPersistentHeader[data-scs-tournament-theme] #scsTournamentDynamicTitle{background:transparent!important;}
+
+/* Rev172: Group Chart result uses one card header and its existing theme. */
+.scs-group-matrix-sheet{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important}
+.scs-group-matrix-sheet .scs-group-matrix-result{padding:0!important}
+.scs-group-matrix-result .scs-tm-completed-title{gap:8px;align-items:center}
+.scs-group-matrix-result .scs-tm-completed-title>b{flex:1;min-width:0;overflow-wrap:anywhere}
+.scs-group-matrix-result .scs-group-matrix-close{appearance:none;flex:0 0 44px;width:44px;height:44px;padding:0;margin:0;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:1.25rem;cursor:pointer;display:grid;place-items:center}
+.scs-group-matrix-result .scs-group-matrix-close:focus-visible{outline:2px solid currentColor;outline-offset:-3px}

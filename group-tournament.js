@@ -900,14 +900,15 @@ function showGroupMatrixMatch(id){
  let resultCard=SCSSharedMatchCenter.completed({number:groupMatchNumber(m),title:groupMatchNumber(m)+' · Group '+groupLabel(m.group)+' · '+status,left,right,leftPlayers,rightPlayers,playerRenderer:groupMatchPlayer,scoreData:m.score,score:groupCompletedScore(m),winner:m.winner==='L'?'left':m.winner==='R'?'right':null,action:SCSSharedMatchCenter.hasDetailedScore(m.score)?'data-matrix-score':'',actionLabel:'View Scoreboard'});
  if(m.status!=='approved')resultCard=resultCard.replace('<span class="scs-tm-completed-check">✓</span>','<span class="scs-ko-fixture-pending">○</span>');
  const overlay=document.createElement('div');overlay.className='scs-team-matrix-overlay';
- overlay.innerHTML='<div class="scs-team-matrix-backdrop" data-group-matrix-dismiss></div><section class="scs-team-matrix-bottom-sheet" role="dialog" aria-modal="true" aria-label="Match details"><div class="scs-team-matrix-sheet-head"><span class="scs-team-matrix-sheet-label">Match result</span><button type="button" data-group-matrix-dismiss aria-label="Close">✕</button></div><div class="scs-team-matrix-sheet-content scs-group-matrix-result">'+resultCard+'</div></section>';
+ overlay.innerHTML='<div class="scs-team-matrix-backdrop" data-group-matrix-dismiss></div><section class="scs-team-matrix-bottom-sheet scs-group-matrix-sheet" role="dialog" aria-modal="true" aria-label="Match details"><div class="scs-team-matrix-sheet-content scs-group-matrix-result">'+resultCard+'</div></section>';
+ const closeButton=document.createElement('button');closeButton.type='button';closeButton.className='scs-group-matrix-close';closeButton.setAttribute('data-group-matrix-dismiss','');closeButton.setAttribute('aria-label','Close match details');closeButton.textContent='✕';overlay.querySelector('.scs-tm-completed-title').appendChild(closeButton);
  host.appendChild(overlay);hydratePlayerCards();
  const close=()=>{overlay.remove();document.removeEventListener('keydown',onKey);if(matrixSheetCleanup===close)matrixSheetCleanup=null;};matrixSheetCleanup=close;
  const onKey=e=>{if(e.key==='Escape')close()};document.addEventListener('keydown',onKey);
  overlay.querySelectorAll('[data-group-matrix-dismiss]').forEach(x=>x.addEventListener('click',close));
  overlay.querySelector('[data-matrix-score]')?.addEventListener('click',()=>{if(!window.SCSScoring?.openCompleted)return;host.hidden=true;try{SCSScoring.openCompleted(m.score,()=>{host.hidden=false});close()}catch(err){host.hidden=false;console.error(err)}});
  let y=0;const sheet=overlay.querySelector('.scs-team-matrix-bottom-sheet');sheet.addEventListener('touchstart',e=>{y=e.touches[0].clientY},{passive:true});sheet.addEventListener('touchend',e=>{if(e.changedTouches[0].clientY-y>110&&overlay.querySelector('.scs-team-matrix-sheet-content').scrollTop===0)close()},{passive:true});
- overlay.querySelector('[data-group-matrix-dismiss].scs-team-matrix-sheet-head button')?.focus();
+ closeButton.focus();
 }
 
 function startMatch(id){if(!started)return false;if(viewOnly)return false;const m=matches.find(x=>x.id===id);if(!m||m.status!=='assigned')return;m.scoringRules=JSON.parse(JSON.stringify(groupEventRules()));m.status='playing';m.startedAt=m.startedAt||Date.now();save();render()}
