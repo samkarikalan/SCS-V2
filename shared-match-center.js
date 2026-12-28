@@ -177,14 +177,57 @@ async function run(d,operation,fields){if(d.busy)return;const latest=SCSLiveMatc
 function options(d){const body=view(d,'Match options');body.append(element('p',(window.ScsApi?.matchNumbers?.remote(d.match)||(d.match.event.title||'Tournament')+' · Match '+d.match.match_key),'scs-match-action-caption'),element('p',d.match.data.pair1.join(' / ')+' vs '+d.match.data.pair2.join(' / ')),button('Reassign',()=>reassign(d),'scs-match-action-primary'),button('Unassign',()=>unassign(d),'scs-match-action-danger'),button('Mark winner',()=>manual(d),'scs-match-action-primary'));}
 function reassign(d){const body=view(d,'Reassign match'),numbers=d.ref.courtNumbers?.length?d.ref.courtNumbers:d.match.event.courtNumbers||[],localBusy=new Set((d.ref.occupiedCourts||[]).filter(n=>Number(n)!==Number(d.ref.originCourt)));body.append(element('p','Choose a free court. Any recorded score will be kept.'));const rows=SCSLiveMatches.values(),grid=element('div',undefined,'scs-match-action-courts');for(const number of numbers){const n=Number(number),current=n===Number(d.match.court),occupied=localBusy.has(n)||rows.some(m=>m.id!==d.match.id&&m.parent_key===d.match.parent_key&&Number(m.court)===n&&['assigned','playing','submitted'].includes(m.status));const b=button('Court '+n+(current?' · Current':occupied?' · Occupied':''),()=>run(d,'reassign',{court:n,courtNumbers:numbers}),'scs-match-action-primary');b.disabled=current||occupied;grid.append(b);}body.append(grid);back(d);}
 function unassign(d){const body=view(d,'Unassign match');body.append(element('p','Remove this match from Court '+d.match.court+'? Any recorded score will be kept. It will leave Scoreboard until assigned again.'),button('Unassign match',()=>run(d,'unassign',{}),'scs-match-action-danger'));back(d);}
+// Resolve the same frozen match rules used by the live Scoreboard.
+function manualScoringRules(match){
+ const saved=match.data?.score,event=match.event||{},source=Array.isArray(saved?.setRules)?saved:event.scoringRules;
+ const count=Number(source?.matchSets);
+ if(![1,3].includes(count)||!Array.isArray(source?.setRules)||source.setRules.length<count)throw Error('Match scoring rules are unavailable. Refresh the event before entering a result.');
+ const pickleball=(saved?.sport||event.sport||source.sport||window.SCSSportContext?.sport)==='pickleball';
+ const setRules=source.setRules.slice(0,count).map(r=>{
+  const win=Number(r?.win),max=Number(r?.max);
+  if(!Number.isSafeInteger(win)||win<1||(!pickleball&&(!Number.isSafeInteger(max)||max<win)))throw Error('Invalid match scoring rules. Refresh the event before entering a result.');
+  return {win,max};
+ });
+ return {count,needed:count===3?2:1,setRules,pickleball};
+}
+// A final score must be a legal stopping point, not just a higher score.
+function manualSetWinner(scores,rule,setNo,pickleball=false){
+ const label='Set '+setNo+': ',hi=Math.max(...scores),lo=Math.min(...scores);
+ if(scores.length!==2||scores.some(n=>!Number.isSafeInteger(n)||n<0))throw Error(label+'Enter a whole number for both teams.');
+ if(hi===lo)throw Error(label+'A completed set cannot finish with tied scores.');
+ if(!pickleball&&hi>rule.max)throw Error(label+'Maximum score is '+rule.max+'.');
+ const won=(a,b)=>(a>=rule.win&&a-b>=2)||(!pickleball&&a>=rule.max);
+ if(!won(hi,lo))throw Error(label+(hi<rule.win?'Winning score must reach '+rule.win+'.':'Win by 2'+(!pickleball?' or reach '+rule.max:'')+'.'));
+ if(won(hi-1,lo))throw Error(label+'The set should have finished at an earlier score.');
+ return scores[0]>scores[1]?0:1;
+}
+function manualMatchResult(values,rules){
+ const sets=[],wins=[0,0];
+ for(let i=0;i<rules.count;i++){
+  const pair=values[i];
+  if(pair.every(v=>v==='')){
+   if(wins.some(n=>n>=rules.needed))continue;
+   throw Error('Enter scores for Set '+(i+1)+'.');
+  }
+  if(wins.some(n=>n>=rules.needed))throw Error('Leave unused sets blank after the match is decided.');
+  const scores=pair.map(v=>v===''?NaN:Number(v)),side=manualSetWinner(scores,rules.setRules[i],i+1,rules.pickleball);
+  wins[side]++;sets.push(scores);
+ }
+ const side=wins.findIndex(n=>n===rules.needed);
+ if(side<0)throw Error('Enter the remaining set to decide the match.');
+ return {sets,winner:side===0?'L':'R',side,wins};
+}
 function manual(d){
- const body=view(d,'Enter match result'),form=element('form',undefined,'scs-manual-result-form'),rules=d.match.event.scoringRules||{},count=Number(rules.matchSets)===3?3:1,needed=count===3?2:1,names=[d.match.data.pair1.join(' / '),d.match.data.pair2.join(' / ')],existing=d.match.data.score?.completedSets||[],inputs=[];
- body.append(element('p','Enter the completed set scores. The winner is calculated automatically.','scs-manual-result-intro'));
+ const body=view(d,'Enter match result'),form=element('form',undefined,'scs-manual-result-form');let rules;
+ try{rules=manualScoringRules(d.match);}catch(error){body.append(element('p',error.message,'scs-manual-result-intro'));back(d);return;}
+ const {count,setRules,pickleball}=rules,names=[d.match.data.pair1.join(' / '),d.match.data.pair2.join(' / ')],existing=d.match.data.score?.completedSets||[],inputs=[];
+ const describe=r=>r.win+' pts'+(pickleball?' · win by 2':r.max===r.win?' · no deuce':' · win by 2 · max '+r.max);
+ body.append(element('p',(count===1?'1 set · '+describe(setRules[0]):'Best of 3 · '+setRules.map((r,i)=>'Set '+(i+1)+': '+describe(r)).join(' | ')),'scs-manual-result-intro'));
  const teams=element('div',undefined,'scs-manual-result-teams');names.forEach((name,i)=>{const card=element('div');card.append(element('small','Team '+(i===0?'A':'B')),element('strong',name));teams.append(card);});form.append(teams);
- const table=element('div',undefined,'scs-manual-result-grid');for(let i=0;i<count;i++){const row=element('div',undefined,'scs-manual-result-row');row.append(element('span','Set '+(i+1)+(count===3&&i===2?' · if needed':'')));const pair=[];for(let side=0;side<2;side++){const input=document.createElement('input');input.type='number';input.min='0';input.max='999';input.step='1';input.inputMode='numeric';input.setAttribute('aria-label','Set '+(i+1)+' score for Team '+(side===0?'A':'B'));const old=existing[i]?.score?.[side];if(old!==undefined)input.value=String(old);row.append(input);pair.push(input);}inputs.push(pair);table.append(row);}form.append(table);
+ const table=element('div',undefined,'scs-manual-result-grid');for(let i=0;i<count;i++){const row=element('div',undefined,'scs-manual-result-row');row.append(element('span','Set '+(i+1)+(count===3&&i===2?' · if needed':'')));const pair=[];for(let side=0;side<2;side++){const input=document.createElement('input');input.type='number';input.min='0';input.max=String(pickleball?999:setRules[i].max);input.step='1';input.inputMode='numeric';input.setAttribute('aria-label','Set '+(i+1)+' score for Team '+(side===0?'A':'B'));const old=existing[i]?.score?.[side];if(old!==undefined)input.value=String(old);row.append(input);pair.push(input);}inputs.push(pair);table.append(row);}form.append(table);
  const result=element('div',undefined,'scs-manual-result-summary');result.setAttribute('role','status');result.setAttribute('aria-live','polite');const heading=element('small','Automatic result'),winnerName=element('strong','Enter scores to determine the winner.'),detail=element('span');result.append(heading,winnerName,detail);form.append(result,element('p','The result will await tournament approval.','scs-manual-result-approval'));
  const actions=element('div',undefined,'scs-manual-result-actions'),cancel=button('Back',()=>options(d),'scs-match-action-secondary'),save=element('button','Save & approve','scs-match-action-primary');save.type='submit';actions.append(cancel,save);form.append(actions);form.noValidate=true;
- function calculate(){const sets=[],wins=[0,0];for(let i=0;i<inputs.length;i++){const values=inputs[i].map(n=>n.value.trim());if(values.every(v=>v==='')){if(i<needed)throw Error('Enter scores for the completed sets.');continue;}if(wins.some(n=>n>=needed))throw Error('Leave unused sets blank after the match is decided.');const scores=values.map(v=>v===''?NaN:Number(v));if(scores.some(n=>!Number.isInteger(n)||n<0||n>999))throw Error('Enter a whole number from 0 to 999 for both teams.');if(scores[0]===scores[1])throw Error('A completed set cannot finish with tied scores.');wins[scores[0]>scores[1]?0:1]++;sets.push(scores);}const side=wins.findIndex(n=>n===needed);if(side<0)throw Error('Enter the remaining set to decide the match.');return {sets,winner:side===0?'L':'R',side,wins};}
+ function calculate(){return manualMatchResult(inputs.map(pair=>pair.map(n=>n.value.trim())),rules); }
  function preview(){try{const value=calculate();winnerName.textContent='🏆 '+names[value.side];detail.textContent=count===3?'Wins '+value.wins[value.side]+'–'+value.wins[1-value.side]+' in sets':'Wins '+value.sets[0][value.side]+'–'+value.sets[0][1-value.side];result.classList.add('is-decided');save.disabled=false;}catch(error){winnerName.textContent='Winner not decided';detail.textContent=error.message;result.classList.remove('is-decided');save.disabled=true;}d.status.textContent='';}
  form.oninput=preview;form.onsubmit=event=>{event.preventDefault();try{const {sets,winner}=calculate();run(d,'manual',{sets,winner});}catch(error){d.status.textContent=error.message;}};body.append(form);preview();
 }
