@@ -172,9 +172,6 @@ var _authUser = null; // { id, userId, nickname, email }
    Uses active_sessions table: { user_account_id, token, device_info, updated_at }
    ============================================================ */
 
-var SESSION_CHECK_INTERVAL = null;
-var SESSION_CHECK_MS = 2 * 60 * 1000; // check every 2 minutes
-
 /* Generate a random session token */
 function _generateSessionToken() {
   var arr = new Uint8Array(24);
@@ -241,8 +238,8 @@ async function _deleteServerSession(userId) {
   if(!response.ok)throw new Error('Could not close this app session.');
 }
 
-/* Verify current session against server — called on startup and periodically.
-   Returns true if valid, false if session was displaced by another device. */
+/* Verify a restored login once on app startup. No background session polling.
+   Returns true if valid or temporarily offline, false if the session is no longer valid. */
 async function authVerifySession() {
   if(authGetUser()?.guest)return window.SCSGuest.validate().catch(()=>navigator.onLine===false);
   if (window.SCSRoundStorage?.networkPaused()) return !!authGetUser();
@@ -271,7 +268,6 @@ async function authVerifySession() {
   localStorage.removeItem('scs_vault_verified');
   sessionStorage.removeItem('scs_organiser_verified');
   sessionStorage.removeItem('scs_vault_verified');
-    _stopSessionWatch();
     if (typeof authShowScreen === 'function') authShowScreen('welcome');
     _showDisplacedNotice();
     return false;
@@ -291,7 +287,6 @@ async function authVerifySession() {
   localStorage.removeItem('scs_vault_verified');
   sessionStorage.removeItem('scs_organiser_verified');
   sessionStorage.removeItem('scs_vault_verified');
-    _stopSessionWatch();
     if (typeof authShowScreen === 'function') authShowScreen('welcome');
     _showDisplacedNotice();
     return false;
@@ -316,22 +311,6 @@ function _showDisplacedNotice() {
   toast.textContent = '⚠️ You were signed out because this app was signed in on another installation.';
   document.body.appendChild(toast);
   setTimeout(function() { if (toast.parentNode) toast.remove(); }, 5000);
-}
-
-/* Start background polling to detect remote logout */
-function _startSessionWatch() {
-  if(authGetUser()?.guest)return;
-  _stopSessionWatch();
-  SESSION_CHECK_INTERVAL = setInterval(async function() {
-    await authVerifySession();
-  }, SESSION_CHECK_MS);
-}
-
-function _stopSessionWatch() {
-  if (SESSION_CHECK_INTERVAL) {
-    clearInterval(SESSION_CHECK_INTERVAL);
-    SESSION_CHECK_INTERVAL = null;
-  }
 }
 
 /* Check if user is already logged in on ANOTHER device.
@@ -620,7 +599,6 @@ function authLogout(options={}) {
   if(authGetUser()?.guest){window.SCSGuest.leave();return;}
   localStorage.setItem('scs_sso_signed_out','1');
   var user = _authUser || authGetUser();
-  _stopSessionWatch();
   if (user && user.id) {
     _deleteServerSession(user.id).catch(function(){});
   }

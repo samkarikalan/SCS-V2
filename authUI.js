@@ -1162,13 +1162,8 @@ async function authCompleteSignup(otp) {
 /* ── After successful login -- single entry point for all post-login setup ── */
 async function authAfterLogin(user) {
   window.SCSSingleLogin?.remember(user);
-  // ── 1. Start the single session heartbeat (auth.js) ──────
-  // This polls active_sessions every 2 mins and kicks out this device
-  // if another device has taken over the session token.
-  if (typeof _startSessionWatch === 'function') _startSessionWatch();
-
-  // ── 2. Subscription: store email + restore plan + start plan watch ──
-  // Does NOT do session check (that is auth.js's job above).
+  // Sign-in has already established the session. No background login polling.
+  // Subscription: store email, restore plan and start the existing plan watch.
   if (user && user.id) {
     if (typeof onUserLogin === 'function') {
       if(!user.guest){

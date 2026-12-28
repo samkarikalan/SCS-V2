@@ -538,6 +538,14 @@ let completionReview=null,completionDialog=null,completionProceedBusy=false;
 const dismissedCompletionDialogs=new Set();
 function completionDialogKey(){return JSON.stringify([groupMain?._scsCloudTournamentId||groupMain?.id||null,groupEventId]);}
 function knockoutFormed(stage){const d=knockoutLayoutSaved(stage);return !!(d&&!d.groupKnockoutResetPending&&d.entries?.length&&d.matches?.length&&d.knockoutFixturesGenerated);}
+// Skip the stage selector while the live Group is the only available stage.
+function onlyLiveGroupStage(){
+ if(viewOnly||groupHome||!groupEventId||!started||!matches.length||groupKnockoutReady({started,matches})||window.SCSTournamentEntry?.forParent?.(groupMain)?.destination==='overview')return false;
+ return !Array.from({length:Number(config.knockouts)||0},(_,stage)=>stage).some(stage=>{
+  const d=knockoutLayoutSaved(stage);
+  return knockoutFormed(stage)||!!(d&&window.SCSTournamentLocal?.isPublishedEvent(d)&&(d.live||knockoutLayoutActivity(stage).locked));
+ });
+}
 function completionPending(){return !viewOnly&&!groupHome&&!!groupEventId&&groupKnockoutReady({started,matches})&&Number(config.knockouts)>0&&!Array.from({length:Number(config.knockouts)},(_,stage)=>stage).every(knockoutFormed);}
 function closeCompletionReview(){if(completionProceedBusy)return;completionReview=null;showEventHome();}
 function openEventCompletionReview(kind){completionReview={id:groupEventId,kind};eventHomePage=false;groupHome=false;setStageScope('group');eventWorkspaceSelection.set(String(groupEventId),'group');if(kind==='group'){assistMode=false;assistFromEvent=false;assistStep=0;tab='main';resultsPage='group';render();}else if(!openKnockoutChart(0,closeCompletionReview)){closeCompletionReview();}requestAnimationFrame(()=>{if(completionReview?.kind===kind){const pane=el()?.querySelector('[data-scs-workspace-content]');if(pane)pane.scrollTop=0;}});}
@@ -557,7 +565,8 @@ function showCompletionDialog(){
 }
 function showEventHome(){if(!groupEventId||!el())return false;completionReview=null;chartReturn=null;eventHomePage=true;groupHome=false;assistMode=false;assistFromEvent=false;assistStep=0;tab="event";el().hidden=false;render();return true;}
 function showEventEntry(){if(Number(config.knockouts)>0)return showEventHome();enterEventStage('group','event');return true;}
-function enterEventStage(stage,section='event'){eventHomePage=false;eventWorkspaceSelection.set(String(groupEventId),String(stage));setStageScope(stage);assistMode=false;assistStep=0;tab=section;resultsPage="group";render();}
+function selectEventStage(stage,section='event'){eventHomePage=false;eventWorkspaceSelection.set(String(groupEventId),String(stage));setStageScope(stage);assistMode=false;assistStep=0;tab=section;resultsPage="group";}
+function enterEventStage(stage,section='event'){selectEventStage(stage,section);render();}
 
 function eventWorkspaceStage(){const stage=eventWorkspaceSelection.get(String(groupEventId))||'group';return stage==='group'||(Number.isInteger(Number(stage))&&Number(stage)>=0&&Number(stage)<Number(config.knockouts))?stage:'group';}
 function eventStageRulesSummary(knockout=false){
@@ -1379,6 +1388,7 @@ if(completionDialog?.isConnected&&(!completionPending()||completionReview)){comp
 if(groupHome){groupHomeRender();return;}
 const preparation=window.SCSTournamentEntry?.forParent?.(groupMain)?.destination==='overview',operations=window.SCSTournamentEntry?.forParent?.(groupMain)?.role==='event';if(preparation&&!completionReview){eventHomePage=false;assistMode=true;if(started&&!groupCanOpen(assistStep))assistStep=0;}if(operations&&!completionReview){assistMode=false;assistStep=0;if(['players','groups','knockouts'].includes(tab))tab='event';}
 if(!preparation&&completionPending()&&!completionReview&&!completionProceedBusy){eventHomePage=true;assistMode=false;assistFromEvent=false;assistStep=0;tab='event';}
+if(eventHomePage&&!completionReview&&onlyLiveGroupStage())selectEventStage('group','event');
 if(eventHomePage&&!viewOnly){const root=el();root.dataset.assistOnly="false";root.dataset.eventManagerPage="true";root.innerHTML='<div class="scs-gt-sheet" role="dialog">'+groupEventView(true)+'<button type="button" hidden data-event-return-home data-group-nav="home">Back</button></div>';bindGroupActions(root);bindKnockoutLocks(root);root.querySelectorAll("[data-event-workspace-enter]").forEach(b=>b.onclick=()=>groupKnockoutOpen(Number(b.dataset.eventWorkspaceEnter),'flowchart'));root.querySelectorAll("[data-event-completion-review]").forEach(b=>b.onclick=()=>openEventCompletionReview(b.dataset.eventCompletionReview));root.querySelectorAll("[data-group-knockout-start]").forEach(b=>b.onclick=()=>groupKnockoutOpen(Number(b.dataset.groupKnockoutStart),"flowchart",true));root.querySelectorAll("[data-event-stage-enter]").forEach(b=>b.onclick=()=>b.dataset.eventStageEnter==='group'?enterEventStage('group',groupKnockoutReady({started,matches})?'main':'event'):groupKnockoutOpen(Number(b.dataset.eventStageEnter),'flowchart'));root.querySelector("[data-event-return-home]").onclick=()=>{eventHomePage=false;if(mixedContext){groupHomeRender();}else groupHomeRender();};groupPageTitle("Run Event");connectGroupCourtPool();window.SCSWorkspaceBounds?.commit();showCompletionDialog();return;}
 const assisting=!viewOnly&&assistMode&&(!started||assistStep===5||assistStep===9||assistStep===7||assistStep===0);
 el().dataset.assistOnly=String(assisting);
@@ -1388,11 +1398,11 @@ else body='<header><strong>'+escapeHTML(title)+'</strong><div class="scs-team-sa
 if(inCompletionReview)body=assisting?body:view();
 el().innerHTML='<div class="scs-gt-sheet'+(assisting?' scs-gt-standalone-sheet'+(assistStep===0?' scs-gt-assist-index-sheet':' scs-gt-assist-detail-sheet'):'')+(!assisting&&tab==='main'&&tournamentView==='matches'?' scs-ko-generated-fixtures scs-gt-matches-page':'')+'" role="dialog" aria-modal="true">'+body+'</div>'+(inCompletionReview?'<div class="scs-completion-close-row"><button type="button" data-completion-close aria-label="Close review">×</button></div>':tournamentBottomNav(assisting));
 el().dataset.eventManagerPage=String(!assisting&&tab==='event');
-if(groupEventId&&!viewOnly){const back=el().querySelector('[data-event-return-home]');if(back){back.removeAttribute('data-event-return-home');back.removeAttribute('data-group-nav');back.classList.add('scs-rev1-back');back.onclick=()=>showEventHome();}}
+if(groupEventId&&!viewOnly&&!onlyLiveGroupStage()){const back=el().querySelector('[data-event-return-home]');if(back){back.removeAttribute('data-event-return-home');back.removeAttribute('data-group-nav');back.classList.add('scs-rev1-back');back.onclick=()=>showEventHome();}}
 groupPageTitle(inCompletionReview?(completionReview.kind==='group'?'Group Review':'Knockout Review'):assisting?'Assist':({event:'Event',players:'Players & Teams',match:'Assign & Approve',groups:'Groups',knockouts:'Knockout'}[tab]||'Draw & Results'));
 el().querySelector('[data-group-save-now]')?.addEventListener('click',saveGroupTournamentNow);
 el().querySelector('[data-completion-close]')?.addEventListener('click',closeCompletionReview);
-const closeButton=el().querySelector('[data-action="close"]');if(closeButton)closeButton.onclick=()=>{if(completionReview?.id===groupEventId){closeCompletionReview();return;}if(preparation){close();return;}if(assistFromEvent&&assistMode){assistFromEvent=false;assistMode=false;tab='event';save();render()}else if(groupEventId&&!viewOnly)showEventHome();else close()};
+const closeButton=el().querySelector('[data-action="close"]');if(closeButton)closeButton.onclick=()=>{if(completionReview?.id===groupEventId){closeCompletionReview();return;}if(preparation){close();return;}if(assistFromEvent&&assistMode){assistFromEvent=false;assistMode=false;tab='event';save();render()}else if(groupEventId&&!viewOnly&&!onlyLiveGroupStage())showEventHome();else close()};
 el().querySelector('[data-assist-format]')?.addEventListener('change',()=>{const state=save(true);if(state)ScsApi.events.changeAssistFormat({host:el(),parent:groupMain,eventId:groupEventId,state,format:Number(config.knockouts)===0?'group-only':'group',onHome:mixedContext?.onHome||groupHomeRender});});
 el().querySelectorAll('[data-publish-ko]').forEach(b=>b.onclick=()=>publishManagerKO(Number(b.dataset.publishKo)));
 el().querySelectorAll('[data-assist-step]').forEach(x=>x.onclick=()=>{const step=Number(x.dataset.assistStep);if(!groupCanOpen(step)||preparation&&step===4||operations&&!completionReview)return;if(started&&step===7)layoutDraft=null;assistStep=step;render()});

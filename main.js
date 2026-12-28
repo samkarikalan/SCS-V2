@@ -1323,13 +1323,7 @@ async function welcomeContinueWorkspace() {
     return;
   }
 
-  // Authentication is verified during app startup and then monitored by the
-  // session watcher. Do not block a hub-card click on another network read:
-  // when that request is slow or an older active_sessions row is unavailable,
-  // both protected cards otherwise look completely unresponsive.
-  if (targetMode !== 'viewer' && typeof _startSessionWatch === 'function') {
-    _startSessionWatch();
-  }
+  // Restored login is verified on app startup only; workspace navigation is local.
   switchMode(targetMode);
 }
 
@@ -2063,7 +2057,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       if(authGetUser()?.guest){await window.SCSGuest.restoreUI();window.SCSAppResume?.finish?.();return;}
       window.SCSSingleLogin?.remember(authGetUser());
-      if (typeof _startSessionWatch === 'function') _startSessionWatch();
       if (typeof restoreUserClubRoles === 'function') {
         await restoreUserClubRoles().catch(function(){});
       }
@@ -3858,20 +3851,7 @@ function loadHomeStyle() {
 }
 
 
-// Verify again whenever the installed PWA returns from the background.
-// This catches a login takeover even when the two-minute poll was paused by iOS/Android.
-let scsResumeValidation=null;
-document.addEventListener('visibilitychange', async function() {
-  if (document.visibilityState !== 'visible'||scsResumeValidation) return;
-  if (typeof authIsLoggedIn !== 'function' || !authIsLoggedIn()) return;
-  if (typeof authVerifySession === 'function') {
-    scsResumeValidation=Promise.resolve().then(()=>authVerifySession());
-    var validSession;try{validSession=await scsResumeValidation;}finally{scsResumeValidation=null;}
-    if (!validSession) return;
-  }
-  if(!authGetUser()?.guest&&typeof _startSessionWatch==='function')_startSessionWatch();
-});
-
+// Returning from the background does not revalidate the login session.
 
 /* Build 356 — swipe/keyboard support for the rotational Welcome carousel. */
 (function initWelcomeWorkspaceCarousel() {
