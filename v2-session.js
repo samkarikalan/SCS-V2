@@ -275,15 +275,7 @@
  const line=welcome.querySelector('.auth-btn-line');
  for(const attr of ['hidden','aria-hidden','tabindex','style'])line.removeAttribute(attr);
  const loginForm=field('authLogin').querySelector('.auth-form');
- const choices=document.createElement('div');
- choices.style.cssText='display:grid;gap:8px';
- for(const provider of ['google','line']){
-  const button=welcome.querySelector('.auth-btn-'+provider).cloneNode(true);
-  button.removeAttribute('onclick');
-  button.onclick=()=>{authShowScreen('welcome');start(provider)};
-  choices.append(button);
- }
- loginForm.prepend(choices);
+ // Social login belongs only on the welcome screen.
  const note=document.createElement('small');
  note.textContent='Existing users can sign in with their original password.';
  loginForm.append(note);
